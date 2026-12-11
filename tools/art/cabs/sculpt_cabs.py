@@ -88,7 +88,7 @@ def _spec_cabbie() -> SculptSpec:
         tyre_w=0.25,
         track=0.83,
         arch_r=0.45,
-        arch_segs=6,
+        arch_segs=8,
         arch_flare_style="flush",
         hw_curve=[
             (-2.31, 0.85),
@@ -176,24 +176,32 @@ def _fascia_ecar(c: SculptedCab):
             0.040,
             mat="accent_cyan",
         )
-        # Sleek flush dark vertical air-curtain slots tucked neatly into the yellow front cheeks
-        ax = c.x_skew(xf - 0.03, 0.43)
-        ay = side * (c.y_outer(xf - 0.03, 0.43) - 0.075)
-        c.add_box((0.045, 0.075, 0.175), (ax + 0.005, ay, 0.43), mat="trim", rot=("Z", side * -0.32))
+        # Sleek flush dark vertical air-curtain slots sitting cleanly on the flat lower front cheeks
+        ax = c.x_skew(xf, 0.44)
+        ay = side * 0.62
+        c.add_box((0.034, 0.095, 0.165), (ax + 0.004, ay, 0.44), mat="trim")
 
-        # Sharp slim swept-back glowing white LED headlights (clean yellow nose above & below!)
-        lx = c.x_skew(xf - 0.02, 0.67)
-        ly = side * (c.y_outer(xf - 0.02, 0.67) - 0.16)
-        c.add_box((0.052, 0.32, 0.068), (lx - 0.002, ly, 0.67), mat="trim", rot=("Z", side * -0.22))
-        c.add_box((0.058, 0.29, 0.052), (lx + 0.012, ly, 0.672), mat="light_head", rot=("Z", side * -0.22))
+        # Sharp sculpted wraparound glowing white LED headlights (matching ecar.png FRONT & HERO 3/4!)
+        c.add_wrap_headlamp(
+            side=side,
+            y_in=0.40,
+            y_corner=0.69,
+            x_wrap=xf - 0.11,
+            z_bot_in=0.642,
+            z_top_in=0.704,
+            z_bot_out=0.632,
+            z_top_out=0.722,
+            bezel_pad=0.012,
+            protrude=0.022,
+        )
 
         # Cyan EV side rocker accent blade along lower sill
         c.add_segmented_box(s.rear_x + s.arch_r + 0.02, s.front_x - s.arch_r - 0.02, side * (s.hw - 0.02), s.bottom + 0.055, 0.045, 0.052, mat="accent_cyan")
 
     # Hairline dark horizontal nose seam + glowing cyan central EV shield badge (sealed nose!)
     bx = c.x_skew(xf, 0.66) + 0.004
-    c.add_box((0.022, 0.90, 0.016), (bx, 0.0, 0.67), mat="trim")
-    c.add_box((0.032, 0.165, 0.072), (bx + 0.012, 0.0, 0.655), mat="accent_cyan")
+    c.add_box((0.022, 0.78, 0.016), (bx, 0.0, 0.672), mat="trim")
+    c.add_box((0.032, 0.165, 0.072), (bx + 0.012, 0.0, 0.658), mat="accent_cyan")
 
 
 def _rear_ecar(c: SculptedCab):
@@ -236,7 +244,7 @@ def _spec_ecar() -> SculptSpec:
         tyre_w=0.26,
         track=0.83,
         arch_r=0.44,
-        arch_segs=6,
+        arch_segs=8,
         arch_flare_style="trim",
         hw_curve=[
             (-2.14, 0.82),
@@ -244,8 +252,9 @@ def _spec_ecar() -> SculptSpec:
             (-1.32, 0.97),
             (0.0, 0.95),
             (1.38, 0.97),
-            (1.88, 0.91),
-            (2.22, 0.80),
+            (1.90, 0.90),
+            (2.12, 0.82),
+            (2.22, 0.70),
         ],
         z_top_curve=[
             (-2.14, 0.93),
@@ -364,7 +373,7 @@ def _spec_hatch() -> SculptSpec:
         tyre_w=0.25,
         track=0.82,
         arch_r=0.44,
-        arch_segs=6,
+        arch_segs=8,
         arch_flare_style="heavy_trim",
         hw_curve=[
             (-1.88, 0.84),
@@ -493,7 +502,7 @@ def _spec_roadster() -> SculptSpec:
         tyre_w=0.26,
         track=0.85,
         arch_r=0.44,
-        arch_segs=6,
+        arch_segs=8,
         arch_flare_style="flush",
         hw_curve=[
             (-2.18, 0.87),
@@ -619,7 +628,7 @@ def _spec_cruiser() -> SculptSpec:
         tyre_w=0.25,
         track=0.83,
         arch_r=0.45,
-        arch_segs=6,
+        arch_segs=8,
         arch_flare_style="flush",
         hw_curve=[
             (-2.26, 0.87),
@@ -669,7 +678,7 @@ def _spec_cruiser() -> SculptSpec:
         roof_side_chamfer=0.09,
         side_window_style="sedan",
         b_pillar_x=-0.26,
-        door_x0=-1.04,
+        door_x0=-0.88,
         door_x1=-0.28,
         door_has_frame=True,
         seat_x=0.12,
@@ -712,12 +721,21 @@ def _fascia_cabrio(c: SculptedCab):
         c.add_box((0.022, 0.68, 0.014), (gx + 0.036, 0.0, rz), mat="chrome")
 
     for side in (1, -1):
-        # Swept-corner angled glowing headlamps + crisp amber lower indicators
-        hy = side * 0.64
-        hx = c.x_skew(xf - 0.02, 0.61) + 0.004
-        c.add_box((0.055, 0.28, 0.145), (hx, hy, 0.61), mat="trim", rot=("Z", side * -0.18))
-        c.add_box((0.060, 0.24, 0.115), (hx + 0.012, hy, 0.61), mat="light_head", rot=("Z", side * -0.18))
-        c.add_box((0.048, 0.16, 0.050), (c.x_skew(xf, 0.47) + 0.010, hy, 0.47), mat="light_indicator")
+        # Sculpted wraparound glowing headlamps hugging the nose & front corner (matching cabrio.png!)
+        c.add_wrap_headlamp(
+            side=side,
+            y_in=0.47,
+            y_corner=0.75,
+            x_wrap=xf - 0.10,
+            z_bot_in=0.562,
+            z_top_in=0.668,
+            z_bot_out=0.556,
+            z_top_out=0.682,
+            bezel_pad=0.015,
+            protrude=0.024,
+        )
+        # Crisp flat amber indicator sitting cleanly under the headlamp on the flat nose face
+        c.add_box((0.044, 0.17, 0.050), (c.x_skew(xf, 0.47) + 0.008, side * 0.61, 0.47), mat="light_indicator")
 
 
 def _rear_cabrio(c: SculptedCab):
@@ -751,7 +769,7 @@ def _spec_cabrio() -> SculptSpec:
         tyre_w=0.26,
         track=0.84,
         arch_r=0.44,
-        arch_segs=6,
+        arch_segs=8,
         arch_flare_style="flush",
         hw_curve=[
             (-2.14, 0.85),
@@ -760,7 +778,8 @@ def _spec_cabrio() -> SculptSpec:
             (0.0, 0.95),
             (1.42, 0.97),
             (1.90, 0.92),
-            (2.22, 0.83),
+            (2.10, 0.87),
+            (2.22, 0.77),
         ],
         z_top_curve=[
             (-2.14, 0.90),
@@ -800,7 +819,7 @@ def _spec_cabrio() -> SculptSpec:
         door_x1=0.54,
         door_has_frame=False,
         seat_x=0.04,
-        seat_z=0.49,
+        seat_z=0.515,
         sw_x=0.44,
         sw_z=0.87,
         sign_x=-1.16,
@@ -888,7 +907,7 @@ def _spec_limo() -> SculptSpec:
         tyre_w=0.25,
         track=0.84,
         arch_r=0.45,
-        arch_segs=6,
+        arch_segs=8,
         arch_flare_style="flush",
         is_limo=True,
         hw_curve=[
@@ -1043,7 +1062,7 @@ def _spec_pickup() -> SculptSpec:
         tyre_w=0.28,
         track=0.85,
         arch_r=0.51,
-        arch_segs=6,
+        arch_segs=8,
         arch_flare_style="heavy_trim",
         is_pickup=True,
         bed_x0=-0.82,
@@ -1197,7 +1216,7 @@ def _spec_float() -> SculptSpec:
         tyre_w=0.24,
         track=0.80,
         arch_r=0.43,
-        arch_segs=6,
+        arch_segs=8,
         arch_flare_style="flush",
         is_pickup=True,
         bed_x0=-0.34,
@@ -1277,13 +1296,21 @@ def _fascia_cart(c: SculptedCab):
     c.add_box((0.045, 0.62, 0.14), (gx, 0.0, 0.51), mat="trim")
     c.add_box((0.020, 0.54, 0.018), (gx + 0.022, 0.0, 0.51), mat="chrome")
 
-    # Wide-set angled chunky glowing headlamps hugging the sloped cart nose
+    # Wide-set sculpted wraparound glowing headlamps hugging the sloped cart nose
     for side in (1, -1):
-        hy = side * 0.56
-        hx = c.x_skew(xf - 0.02, 0.55) + 0.004
-        c.add_box((0.052, 0.25, 0.135), (hx, hy, 0.55), mat="trim", rot=("Z", side * -0.18))
-        c.add_box((0.056, 0.21, 0.105), (hx + 0.012, hy, 0.55), mat="light_head", rot=("Z", side * -0.18))
-        c.add_box((0.042, 0.11, 0.045), (c.x_skew(xf, 0.43) + 0.010, hy, 0.43), mat="light_indicator")
+        c.add_wrap_headlamp(
+            side=side,
+            y_in=0.43,
+            y_corner=0.73,
+            x_wrap=xf - 0.08,
+            z_bot_in=0.50,
+            z_top_in=0.598,
+            z_bot_out=0.50,
+            z_top_out=0.605,
+            bezel_pad=0.014,
+            protrude=0.022,
+        )
+        c.add_box((0.042, 0.12, 0.045), (c.x_skew(xf, 0.43) + 0.008, side * 0.56, 0.43), mat="light_indicator")
 
 
 def _rear_cart(c: SculptedCab):
@@ -1330,7 +1357,7 @@ def _spec_cart() -> SculptSpec:
         tyre_w=0.22,
         track=0.77,
         arch_r=0.40,
-        arch_segs=6,
+        arch_segs=8,
         arch_flare_style="flush",
         open_side_canopy=True,
         step_cut_belt_z=0.36,
@@ -1399,101 +1426,113 @@ def _spec_cart() -> SculptSpec:
 
 
 # ======================================================================
-# 11. NINETY-NINE VAN — icecream (strictly clean yellow panel transit van!)
+# 11. CAMDEN VAN — icecream (classic stubby-nosed yellow panel transit van)
 # ======================================================================
 def _fascia_icecream(c: SculptedCab):
     s = c.s
     xf = s.x_front
-    c.add_wrap_bumper(is_front=True, z_center=0.36, height=0.16, protrude=0.085, wrap_len=0.36, mat="trim", over_riders=True)
+    c.add_wrap_bumper(is_front=True, z_center=0.36, height=0.16, protrude=0.082, wrap_len=0.34, mat="trim", over_riders=True)
 
-    # Sturdy horizontal-slat transit-van grille in clean silver/dark bezel
+    # Sturdy wide horizontal-slat transit-van grille in clean silver/dark bezel
     gx = c.x_skew(xf, 0.72) + 0.008
-    c.add_box((0.052, 0.90, 0.30), (gx, 0.0, 0.72), mat="chrome")
-    c.add_box((0.056, 0.82, 0.24), (gx + 0.010, 0.0, 0.72), mat="trim")
+    c.add_box((0.052, 0.94, 0.30), (gx, 0.0, 0.72), mat="chrome")
+    c.add_box((0.056, 0.86, 0.24), (gx + 0.010, 0.0, 0.72), mat="trim")
     for rz in (0.64, 0.695, 0.75, 0.805):
-        c.add_box((0.022, 0.78, 0.018), (gx + 0.032, 0.0, rz), mat="chrome")
+        c.add_box((0.022, 0.82, 0.018), (gx + 0.032, 0.0, rz), mat="chrome")
 
     # Bold square-recessed octagonal glowing van headlamps + rectangular amber indicators below
     for side in (1, -1):
-        hy = side * 0.69
+        hy = side * 0.72
         hx = c.x_skew(xf, 0.74) + 0.004
-        c.add_box((0.056, 0.27, 0.24), (hx, hy, 0.74), mat="chrome")
-        c.add_box((0.060, 0.23, 0.20), (hx + 0.008, hy, 0.74), mat="trim")
-        c.add_cyl(0.095, 0.058, 8, (hx + 0.024, hy, 0.74), mat="light_head", axis="X")
+        c.add_box((0.056, 0.28, 0.24), (hx, hy, 0.74), mat="chrome")
+        c.add_box((0.060, 0.24, 0.20), (hx + 0.008, hy, 0.74), mat="trim")
+        c.add_cyl(0.098, 0.058, 8, (hx + 0.024, hy, 0.74), mat="light_head", axis="X")
         c.add_box((0.048, 0.16, 0.058), (c.x_skew(xf, 0.56) + 0.010, hy, 0.56), mat="light_indicator")
 
 
 def _rear_icecream(c: SculptedCab):
     s = c.s
     xr = s.x_rear
-    c.add_wrap_bumper(is_front=False, z_center=0.36, height=0.165, protrude=0.082, wrap_len=0.36, mat="trim")
-    c.add_box((0.025, 0.52, 0.145), (c.x_skew(xr, 0.60) - 0.004, 0.0, 0.60), mat="trim")
-    # Classic right-side rear barn-door pull latch (matching icecream.png Rear!)
+    c.add_wrap_bumper(is_front=False, z_center=0.36, height=0.165, protrude=0.080, wrap_len=0.34, mat="trim")
+    c.add_box((0.025, 0.54, 0.145), (c.x_skew(xr, 0.60) - 0.004, 0.0, 0.60), mat="trim")
+    # Classic right-side rear barn-door pull latch + subtle vertical barn-door center seam
     c.add_box((0.042, 0.18, 0.052), (c.x_skew(xr, 1.00) - 0.010, -0.22, 1.00), mat="trim")
+    c.add_box((0.022, 0.024, 0.68), (c.x_skew(xr, 0.82) - 0.004, 0.0, 0.82), mat="trim")
     # Tall vertical corner transit van tail-lamps
     tx = c.x_skew(xr, 0.80) + 0.008
     for side in (1, -1):
-        ty = side * 0.79
+        ty = side * 0.82
         c.add_box((0.090, 0.16, 0.22), (tx, ty, 0.82), mat="light_brake")
         c.add_box((0.086, 0.155, 0.082), (tx, ty, 0.665), mat="light_indicator")
         c.add_box((0.084, 0.080, 0.062), (tx, ty - side * 0.04, 0.595), mat="light_reverse")
 
 
+def _extras_icecream(c: SculptedCab):
+    """Subtle side sliding-door guide track and cargo pull handle cleanly clear of the checker livery."""
+    s = c.s
+    for side in (1, -1):
+        y_side = side * (s.hw - 0.016)
+        # Sleek dark sliding-door runner rail tucked cleanly at the upper shoulder crease above the checker band
+        c.add_segmented_box(-1.26, 0.16, y_side, 1.125, 0.024, 0.026, mat="trim", max_seg=0.75)
+        # Cargo sliding-door pull handle cleanly below the checker stripe
+        c.add_box((0.15, 0.044, 0.040), (0.04, side * (s.hw + 0.004), 0.84), mat="trim")
+
+
 def _spec_icecream() -> SculptSpec:
     return SculptSpec(
         x_rear=-2.38,
-        x_front=2.26,
-        hw=0.98,
+        x_front=2.18,
+        hw=1.02,
         bottom=0.25,
-        belt=1.12,
-        roof=2.06,
-        cabin_hw=0.88,
-        front_x=1.48,
+        belt=1.16,
+        roof=2.065,
+        cabin_hw=0.92,
+        front_x=1.44,
         rear_x=-1.36,
         wheel_r=0.40,
         tyre_w=0.26,
-        track=0.85,
+        track=0.89,
         arch_r=0.46,
-        arch_segs=6,
+        arch_segs=8,
         arch_flare_style="flush",
         is_van=True,
         van_panel_sides=True,
         hw_curve=[
-            (-2.38, 0.90),
-            (-2.08, 0.97),
-            (-1.36, 0.98),
-            (1.48, 0.98),
-            (1.98, 0.95),
-            (2.26, 0.88),
+            (-2.38, 0.94),
+            (-2.08, 1.01),
+            (-1.36, 1.02),
+            (1.44, 1.02),
+            (1.94, 0.99),
+            (2.18, 0.92),
         ],
         z_top_curve=[
-            (-2.38, 1.12),
-            (1.16, 1.12),
-            (1.56, 1.04),
-            (2.04, 0.99),
-            (2.26, 0.95),
+            (-2.38, 1.16),
+            (1.36, 1.16),
+            (1.68, 1.06),
+            (2.00, 1.00),
+            (2.18, 0.95),
         ],
         z_crown_curve=[
-            (-2.38, 1.13),
-            (1.16, 1.14),
-            (1.56, 1.07),
-            (2.04, 1.02),
-            (2.26, 0.98),
+            (-2.38, 1.17),
+            (1.36, 1.18),
+            (1.68, 1.09),
+            (2.00, 1.03),
+            (2.18, 0.98),
         ],
         z_bot_curve=[
             (-2.38, 0.29),
             (-1.98, 0.25),
-            (1.90, 0.25),
-            (2.26, 0.29),
+            (1.86, 0.25),
+            (2.18, 0.29),
         ],
         rocker_tuck=0.065,
         rocker_h=0.090,
         shoulder_drop=0.062,
         shoulder_tumble=0.075,
-        front_lean=0.045,
+        front_lean=0.055,
         rear_lean=0.025,
-        hood_end_x=1.16,
-        ws_top_x=0.72,
+        hood_end_x=1.36,
+        ws_top_x=0.90,
         roof_rear_x=-2.28,
         rear_deck_x=-2.36,
         roof_crown=0.088,
@@ -1501,20 +1540,21 @@ def _spec_icecream() -> SculptSpec:
         roof_rear_chamfer=0.16,
         roof_side_chamfer=0.11,
         side_window_style="van",
-        b_pillar_x=0.12,
-        door_x0=0.16,
-        door_x1=1.08,
+        b_pillar_x=0.22,
+        door_x0=0.26,
+        door_x1=0.94,
         door_has_frame=True,
-        seat_x=0.56,
+        seat_x=0.74,
         seat_z=0.66,
-        sw_x=0.94,
+        sw_x=1.12,
         sw_z=1.06,
-        sign_x=0.04,
+        sign_x=0.40,
         sign_scale=0.96,
         front_plate_z=0.36,
         rear_plate_z=0.60,
         build_fascia=_fascia_icecream,
         build_rear=_rear_icecream,
+        build_extras=_extras_icecream,
     )
 
 

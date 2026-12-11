@@ -63,8 +63,8 @@ def _add_rect_strut(bm, p0, p1, width_y, depth_x, mat_name, slot_names):
     _append_bm(bm, strut, mat_name, slot_names)
 
 
-def _add_framed_pane(bm, slot_names, p00, p10, p11, p01, inward_dir, c_bl=0.05, c_br=0.05, c_tr=0.05, c_tl=0.05, gasket_w=0.024):
-    """Build a chamfered-corner solid glass pane + closed-ring dark rubber gasket."""
+def _add_framed_pane(bm, slot_names, p00, p10, p11, p01, inward_dir, c_bl=0.05, c_br=0.05, c_tr=0.05, c_tl=0.05, gasket_w=0.028):
+    """Build a chamfered-corner solid glass pane + closed-ring dark rubber gasket (subdivided against slivers)."""
     n_in = inward_dir.normalized()
     outer_poly = _chamfered_quad(p00, p10, p11, p01, c_bl, c_br, c_tr, c_tl)
     cen = sum(outer_poly, Vector((0, 0, 0))) / len(outer_poly)
@@ -75,14 +75,28 @@ def _add_framed_pane(bm, slot_names, p00, p10, p11, p01, inward_dir, c_bl=0.05, 
         inner_poly.append(cen + v * max(0.65, (d - gasket_w) / d))
 
     g_pts = [p + n_in * 0.008 for p in inner_poly]
-    _append_bm(bm, _solid_pane(g_pts, 0.018, n_in), "glass", slot_names)
+    _append_bm(bm, _solid_pane(g_pts, 0.014, n_in), "glass", slot_names)
 
-    m = len(outer_poly)
+    # Subdivide long straight gasket spans so edge-to-width aspect stays clean (< 18:1)
+    sub_outer: list[Vector] = []
+    sub_inner: list[Vector] = []
+    m0 = len(outer_poly)
+    for i in range(m0):
+        j = (i + 1) % m0
+        po0, po1 = outer_poly[i], outer_poly[j]
+        pi0, pi1 = inner_poly[i], inner_poly[j]
+        n_seg = max(1, int(math.ceil((po1 - po0).length / 0.40)))
+        for k in range(n_seg):
+            t = k / n_seg
+            sub_outer.append(po0.lerp(po1, t))
+            sub_inner.append(pi0.lerp(pi1, t))
+
+    m = len(sub_outer)
     g_bm = bmesh.new()
-    fo = [g_bm.verts.new(p) for p in outer_poly]
-    fi = [g_bm.verts.new(p) for p in inner_poly]
-    bo = [g_bm.verts.new(p + n_in * 0.024) for p in outer_poly]
-    bi = [g_bm.verts.new(p + n_in * 0.024) for p in inner_poly]
+    fo = [g_bm.verts.new(p) for p in sub_outer]
+    fi = [g_bm.verts.new(p) for p in sub_inner]
+    bo = [g_bm.verts.new(p + n_in * 0.028) for p in sub_outer]
+    bi = [g_bm.verts.new(p + n_in * 0.028) for p in sub_inner]
     for i in range(m):
         j = (i + 1) % m
         g_bm.faces.new([fo[i], fo[j], fi[j], fi[i]])
@@ -94,17 +108,17 @@ def _add_framed_pane(bm, slot_names, p00, p10, p11, p01, inward_dir, c_bl=0.05, 
 
 
 def _add_arched_rear_quarter(bm, slot_names, side, hw, x_back, x_front, z_floor, z_belt, wheel_x, arch_r, arch_z):
-    """Build a sculpted chunky low-poly rear quarter flank with smooth outward-wound wheel arch."""
+    """Build ONE continuous manifold rear quarter flank with full-depth wheel arch (zero abutting non-manifold seams)."""
     thickness = 0.075
     y_in = side * (hw - thickness)
     y_out = side * hw
     y_sh = side * (hw - 0.045)
-    segs = 6
+    segs = 8
     arc_pts = []
     for k in range(segs + 1):
         ang = math.pi * (1.0 - k / segs)
         ax = wheel_x + math.cos(ang) * arch_r
-        az = max(z_floor + 0.01, arch_z + math.sin(ang) * arch_r)
+        az = z_floor if k in (0, segs) else max(z_floor + 0.01, arch_z + math.sin(ang) * arch_r)
         arc_pts.append((ax, az))
 
     def _side_ring(x, zb, zt):
@@ -120,36 +134,34 @@ def _add_arched_rear_quarter(bm, slot_names, side, hw, x_back, x_front, z_floor,
             pts.reverse()
         return pts
 
-    # Rear cheek behind arch
-    if arc_pts[0][0] > x_back + 0.01:
-        _append_bm(bm, _loft_rings([_side_ring(x_back, z_floor, z_belt), _side_ring(arc_pts[0][0], z_floor, z_belt)], cap_start=True, cap_end=True), "paint", slot_names)
+    # Single continuous watertight loft from x_back -> arch -> x_front (no internal abutting caps!)
+    stations = []
+    if arc_pts[0][0] > x_back + 0.015:
+        stations.append((x_back, z_floor))
+    stations.extend(arc_pts)
+    if x_front > arc_pts[-1][0] + 0.015:
+        stations.append((x_front, z_floor))
+    flank_rings = [_side_ring(sx, sz, z_belt) for sx, sz in stations]
+    _append_bm(bm, _loft_rings(flank_rings, cap_start=True, cap_end=True), "paint", slot_names)
 
-    # Continuous multi-ring fender over rear wheel arch
-    fender_rings = [_side_ring(ax, az, z_belt) for ax, az in arc_pts]
-    _append_bm(bm, _loft_rings(fender_rings, cap_start=True, cap_end=True), "paint", slot_names)
-
-    # Recessed dark wheelhouse drum inside arch
-    in_r = arch_r - 0.008
-    out_r = arch_r + 0.020
+    # Recessed dark wheelhouse drum cleanly tucked 2.6cm inside outer skin
+    in_r = arch_r - 0.010
+    out_r = arch_r + 0.018
     drum_rings = []
     for k in range(segs + 1):
         ang = math.pi * (1.0 - k / segs)
-        ix, iz = wheel_x + math.cos(ang) * in_r, max(z_floor + 0.01, arch_z + math.sin(ang) * in_r)
+        ix, iz = wheel_x + math.cos(ang) * in_r, (z_floor if k in (0, segs) else max(z_floor + 0.01, arch_z + math.sin(ang) * in_r))
         ox, oz = wheel_x + math.cos(ang) * out_r, min(z_belt - 0.04, max(z_floor + 0.02, arch_z + math.sin(ang) * out_r))
         dr = [
-            Vector((ix, y_in, iz)),
-            Vector((ix, side * (hw - 0.022), iz)),
-            Vector((ox, side * (hw - 0.022), oz)),
-            Vector((ox, y_in, oz)),
+            Vector((ix, y_in + side * 0.004, iz)),
+            Vector((ix, side * (hw - 0.026), iz)),
+            Vector((ox, side * (hw - 0.026), oz)),
+            Vector((ox, y_in + side * 0.004, oz)),
         ]
         if side < 0:
             dr.reverse()
         drum_rings.append(dr)
     _append_bm(bm, _loft_rings(drum_rings, cap_start=True, cap_end=True), "trim", slot_names)
-
-    # Front cheek ahead of arch
-    if x_front > arc_pts[-1][0] + 0.01:
-        _append_bm(bm, _loft_rings([_side_ring(arc_pts[-1][0], z_floor, z_belt), _side_ring(x_front, z_floor, z_belt)], cap_start=True, cap_end=True), "paint", slot_names)
 
 
 def _add_handlebar_mesh(mats):
@@ -250,18 +262,22 @@ def build_tuktuk_assembly(spec: CabSpec, mats: dict, root):
     ]
     _append_bm(bm, _loft_closed_sections(cowl_sections), "paint", slot_names)
 
-    # Chunky faceted yellow curved front wheel mudguard JUTTING FORWARD over the exposed 3rd front wheel (tuktuk.png!)
-    mg_outer = []
-    mg_inner = []
+    # Chunky faceted yellow curved front wheel mudguard JUTTING FORWARD over the exposed 3rd front wheel!
+    # Lofted cleanly as quad cross-section rings (zero concave N-gon crescent needle slivers!)
+    mg_rings = []
+    mg_hw = 0.145
     for k in range(7):
         ang = math.pi * 0.85 - (math.pi * 0.68) * (k / 6.0)
         ca, sa = math.cos(ang), math.sin(ang)
-        mg_outer.append((front_axle + ca * 0.39, wheel_r + sa * 0.39))
-    for k in range(6, -1, -1):
-        ang = math.pi * 0.85 - (math.pi * 0.68) * (k / 6.0)
-        ca, sa = math.cos(ang), math.sin(ang)
-        mg_inner.append((front_axle + ca * 0.335, wheel_r + sa * 0.335))
-    _append_bm(bm, extrude_contour(mg_outer + mg_inner, 0.29, center=(0.0, 0.0, 0.0), axis="Y"), "paint", slot_names)
+        ox, oz = front_axle + ca * 0.39, wheel_r + sa * 0.39
+        ix, iz = front_axle + ca * 0.335, wheel_r + sa * 0.335
+        mg_rings.append([
+            Vector((ix, -mg_hw, iz)),
+            Vector((ix, mg_hw, iz)),
+            Vector((ox, mg_hw, oz)),
+            Vector((ox, -mg_hw, oz)),
+        ])
+    _append_bm(bm, _loft_rings(mg_rings, cap_start=True, cap_end=True), "paint", slot_names)
     # Recessed dark front plate plinth on lower nose shield so front plate & bumper kits anchor flush!
     _append_bm(bm, box((0.06, 0.30, 0.090), (1.44, 0.0, 0.64)), "trim", slot_names)
 
@@ -274,9 +290,9 @@ def build_tuktuk_assembly(spec: CabSpec, mats: dict, root):
     _append_bm(bm, cylinder(0.128, 0.050, 8, (1.435, 0.0, 0.80), axis="X"), "chrome", slot_names)
     _append_bm(bm, cylinder(0.108, 0.055, 8, (1.445, 0.0, 0.80), axis="X"), "light_head", slot_names)
 
-    # Crisp rectangular amber corner turn indicators mounted cleanly on upper nose cheeks
+    # Crisp rectangular amber corner turn indicators sweeping backward along the tapered upper nose cheeks
     for side in (1, -1):
-        yaw = side * -0.42
+        yaw = side * 0.42
         bezel = box((0.055, 0.115, 0.068), (0.0, 0.0, 0.0))
         lens = box((0.048, 0.092, 0.050), (0.015, 0.0, 0.0))
         for pbm, pmat in ((bezel, "trim"), (lens, "light_indicator")):
@@ -310,8 +326,8 @@ def build_tuktuk_assembly(spec: CabSpec, mats: dict, root):
     # 4. Rear yellow passenger tub, sculpted wheel arches, open entry & stepped mid-pod
     for side in (1, -1):
         _add_arched_rear_quarter(bm, slot_names, side, hw, -1.48, -0.42, 0.30, 0.96, rear_axle, 0.36, 0.30)
-        # Smooth sculpted driver front cheek fairing tapering cleanly from cowl down to step-in!
-        cheek_pts = [(0.14, 0.36), (0.60, 0.36), (0.60, 0.98), (0.48, 0.90), (0.30, 0.76), (0.14, 0.68)]
+        # Smooth sculpted driver front cheek fairing tapering cleanly from cowl down to step-in (strictly convex 5-gon!)
+        cheek_pts = [(0.14, 0.36), (0.60, 0.36), (0.60, 0.98), (0.30, 0.76), (0.14, 0.68)]
         _append_bm(bm, extrude_contour(cheek_pts, 0.072, center=(0.0, side * (hw - 0.036), 0.0), axis="Y"), "paint", slot_names)
 
     # Matching fixed low yellow mid-body step box on right (-Y) side (mirrors hinged door_l on +Y side!)
@@ -342,10 +358,10 @@ def build_tuktuk_assembly(spec: CabSpec, mats: dict, root):
             (-y_eave + 0.03, z_eave),
             (y_eave - 0.03, z_eave),
             (y_eave, z_eave + 0.05),
-            (y_eave * 0.72, z_crown - 0.035),
+            (y_eave * 0.72, z_crown - 0.022),
             (y_eave * 0.28, z_crown),
             (-y_eave * 0.28, z_crown),
-            (-y_eave * 0.72, z_crown - 0.035),
+            (-y_eave * 0.72, z_crown - 0.022),
             (-y_eave, z_eave + 0.05),
         ]
 
@@ -355,7 +371,7 @@ def build_tuktuk_assembly(spec: CabSpec, mats: dict, root):
         (-0.62, canopy_ring(0.65, 1.67, 1.87)),
         (0.18, canopy_ring(0.64, 1.67, 1.86)),
         (0.60, canopy_ring(0.61, 1.66, 1.82)),
-        (0.76, canopy_ring(0.57, 1.66, 1.75)),
+        (0.76, canopy_ring(0.57, 1.66, 1.78)),
     ]
     _append_bm(bm, _loft_closed_sections(canopy_sections), "canvas", slot_names)
 

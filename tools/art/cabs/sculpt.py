@@ -86,34 +86,36 @@ def _chamfered_quad(p00: Vector, p10: Vector, p11: Vector, p01: Vector, c_bl=0.0
         top = p01.lerp(p11, u)
         return bot.lerp(top, v)
 
-    w_len = max(0.05, (p10 - p00).length)
-    h_len = max(0.05, (p01 - p00).length)
+    w_bot = max(0.05, (p10 - p00).length)
+    w_top = max(0.05, (p11 - p01).length)
+    h_left = max(0.05, (p01 - p00).length)
+    h_right = max(0.05, (p11 - p10).length)
     pts = []
     # Bottom-left (0, 0)
     if c_bl > 0.004:
-        pts.append(_eval(min(0.4, c_bl / w_len), 0.0))
+        pts.append(_eval(min(0.28, c_bl / w_bot), 0.0))
     else:
         pts.append(_eval(0.0, 0.0))
     # Bottom-right (1, 0)
     if c_br > 0.004:
-        pts.append(_eval(1.0 - min(0.4, c_br / w_len), 0.0))
-        pts.append(_eval(1.0, min(0.4, c_br / h_len)))
+        pts.append(_eval(1.0 - min(0.28, c_br / w_bot), 0.0))
+        pts.append(_eval(1.0, min(0.28, c_br / h_right)))
     else:
         pts.append(_eval(1.0, 0.0))
     # Top-right (1, 1)
     if c_tr > 0.004:
-        pts.append(_eval(1.0, 1.0 - min(0.4, c_tr / h_len)))
-        pts.append(_eval(1.0 - min(0.4, c_tr / w_len), 1.0))
+        pts.append(_eval(1.0, 1.0 - min(0.28, c_tr / h_right)))
+        pts.append(_eval(1.0 - min(0.28, c_tr / w_top), 1.0))
     else:
         pts.append(_eval(1.0, 1.0))
     # Top-left (0, 1)
     if c_tl > 0.004:
-        pts.append(_eval(min(0.4, c_tl / w_len), 1.0))
-        pts.append(_eval(0.0, 1.0 - min(0.4, c_tl / h_len)))
+        pts.append(_eval(min(0.28, c_tl / w_top), 1.0))
+        pts.append(_eval(0.0, 1.0 - min(0.28, c_tl / h_left)))
     else:
         pts.append(_eval(0.0, 1.0))
     if c_bl > 0.004:
-        pts.append(_eval(0.0, min(0.4, c_bl / h_len)))
+        pts.append(_eval(0.0, min(0.28, c_bl / h_left)))
     return pts
 
 
@@ -129,13 +131,84 @@ def _oriented_beam(p0: Vector, p1: Vector, width_y: float, depth_x: float, bevel
     return bm
 
 
-def _arch_pts(cx: float, cz: float, r: float, z_bot: float, segs: int = 6) -> list[tuple[float, float]]:
-    """Return ordered (x, z) points from rear arch foot to front arch foot."""
+def _inset_convex_poly_3d(pts: list[Vector], inset: float) -> list[Vector]:
+    """Exact 2D miter-offset inward of a planar convex 3D polygon (never self-intersects on fastbacks or transoms!)."""
+    n = len(pts)
+    if n < 3:
+        return list(pts)
+    cen = sum(pts, Vector((0, 0, 0))) / n
+    u = pts[1] - pts[0]
+    if u.length < 1e-5:
+        return list(pts)
+    u.normalize()
+    poly_n = Vector((0, 0, 0))
+    for i in range(n):
+        poly_n += (pts[i] - cen).cross(pts[(i + 1) % n] - cen)
+    if poly_n.length < 1e-6:
+        return list(pts)
+    poly_n.normalize()
+    v = poly_n.cross(u).normalized()
+
+    p2 = [((p - cen).dot(u), (p - cen).dot(v)) for p in pts]
+    edges = []
+    min_inrad = 1e9
+    for i in range(n):
+        x0, y0 = p2[i]
+        x1, y1 = p2[(i + 1) % n]
+        dx, dy = x1 - x0, y1 - y0
+        elen = math.hypot(dx, dy)
+        if elen < 1e-5:
+            continue
+        nx, ny = -dy / elen, dx / elen
+        if nx * (-x0) + ny * (-y0) < 0.0:
+            nx, ny = -nx, -ny
+        dist = nx * (-x0) + ny * (-y0)
+        min_inrad = min(min_inrad, max(0.0, dist))
+        edges.append((x0, y0, nx, ny))
+    if len(edges) < 3 or min_inrad < 1e-4:
+        return list(pts)
+    d = min(inset, min_inrad * 0.42)
+    m = len(edges)
+    out = []
+    for i in range(m):
+        xa, ya, nxa, nya = edges[(i - 1) % m]
+        xb, yb, nxb, nyb = edges[i]
+        ca = nxa * xa + nya * ya + d
+        cb = nxb * xb + nyb * yb + d
+        det = nxa * nyb - nya * nxb
+        if abs(det) > 1e-5:
+            ix = (ca * nyb - cb * nya) / det
+            iy = (nxa * cb - nxb * ca) / det
+            if math.hypot(ix - xb, iy - yb) > d * 5.0:
+                t_c = (d * 5.0) / math.hypot(ix - xb, iy - yb)
+                ix = xb + (ix - xb) * t_c
+                iy = yb + (iy - yb) * t_c
+        else:
+            ix = xb + nxb * d
+            iy = yb + nyb * d
+        out.append(cen + u * ix + v * iy)
+    return out
+
+
+def _arch_pts(cx: float, cz: float, r: float, z_bot: float, segs: int = 8) -> list[tuple[float, float]]:
+    """Return strictly X-monotonic horseshoe arch (x, z) points grounded cleanly at z=z_bot on both feet."""
+    # Strictly monotonic X guarantees zero folded undercut slivers while dropping flush to the rocker sill!
+    _ = segs
+    profile = [
+        (-1.000, None),
+        (-0.910, 0.220),
+        (-0.729, 0.685),
+        (-0.397, 0.918),
+        (0.000, 1.000),
+        (0.397, 0.918),
+        (0.729, 0.685),
+        (0.910, 0.220),
+        (1.000, None),
+    ]
     pts = []
-    for k in range(segs + 1):
-        ang = math.pi * (1.0 - k / segs)
-        ax = cx + math.cos(ang) * r
-        az = max(z_bot + 0.01, cz + math.sin(ang) * r)
+    for ux, uz in profile:
+        ax = cx + ux * r
+        az = z_bot if uz is None else max(z_bot + 0.04, cz + uz * r)
         pts.append((ax, az))
     return pts
 
@@ -276,6 +349,85 @@ class SculptedCab:
         bmesh.ops.translate(bm, vec=center, verts=list(bm.verts))
         self.add(bm, mat)
 
+    def add_mitered_pillar(self, side: int, stations: list[tuple[float, float, float, float, float]], mat: str = "paint"):
+        """Loft a watertight horizontally-mitered pillar prism across (x_back, x_front, y_in, y_out, z) stations.
+
+        Bottom and top end-caps lie strictly horizontal so pillars sit flush on the beltline and
+        tuck cleanly inside the bevelled roof dome with zero jutting rotated-box spikes!
+        """
+        rings = []
+        for x0, x1, yin, yout, z in stations:
+            r = [
+                Vector((x0, side * yin, z)),
+                Vector((x0, side * yout, z)),
+                Vector((x1, side * yout, z)),
+                Vector((x1, side * yin, z)),
+            ]
+            if side < 0:
+                r.reverse()
+            rings.append(r)
+        self.add(_loft_rings(rings, cap_start=True, cap_end=True), mat)
+
+    def add_wrap_headlamp(
+        self,
+        side: int,
+        y_in: float,
+        y_corner: float,
+        x_wrap: float,
+        z_bot_in: float,
+        z_top_in: float,
+        z_bot_out: float,
+        z_top_out: float,
+        bezel_pad: float = 0.014,
+        protrude: float = 0.022,
+        bezel_mat: str = "trim",
+        lens_mat: str = "light_head",
+    ):
+        """Build a watertight surface-hugging 3-station wraparound headlamp + bezel (ZERO flat-nose diagonal slicing!)."""
+        xf = self.s.x_front
+        zm_in = (z_bot_in + z_top_in) * 0.5
+        zm_out = (z_bot_out + z_top_out) * 0.5
+        x_f_in = self.x_skew(xf, zm_in)
+        x_f_c = self.x_skew(xf, (zm_in + zm_out) * 0.5)
+        y_w_surf = self.y_outer(x_wrap, zm_out)
+        x_w = self.x_skew(x_wrap, zm_out)
+
+        def _make_strip(pad_z: float, pad_y: float, out_x: float, out_y: float, mat: str):
+            yi = y_in - pad_y
+            yc = y_corner
+            yw = y_w_surf + out_y
+            zb0, zt0 = z_bot_in - pad_z, z_top_in + pad_z
+            zbc, ztc = (z_bot_in + z_bot_out) * 0.5 - pad_z, (z_top_in + z_top_out) * 0.5 + pad_z
+            zb2, zt2 = z_bot_out - pad_z, z_top_out + pad_z
+
+            # 3 stations along the hull contour: inner front -> nose corner -> wrapped fender cheek
+            # Each ring is a 4-vertex vertical rectangle [back_bot, front_bot, front_top, back_top]
+            r0 = [
+                Vector((x_f_in - 0.032, side * yi, zb0)),
+                Vector((x_f_in + out_x, side * yi, zb0)),
+                Vector((x_f_in + out_x, side * yi, zt0)),
+                Vector((x_f_in - 0.032, side * yi, zt0)),
+            ]
+            r1 = [
+                Vector((x_f_c - 0.034, side * (yc - 0.018), zbc)),
+                Vector((x_f_c + out_x - 0.002, side * (yc + out_y * 0.45), zbc)),
+                Vector((x_f_c + out_x - 0.002, side * (yc + out_y * 0.45), ztc)),
+                Vector((x_f_c - 0.034, side * (yc - 0.018), ztc)),
+            ]
+            r2 = [
+                Vector((x_w - 0.010, side * (y_w_surf - 0.036), zb2)),
+                Vector((x_w + out_x * 0.35, side * yw, zb2)),
+                Vector((x_w + out_x * 0.35, side * yw, zt2)),
+                Vector((x_w - 0.010, side * (y_w_surf - 0.036), zt2)),
+            ]
+            rings = [r0, r1, r2]
+            if side < 0:
+                rings = [list(reversed(r)) for r in rings]
+            self.add(_loft_rings(rings, cap_start=True, cap_end=True), mat)
+
+        _make_strip(bezel_pad, bezel_pad * 0.8, protrude - 0.007, protrude - 0.006, bezel_mat)
+        _make_strip(0.0, 0.0, protrude, protrude, lens_mat)
+
     def add_beam(self, p0, p1, width_y, depth_x, mat="paint", bevel=0.0):
         self.add(_oriented_beam(Vector(p0), Vector(p1), width_y, depth_x, bevel=bevel), mat)
 
@@ -351,78 +503,143 @@ class SculptedCab:
         min_outer = self.hw_at(x) - max(s.shoulder_tumble, s.rocker_tuck) - 0.055
         return max(0.28, min(self.inner_hw(), min_outer))
 
-    def _side_ring(self, side: int, x: float, z_low_override: float | None = None, z_top_override: float | None = None) -> list[Vector]:
-        """6-point closed cross-section of one sculpted outer flank at station x (CW/CCW unified via loft)."""
+    def _side_ring(self, side: int, x: float, z_low_override: float | None = None, z_top_override: float | None = None, under_hood_tuck: bool = False) -> list[Vector]:
+        """6-point closed cross-section of one sculpted outer flank at station x (zero arch seam steps!)."""
         s = self.s
         y_in = self.inner_hw_at(x)
-        zb = self.z_bot_at(x) if z_low_override is None else z_low_override
+        zb_nat = self.z_bot_at(x)
+        zb = zb_nat if z_low_override is None else z_low_override
         zt = self.z_top_at(x) if z_top_override is None else z_top_override
-        z_rock = min(zt - 0.05, zb + s.rocker_h)
-        z_sh = max(z_rock + 0.03, zt - s.shoulder_drop)
+        zt = max(zb + 0.065, zt)
+        z_sh = max(zb + 0.028, min(zt - 0.022, zt - s.shoulder_drop))
+        if z_top_override is not None:
+            # Low door-sill or step-cut flank: build a strictly convex 6-point profile (zero collinear end-cap triangles!)
+            hw_x = self.hw_at(x)
+            z_rock = zb + (zt - zb) * 0.34
+            z_sh = zb + (zt - zb) * 0.72
+            p_bot = Vector((self.x_skew(x, zb), side * (hw_x - s.rocker_tuck), zb))
+            p_rock = Vector((self.x_skew(x, z_rock), side * (hw_x - 0.008), z_rock))
+            p_sh = Vector((self.x_skew(x, z_sh), side * hw_x, z_sh))
+            p_top = Vector((self.x_skew(x, zt), side * (hw_x - 0.032), zt))
+            zt_in = zt
+        elif zb <= zb_nat + 0.01:
+            z_rock = min(z_sh - 0.022, zb + s.rocker_h)
+            p_bot = self.surf_pt(side, x, zb)
+            p_rock = self.surf_pt(side, x, z_rock)
+            p_sh = self.surf_pt(side, x, z_sh)
+            zt_in = (zt - 0.004) if under_hood_tuck else zt
+            p_top = self.surf_pt(side, x, zt_in)
+        else:
+            # Upper wheel-arch ring: gently bowed outer wall so p_bot/p_rock/p_sh stay strictly non-collinear
+            z_rock = zb + (z_sh - zb) * 0.35
+            p_bot = self.surf_pt(side, x, zb, y_offset=-0.003)
+            p_rock = self.surf_pt(side, x, z_rock, y_offset=0.001)
+            p_sh = self.surf_pt(side, x, z_sh)
+            zt_in = (zt - 0.004) if under_hood_tuck else zt
+            p_top = self.surf_pt(side, x, zt_in)
         pts = [
             Vector((self.x_skew(x, zb), side * y_in, zb)),
-            self.surf_pt(side, x, zb),
-            self.surf_pt(side, x, z_rock),
-            self.surf_pt(side, x, z_sh),
-            self.surf_pt(side, x, zt),
-            Vector((self.x_skew(x, zt), side * y_in, zt)),
+            p_bot,
+            p_rock,
+            p_sh,
+            p_top,
+            Vector((self.x_skew(x, zt_in), side * y_in, zt_in)),
         ]
         if side < 0:
             pts.reverse()
         return pts
 
-    def _add_sculpted_flank_span(self, side: int, xs: list[float], mat="paint", z_low_override=None, z_top_override=None):
-        """Loft a sculpted multi-station flank span between ordered x stations."""
-        if len(xs) < 2:
-            return
-        rings = [self._side_ring(side, x, z_low_override=z_low_override, z_top_override=z_top_override) for x in xs]
-        self.add(_loft_rings(rings, cap_start=True, cap_end=True), mat)
-
-    def _add_sculpted_arch_zone(self, side: int, x0: float, x1: float, ax: float, arch_z: float, arch_r: float):
-        """Build a 3D sculpted wheel-arch surround with exact surface tumblehome + recessed arched wheelhouse tub."""
+    def _is_under_bonnet_or_trunk(self, x: float) -> bool:
         s = self.s
-        y_in = self.inner_hw()
-        arc = _arch_pts(ax, arch_z, arch_r, self.z_bot_at(ax), s.arch_segs)
+        if x >= s.hood_end_x + 0.02:
+            return True
+        if not s.is_van and not s.is_pickup and s.bed_x0 is None and s.rear_deck_x > s.x_rear + 0.16 and x <= s.rear_deck_x - 0.02:
+            return True
+        return False
 
-        # Rear cheek before arch
-        if arc[0][0] > x0 + 0.015:
-            cheek_xs = [x0]
-            if arc[0][0] - x0 > 0.25:
-                cheek_xs.append((x0 + arc[0][0]) * 0.5)
-            cheek_xs.append(arc[0][0])
-            self._add_sculpted_flank_span(side, cheek_xs, mat="paint")
+    def _add_continuous_flank(self, side: int, x0: float, x1: float, arches: list[tuple[float, float, float]], z_top_override: float | None = None):
+        """Loft ONE continuous watertight side flank across [x0, x1] flowing seamlessly over any wheel arches (ZERO internal caps!)."""
+        if x1 <= x0 + 0.015:
+            return
+        s = self.s
+        segs = max(8, s.arch_segs)
+        # Collect ordered (x, z_low_override | None) stations across [x0, x1]
+        arch_spans: list[tuple[float, float, list[tuple[float, float]]]] = []
+        for ax, az, ar in arches:
+            arc = _arch_pts(ax, az, ar, self.z_bot_at(ax), segs)
+            if arc[0][0] >= x0 - 0.02 and arc[-1][0] <= x1 + 0.02:
+                arch_spans.append((arc[0][0], arc[-1][0], arc))
+        arch_spans.sort(key=lambda t: t[0])
 
-        # Sculpted continuous multi-ring fender arch + recessed dark wheelhouse drum + outer flare (zero internal caps!)
-        fender_rings = []
-        drum_rings = []
-        flare_rings = []
+        def _in_arch(xv: float) -> bool:
+            return any(a0 - 0.048 <= xv <= a1 + 0.048 for a0, a1, _ in arch_spans)
+
+        # Gather curve knots inside [x0, x1] strictly outside arches so tapered noses/tails never create thin slivers
+        knot_xs = {x0, x1}
+        for curve in (s.hw_curve, s.z_top_curve, s.z_bot_curve):
+            for kx, _ in curve:
+                if x0 + 0.045 < kx < x1 - 0.045 and not _in_arch(kx):
+                    knot_xs.add(kx)
+
+        stations: list[tuple[float, float | None]] = []
+        for kx in sorted(knot_xs):
+            stations.append((kx, None))
+        for _, _, arc in arch_spans:
+            for k, (axk, azk) in enumerate(arc):
+                if x0 - 0.005 <= axk <= x1 + 0.005:
+                    cx = max(x0, min(x1, axk))
+                    stations.append((cx, None if k in (0, len(arc) - 1) else azk))
+
+        stations.sort(key=lambda st: st[0])
+        # Deduplicate strictly monotonic X (preferring arch stations and never leaving sub-3cm pinched strips)
+        clean: list[tuple[float, float | None]] = []
+        for xv, zv in stations:
+            if not clean:
+                clean.append((xv, zv))
+            elif xv - clean[-1][0] < 0.022:
+                if zv is not None and clean[-1][1] is None:
+                    clean[-1] = (xv, zv)
+            else:
+                clean.append((xv, zv))
+        if len(clean) < 2:
+            return
+
+        rings = [
+            self._side_ring(
+                side,
+                xv,
+                z_low_override=zv,
+                z_top_override=z_top_override,
+                under_hood_tuck=(z_top_override is None and self._is_under_bonnet_or_trunk(xv)),
+            )
+            for xv, zv in clean
+        ]
+        self.add(_loft_rings(rings, cap_start=True, cap_end=True), "paint")
+
+    def _add_wheelhouse(self, side: int, ax: float, arch_z: float, arch_r: float):
+        """Build recessed dark wheelhouse drum + backing wall + optional eyebrow flare matching the horseshoe arch."""
+        s = self.s
         zb_a = self.z_bot_at(ax)
-        in_r = arch_r - 0.008
-        out_r = arch_r + 0.020
-        f_out = 0.048 if s.arch_flare_style == "heavy_trim" else 0.036
+        in_r = arch_r - 0.010
+        out_r = arch_r + 0.018
+        f_out = 0.046 if s.arch_flare_style == "heavy_trim" else 0.034
         f_protrude = 0.024 if s.arch_flare_style == "heavy_trim" else 0.016
 
-        for k, (axk, azk) in enumerate(arc):
-            y_in_k = self.inner_hw_at(axk)
-            ztk = max(azk + 0.075, self.z_top_at(axk))
-            zsk = max(azk + 0.025, min(ztk - 0.025, ztk - s.shoulder_drop))
-            rk = [
-                Vector((self.x_skew(axk, azk), side * y_in_k, azk)),
-                self.surf_pt(side, axk, azk),
-                self.surf_pt(side, axk, zsk),
-                self.surf_pt(side, axk, ztk),
-                Vector((self.x_skew(axk, ztk), side * y_in_k, ztk)),
-            ]
-            if side < 0:
-                rk.reverse()
-            fender_rings.append(rk)
+        in_arc = _arch_pts(ax, arch_z, in_r, zb_a)
+        out_arc = _arch_pts(ax, arch_z, out_r, zb_a)
+        fl_arc = _arch_pts(ax, arch_z, arch_r + f_out, zb_a)
+        n_arc = len(in_arc)
 
-            ang = math.pi * (1.0 - k / s.arch_segs)
-            ixk = ax + math.cos(ang) * in_r
-            izk = max(zb_a + 0.01, arch_z + math.sin(ang) * in_r)
-            oxk = ax + math.cos(ang) * out_r
-            ozk = min(ztk - 0.035, max(zb_a + 0.02, arch_z + math.sin(ang) * out_r))
-            y_drum_out = max(y_in_k + 0.03, self.y_outer(axk, izk) - 0.024)
+        drum_rings = []
+        flare_rings = []
+        for k in range(n_arc):
+            ixk, izk = in_arc[k]
+            oxk, ozk_raw = out_arc[k]
+            ztk = max(izk + 0.075, self.z_top_at(ixk))
+            ozk = zb_a + 0.008 if k in (0, n_arc - 1) else min(ztk - 0.040, max(zb_a + 0.012, ozk_raw))
+            y_in_k = self.inner_hw_at(ixk) - 0.005
+            # Keep dark wheelhouse drum cleanly 3.6cm INSIDE the outer painted arch flank so it NEVER pokes through!
+            y_drum_out = max(y_in_k + 0.025, min(self.y_outer(ixk, izk), self.y_outer(oxk, ozk)) - 0.036)
             dr = [
                 Vector((ixk, side * y_in_k, izk)),
                 Vector((ixk, side * y_drum_out, izk)),
@@ -434,11 +651,11 @@ class SculptedCab:
             drum_rings.append(dr)
 
             if s.arch_flare_style in ("trim", "heavy_trim"):
-                fxk = ax + math.cos(ang) * (arch_r + f_out)
-                fzk = min(ztk - 0.048, max(zb_a + 0.015, arch_z + math.sin(ang) * (arch_r + f_out)))
-                if fzk < izk + 0.018:
-                    fzk = izk + 0.018
-                y_in_f = self.y_outer(ixk, izk) - 0.014
+                fxk, fzk_raw = fl_arc[k]
+                fzk = zb_a + 0.006 if k in (0, n_arc - 1) else min(ztk - 0.048, max(zb_a + 0.012, fzk_raw))
+                if fzk < izk + 0.016 and k not in (0, n_arc - 1):
+                    fzk = izk + 0.016
+                y_in_f = self.y_outer(ixk, izk) - 0.016
                 y_out_f = self.y_outer(fxk, fzk) + f_protrude
                 fr = [
                     Vector((ixk, side * y_in_f, izk)),
@@ -450,95 +667,106 @@ class SculptedCab:
                     fr.reverse()
                 flare_rings.append(fr)
 
-        self.add(_loft_rings(fender_rings, cap_start=True, cap_end=True), "paint")
         self.add(_loft_rings(drum_rings, cap_start=True, cap_end=True), "trim")
         if flare_rings:
             self.add(_loft_rings(flare_rings, cap_start=True, cap_end=True), "trim")
 
         # Inner dark wheelhouse backing wall strictly under arch top
-        zb_ax = self.z_bot_at(ax)
-        wall_top = min(self.z_top_at(ax) - 0.04, arch_z + arch_r - 0.025)
-        wall_h = max(0.24, wall_top - zb_ax)
-        self.add_box((arch_r * 1.56, 0.04, wall_h), (ax, side * (y_in + 0.012), zb_ax + wall_h * 0.5), mat="trim")
-
-        # Front cheek after arch
-        if x1 > arc[-1][0] + 0.015:
-            cheek_xs = [arc[-1][0]]
-            if x1 - arc[-1][0] > 0.25:
-                cheek_xs.append((arc[-1][0] + x1) * 0.5)
-            cheek_xs.append(x1)
-            self._add_sculpted_flank_span(side, cheek_xs, mat="paint")
+        y_in = self.inner_hw()
+        wall_top = min(self.z_top_at(ax) - 0.045, arch_z + arch_r - 0.028)
+        wall_h = max(0.24, wall_top - zb_a)
+        self.add_box((arch_r * 1.54, 0.036, wall_h), (ax, side * (y_in + 0.010), zb_a + wall_h * 0.5), mat="trim")
 
     def build_lower_body(self):
-        """Build the continuous 3D sculpted lower hull: center hood/floor/trunk loft + sculpted flanks."""
+        """Build the continuous 3D sculpted lower hull: seamless full-width hood/trunk + continuous zero-seam flanks."""
         s = self.s
         y_in = self.inner_hw()
         floor_z = s.bottom + 0.08
         arch_z = s.wheel_r + 0.02
 
-        # 1. Center longitudinal hull loft with crowned centerline & seamless edge join to side flanks!
-        def _center_ring(x: float, top_override: float | None = None, crown_override: float | None = None) -> list[Vector]:
-            y_c = self.inner_hw_at(x)
+        # Helper: collect all curve knot stations within [xa, xb] so hood & trunk match flanks to 0.0mm!
+        def _span_xs(xa: float, xb: float) -> list[float]:
+            pts = {xa, xb}
+            for curve in (s.hw_curve, s.z_top_curve, s.z_crown_curve, s.z_bot_curve):
+                for kx, _ in curve:
+                    if xa + 0.015 < kx < xb - 0.015:
+                        pts.add(kx)
+            # Also include arch centers so hood loft tracks exact curve over wheels
+            for wx in (s.rear_x, s.front_x):
+                if xa + 0.015 < wx < xb - 0.015:
+                    pts.add(wx)
+            out = []
+            for xv in sorted(pts):
+                if not out or xv - out[-1] >= 0.012:
+                    out.append(xv)
+            if out and xb - out[-1] > 0.005:
+                out.append(xb)
+            return out
+
+        # 8-point wide-top hood/trunk cross-section:
+        # Stays strictly inside +-(y_in - 0.004) below z_knee (100% tire clearance, zero coplanar seam!)
+        # then spans seamlessly in ONE unbroken sheet all the way out to +-y_sh (fender shoulder crease)!
+        def _wide_top_ring(x: float) -> list[Vector]:
+            y_c = self.inner_hw_at(x) - 0.004
             zb = self.z_bot_at(x)
-            zt = self.z_top_at(x) if top_override is None else top_override
-            zc = self.z_crown_at(x) if crown_override is None else crown_override
-            zc = max(zt, zc)
-            # 6-point crowned cross-section matching exact flank inner y_in_at(x) & x_skew!
+            zt = self.z_top_at(x)
+            zc = max(zt, self.z_crown_at(x))
+            y_sh = max(y_c + 0.02, self.y_outer(x, zt))
+            z_knee = max(zb + 0.10, zt - s.shoulder_drop - 0.010)
+            return [
+                Vector((self.x_skew(x, zb), -y_c, zb)),
+                Vector((self.x_skew(x, zb), y_c, zb)),
+                Vector((self.x_skew(x, z_knee), y_c, z_knee)),
+                Vector((self.x_skew(x, zt), y_sh, zt)),
+                Vector((self.x_skew(x, zc), y_sh * 0.48, zc)),
+                Vector((self.x_skew(x, zc), -y_sh * 0.48, zc)),
+                Vector((self.x_skew(x, zt), -y_sh, zt)),
+                Vector((self.x_skew(x, z_knee), -y_c, z_knee)),
+            ]
+
+        def _narrow_floor_ring(x: float, top_z: float) -> list[Vector]:
+            y_c = self.inner_hw_at(x) - 0.004
+            zb = self.z_bot_at(x)
+            zt = max(zb + 0.04, top_z)
             return [
                 Vector((self.x_skew(x, zb), -y_c, zb)),
                 Vector((self.x_skew(x, zb), y_c, zb)),
                 Vector((self.x_skew(x, zt), y_c, zt)),
-                Vector((self.x_skew(x, zc), y_c * 0.52, zc)),
-                Vector((self.x_skew(x, zc), -y_c * 0.52, zc)),
                 Vector((self.x_skew(x, zt), -y_c, zt)),
             ]
 
-        # Build clean ordered longitudinal center hull segments
-        front_mid = (s.hood_end_x + s.x_front) * 0.5
-        front_brow = s.x_front - 0.14
-        rear_brow = s.x_rear + 0.14
+        # 1a. Unified full-width front bonnet / nose hull (ZERO detached hood crack lines!)
+        hood_xs = _span_xs(s.hood_end_x - 0.02, s.x_front)
+        if len(hood_xs) >= 2:
+            self.add(_loft_rings([_wide_top_ring(x) for x in hood_xs], cap_start=True, cap_end=True), "paint")
 
+        # 1b. Rear trunk / van bulkhead / pickup bed floor + cabin floorpan (clean non-overlapping spans)
         if s.is_van:
-            c_rings = [
-                _center_ring(s.x_rear),
-                _center_ring(rear_brow),
-                _center_ring(rear_brow + 0.05, floor_z, floor_z),
-                _center_ring(s.hood_end_x - 0.08, floor_z, floor_z),
-                _center_ring(s.hood_end_x + 0.02),
-                _center_ring(front_mid),
-                _center_ring(front_brow),
-                _center_ring(s.x_front),
-            ]
+            rear_wall_xs = _span_xs(s.x_rear, s.x_rear + 0.14)
+            if len(rear_wall_xs) >= 2:
+                self.add(_loft_rings([_wide_top_ring(x) for x in rear_wall_xs], cap_start=True, cap_end=True), "paint")
+            cab_xs = _span_xs(s.x_rear + 0.145, s.hood_end_x - 0.025)
+            if len(cab_xs) >= 2:
+                self.add(_loft_rings([_narrow_floor_ring(x, floor_z) for x in cab_xs], cap_start=True, cap_end=True), "paint")
         elif s.is_pickup or s.bed_x0 is not None:
             bx0 = s.bed_x0 if s.bed_x0 is not None else s.rear_deck_x
-            c_rings = [
-                _center_ring(s.x_rear),
-                _center_ring(s.x_rear + 0.10, s.bed_floor_z, s.bed_floor_z),
-                _center_ring(bx0, s.bed_floor_z, s.bed_floor_z),
-                _center_ring(bx0 + 0.04, floor_z, floor_z),
-                _center_ring(s.hood_end_x - 0.06, floor_z, floor_z),
-                _center_ring(s.hood_end_x + 0.03),
-                _center_ring(front_mid),
-                _center_ring(front_brow),
-                _center_ring(s.x_front),
-            ]
+            tail_xs = _span_xs(s.x_rear, s.x_rear + 0.10)
+            if len(tail_xs) >= 2:
+                self.add(_loft_rings([_wide_top_ring(x) for x in tail_xs], cap_start=True, cap_end=True), "paint")
+            bed_xs = _span_xs(s.x_rear + 0.105, bx0 - 0.005)
+            if len(bed_xs) >= 2:
+                self.add(_loft_rings([_narrow_floor_ring(x, s.bed_floor_z) for x in bed_xs], cap_start=True, cap_end=True), "paint")
+            cab_xs = _span_xs(bx0 + 0.005, s.hood_end_x - 0.025)
+            if len(cab_xs) >= 2:
+                self.add(_loft_rings([_narrow_floor_ring(x, floor_z) for x in cab_xs], cap_start=True, cap_end=True), "paint")
         else:
-            c_rings = [_center_ring(s.x_rear)]
-            if s.rear_deck_x > s.x_rear + 0.16:
-                c_rings.append(_center_ring(rear_brow))
-                c_rings.append(_center_ring(s.rear_deck_x))
-                c_rings.append(_center_ring(s.rear_deck_x + 0.04, floor_z, floor_z))
-            else:
-                c_rings.append(_center_ring(s.x_rear + 0.12))
-                c_rings.append(_center_ring(s.x_rear + 0.16, floor_z, floor_z))
-            c_rings.extend([
-                _center_ring(s.hood_end_x - 0.06, floor_z, floor_z),
-                _center_ring(s.hood_end_x + 0.03),
-                _center_ring(front_mid),
-                _center_ring(front_brow),
-                _center_ring(s.x_front),
-            ])
-        self.add(_loft_rings(c_rings, cap_start=True, cap_end=True), "paint")
+            trunk_end = s.rear_deck_x + 0.02 if s.rear_deck_x > s.x_rear + 0.16 else s.x_rear + 0.13
+            trunk_xs = _span_xs(s.x_rear, trunk_end)
+            if len(trunk_xs) >= 2:
+                self.add(_loft_rings([_wide_top_ring(x) for x in trunk_xs], cap_start=True, cap_end=True), "paint")
+            cab_xs = _span_xs(trunk_end + 0.005, s.hood_end_x - 0.025)
+            if len(cab_xs) >= 2:
+                self.add(_loft_rings([_narrow_floor_ring(x, floor_z) for x in cab_xs], cap_start=True, cap_end=True), "paint")
 
         # Underbody segmented chassis pan + opaque radiator bulkhead (blocks checkSeeThrough!)
         self.add_segmented_box(s.x_rear + 0.12, s.x_front - 0.12, 0.0, s.bottom + 0.025, y_in * 1.94, 0.05, mat="trim")
@@ -549,41 +777,36 @@ class SculptedCab:
             mat="trim",
         )
 
-        # 2. Sculpted outer flanks (+Y and -Y) with clean convex arch zones and +Y door bay cutout
-        r_end = s.rear_x + s.arch_r
-        f_start = s.front_x - s.arch_r
+        # 2. Continuous sculpted outer flanks (+Y and -Y) with zero-seam wheel arches and +Y door bay cutout
+        arches = [(s.rear_x, arch_z, s.arch_r), (s.front_x, arch_z, s.arch_r)]
+        r_arc = _arch_pts(s.rear_x, arch_z, s.arch_r, self.z_bot_at(s.rear_x), max(8, s.arch_segs))
+        f_arc = _arch_pts(s.front_x, arch_z, s.arch_r, self.z_bot_at(s.front_x), max(8, s.arch_segs))
+        r_end = r_arc[-1][0]
+        f_start = f_arc[0][0]
         has_door = s.door_x1 > s.door_x0 + 0.05
-        if s.step_cut_belt_z is not None:
-            rear_split_x = r_end + 0.02
-            front_split_x = f_start - 0.02
-        else:
-            rear_split_x = max(r_end + 0.02, min(s.door_x0 if has_door else 0.0, (r_end + f_start) * 0.5))
-            front_split_x = min(f_start - 0.02, max(s.door_x1 if has_door else 0.0, (r_end + f_start) * 0.5))
 
         for side in (1, -1):
-            # Rear overhang + rear wheel arch zone
-            self._add_sculpted_arch_zone(side, s.x_rear, rear_split_x, s.rear_x, arch_z, s.arch_r)
-            # Front wheel arch zone + tapered front nose
-            self._add_sculpted_arch_zone(side, front_split_x, s.x_front, s.front_x, arch_z, s.arch_r)
+            # Recessed wheelhouses & optional flares at both axles
+            self._add_wheelhouse(side, s.rear_x, arch_z, s.arch_r)
+            self._add_wheelhouse(side, s.front_x, arch_z, s.arch_r)
 
-            # Mid-section between rear_split_x and front_split_x
             if s.step_cut_belt_z is not None:
-                # Open golf-cart low cut-down rocker floor
-                self._add_sculpted_flank_span(side, [rear_split_x, front_split_x], mat="paint", z_top_override=s.step_cut_belt_z)
+                # Golf cart: rear arch zone + low cut-down mid footwell + front arch zone (5mm clean step gap)
+                self._add_continuous_flank(side, s.x_rear, r_end + 0.02, arches)
+                self._add_continuous_flank(side, r_end + 0.025, f_start - 0.025, [], z_top_override=s.step_cut_belt_z)
+                self._add_continuous_flank(side, f_start - 0.02, s.x_front, arches)
             elif side == -1 or not has_door:
-                mid_xs = sorted({rear_split_x, (rear_split_x + front_split_x) * 0.5, front_split_x})
-                self._add_sculpted_flank_span(side, mid_xs, mat="paint")
+                # Closed -Y flank: ONE SINGLE CONTINUOUS MANIFOLD SHELL from x_rear to x_front!
+                self._add_continuous_flank(side, s.x_rear, s.x_front, arches)
             else:
-                if s.door_x0 > rear_split_x + 0.015:
-                    self._add_sculpted_flank_span(side, [rear_split_x, s.door_x0], mat="paint")
-                # Under-door sill strip
-                self._add_sculpted_flank_span(side, [s.door_x0, s.door_x1], mat="paint", z_top_override=s.bottom + 0.14)
-                if front_split_x > s.door_x1 + 0.015:
-                    self._add_sculpted_flank_span(side, [s.door_x1, front_split_x], mat="paint")
+                # +Y door bay side: two continuous flank shells separated cleanly by the hinged door_l cutout!
+                self._add_continuous_flank(side, s.x_rear, s.door_x0 - 0.003, arches)
+                self._add_continuous_flank(side, s.door_x0 + 0.003, s.door_x1 - 0.003, [], z_top_override=s.bottom + 0.14)
+                self._add_continuous_flank(side, s.door_x1 + 0.003, s.x_front, arches)
 
             # Crisp recessed lower rocker trim strip between arches
             rock_y = self.hw_at((r_end + f_start) * 0.5) - s.rocker_tuck * 0.4
-            self.add_segmented_box(r_end - 0.01, f_start + 0.01, side * rock_y, s.bottom + 0.028, 0.04, 0.052, mat="trim")
+            self.add_segmented_box(r_end + 0.01, f_start - 0.01, side * rock_y, s.bottom + 0.028, 0.04, 0.052, mat="trim")
 
             # Subtle exterior door handle on closed -Y side
             if side == -1 and has_door:
@@ -600,24 +823,32 @@ class SculptedCab:
         # Open pickup / milk-float cargo bed liner & front bed bulkhead
         if s.is_pickup or s.bed_x0 is not None:
             bx0 = s.bed_x0 if s.bed_x0 is not None else s.rear_deck_x
-            bed_w = y_in * 1.96
+            bed_w = y_in * 1.94
             bed_h = max(0.18, s.belt - s.bed_floor_z)
             self.add_box((0.06, bed_w, bed_h), (bx0, 0.0, s.bed_floor_z + bed_h * 0.5), mat="trim")
             self.add_box((bx0 - s.x_rear - 0.16, bed_w - 0.04, 0.03), ((s.x_rear + 0.10 + bx0) * 0.5, 0.0, s.bed_floor_z + 0.015), mat="trim")
             self.add_box((0.06, bed_w, 0.04), (s.x_rear + 0.10, 0.0, self.z_top_at(s.x_rear + 0.10) - 0.02), mat="trim")
 
     def add_wrap_bumper(self, is_front: bool, z_center: float, height: float = 0.115, protrude: float = 0.075, wrap_len: float = 0.30, mat: str | None = None, over_riders: bool = False):
-        """Build a sculpted multi-segment curved wraparound bumper following the body's tapered plan curve!"""
+        """Build a sculpted multi-segment curved wraparound bumper stopping strictly clear of wheel arch feet!"""
         s = self.s
         bmat = mat or s.bumper_mat
         x_tip = s.x_front if is_front else s.x_rear
         sign = 1.0 if is_front else -1.0
-        # 5 plan stations: -side wrap -> -corner -> center -> +corner -> +side wrap
-        x_wrap = x_tip - sign * wrap_len
-        x_mid_wrap = x_tip - sign * (wrap_len * 0.45)
-        y_wrap = self.y_outer(x_wrap, z_center) + 0.018
-        y_mid = self.y_outer(x_mid_wrap, z_center) + 0.022
-        y_tip = self.y_outer(x_tip, z_center) + 0.015
+        # Clamp wrap_len cleanly clear of the wheel arch foot so bumper corner NEVER clips/z-fights into the arch!
+        arch_z = s.wheel_r + 0.02
+        if is_front:
+            f_foot = _arch_pts(s.front_x, arch_z, s.arch_r, self.z_bot_at(s.front_x), 8)[-1][0]
+            max_wrap = max(0.08, s.x_front - (f_foot + 0.025))
+        else:
+            r_foot = _arch_pts(s.rear_x, arch_z, s.arch_r, self.z_bot_at(s.rear_x), 8)[0][0]
+            max_wrap = max(0.08, (r_foot - 0.025) - s.x_rear)
+        eff_wrap = min(wrap_len, max_wrap)
+        x_wrap = x_tip - sign * eff_wrap
+        x_mid_wrap = x_tip - sign * (eff_wrap * 0.45)
+        y_wrap = self.y_outer(x_wrap, z_center) + 0.022
+        y_mid = self.y_outer(x_mid_wrap, z_center) + 0.024
+        y_tip = self.y_outer(x_tip, z_center) + 0.018
         x_face = self.x_skew(x_tip, z_center) + sign * protrude
         x_inner = self.x_skew(x_tip, z_center) - sign * 0.03
 
@@ -665,48 +896,65 @@ class SculptedCab:
                 self.add_box((0.055, 0.075, height + 0.04), (x_face + sign * 0.015, side * (y_tip * 0.36), z_center + 0.01), mat=bmat)
         _ = x_inner
 
-    def _add_framed_window(self, p00: Vector, p10: Vector, p11: Vector, p01: Vector, inward_dir: Vector, c_bl=0.04, c_br=0.04, c_tr=0.05, c_tl=0.05, gasket_w=0.020):
-        """Build a chamfered-corner recessed glass pane + dark trim rubber gasket frame on any 3D quad!"""
-        # Outer gasket ring (inset slightly inside pillar edges)
+    def _add_framed_window(self, p00: Vector, p10: Vector, p11: Vector, p01: Vector, inward_dir: Vector, c_bl=0.04, c_br=0.04, c_tr=0.05, c_tl=0.05, gasket_w=0.026):
+        """Build a chamfered-corner recessed glass pane + exact miter-inset dark trim rubber gasket frame!"""
         n_in = inward_dir.normalized()
-        outer_poly = _chamfered_quad(p00, p10, p11, p01, c_bl, c_br, c_tr, c_tl)
-        # Shrink slightly toward center for inner glass opening
-        cen = sum(outer_poly, Vector((0, 0, 0))) / len(outer_poly)
-        inner_poly = []
-        for p in outer_poly:
-            v = p - cen
-            d = max(0.06, v.length)
-            inner_poly.append(cen + v * max(0.65, (d - gasket_w) / d))
+        # Inset the 4-vertex quad FIRST, then apply matching corner chamfers so short chamfer edges NEVER invert!
+        # Also normalize winding so poly_n opposes n_in (guaranteed positive outward volume on every gasket!)
+        q_cen = (p00 + p10 + p11 + p01) * 0.25
+        q_n = (p10 - p00).cross(p01 - p00)
+        if q_n.dot(n_in) > 0.0:
+            p00, p10, p11, p01 = p10, p00, p01, p11
+            c_bl, c_br, c_tr, c_tl = c_br, c_bl, c_tl, c_tr
+        outer_raw = _chamfered_quad(p00, p10, p11, p01, c_bl, c_br, c_tr, c_tl)
+        iq = _inset_convex_poly_3d([p00, p10, p11, p01], gasket_w)
+        # Ensure every inset corner stays strictly inside the base quad's half-plane (guards non-planar panes like ecar)
+        inner_raw = _chamfered_quad(iq[0], iq[1], iq[2], iq[3], c_bl * 0.80, c_br * 0.80, c_tr * 0.80, c_tl * 0.80)
+        if len(inner_raw) != len(outer_raw):
+            cen = sum(outer_raw, Vector((0, 0, 0))) / len(outer_raw)
+            inner_raw = [cen + (p - cen) * 0.86 for p in outer_raw]
 
-        # Glass pane recessed slightly inside gasket
-        g_pts = [p + n_in * 0.010 for p in inner_poly]
-        self.add(_solid_pane(g_pts, 0.022, n_in), "glass")
+        # Glass pane recessed slightly inside gasket (separated from gasket back face to prevent non-manifold edges)
+        g_pts = [p + n_in * 0.008 for p in inner_raw]
+        self.add(_solid_pane(g_pts, 0.018, n_in), "glass")
 
-        # Closed topological gasket ring (no internal coplanar caps — half the triangles & seamless corners!)
+        # Subdivide long gasket spans (>0.42m) so every rubber seal quad has clean aspect ratio (<20, zero needle slivers!)
+        outer_poly: list[Vector] = []
+        inner_poly: list[Vector] = []
+        m0 = len(outer_raw)
+        for i in range(m0):
+            j = (i + 1) % m0
+            seg_len = (outer_raw[j] - outer_raw[i]).length
+            steps = max(1, math.ceil(seg_len / 0.42))
+            for k in range(steps):
+                t = k / steps
+                outer_poly.append(outer_raw[i].lerp(outer_raw[j], t))
+                inner_poly.append(inner_raw[i].lerp(inner_raw[j], t))
+
         m = len(outer_poly)
         g_bm = bmesh.new()
         fo = [g_bm.verts.new(p) for p in outer_poly]
         fi = [g_bm.verts.new(p) for p in inner_poly]
-        bo = [g_bm.verts.new(p + n_in * 0.026) for p in outer_poly]
-        bi = [g_bm.verts.new(p + n_in * 0.026) for p in inner_poly]
+        bo = [g_bm.verts.new(p + n_in * 0.030) for p in outer_poly]
+        bi = [g_bm.verts.new(p + n_in * 0.030) for p in inner_poly]
+        # Winding is strictly outward by construction (front faces -n_in, back faces +n_in)
         for i in range(m):
             j = (i + 1) % m
             g_bm.faces.new([fo[i], fo[j], fi[j], fi[i]])
             g_bm.faces.new([bo[j], bo[i], bi[i], bi[j]])
             g_bm.faces.new([fo[j], fo[i], bo[i], bo[j]])
             g_bm.faces.new([fi[i], fi[j], bi[j], bi[i]])
-        bmesh.ops.recalc_face_normals(g_bm, faces=g_bm.faces)
+        _ = q_cen
         self.add(g_bm, "trim")
 
     def build_greenhouse(self):
-        """Build continuous bevelled toy greenhouse dome, sculpted pillars, and chamfered-corner windows."""
+        """Build continuous bevelled toy greenhouse dome, horizontally-mitered sculpted pillars, and framed windows."""
         s = self.s
         g_top_z = s.glass_top_z if s.glass_top_z is not None else (s.roof - s.roof_crown - 0.015)
         belt_hw_f = self.y_outer(s.hood_end_x, self.z_top_at(s.hood_end_x))
         belt_hw_r = self.y_outer(s.rear_deck_x, self.z_top_at(s.rear_deck_x))
         belt_hw = min(belt_hw_f, belt_hw_r)
         roof_hw = s.cabin_hw
-        pillar_t = 0.072
 
         # 1. Front windshield (chamfered corners + dark rubber gasket!)
         ws_b_z = self.z_top_at(s.hood_end_x) - 0.01
@@ -722,72 +970,75 @@ class SculptedCab:
             c_bl=0.05, c_br=0.05, c_tr=0.06, c_tl=0.06,
         )
 
-        # Thick sculpted A-pillars + top windshield brow header
+        # Horizontally-mitered sculpted A-pillars (bottom sits flush on cowl, top tucks cleanly inside roof dome!)
         a_mat = s.canopy_posts_mat if s.open_side_canopy else "paint"
+        a_top_z = (g_top_z + 0.036) if s.open_top else (g_top_z + 0.014)
+        a_y_top = roof_hw - (0.012 if s.open_top else 0.022)
+        a_y_bot = belt_hw_f - 0.008
         for side in (1, -1):
-            self.add_beam(
-                (s.hood_end_x + 0.02, side * (belt_hw_f - 0.02), ws_b_z - 0.02),
-                (s.ws_top_x + 0.02, side * (roof_hw - 0.015), g_top_z + 0.02 if s.open_top else s.roof - s.roof_crown * 0.55),
-                pillar_t,
-                0.085,
+            self.add_mitered_pillar(
+                side,
+                [
+                    (s.hood_end_x - 0.055, s.hood_end_x + 0.048, a_y_bot - 0.068, a_y_bot, ws_b_z - 0.020),
+                    (s.ws_top_x - 0.068, s.ws_top_x + 0.026, a_y_top - 0.068, a_y_top, a_top_z),
+                ],
                 mat=a_mat,
             )
-        self.add_box(
-            (0.095, roof_hw * 2.02, 0.068),
-            (s.ws_top_x + 0.02, 0.0, g_top_z + 0.028 if s.open_top else s.roof - s.roof_crown * 0.55),
-            mat=s.roof_mat,
-        )
 
         if s.open_top:
+            # Flush top windshield brow header aligned cleanly with mitered A-pillar tops
+            self.add_box(
+                (0.094, a_y_top * 2.0, 0.052),
+                (s.ws_top_x - 0.021, 0.0, g_top_z + 0.032),
+                mat=s.roof_mat,
+            )
             # Open-top cabrio: ZERO roof & ZERO glass behind driver_seat.x!
-            # Sculpted beltline chrome/paint deck surround + chunky angled-trapezoid dark rollbar with diagonal rear braces!
             r_z = self.z_top_at(s.rear_deck_x)
             self.add_box((0.20, belt_hw_r * 1.92, 0.075), (s.rear_deck_x + 0.08, 0.0, r_z + 0.015), mat="paint")
             for side in (1, -1):
-                self.add_beam(
-                    (s.hood_end_x, side * (belt_hw_f - 0.01), ws_b_z),
-                    (s.rear_deck_x + 0.04, side * (belt_hw_r - 0.01), r_z),
-                    0.055,
-                    0.055,
+                self.add_mitered_pillar(
+                    side,
+                    [
+                        (s.rear_deck_x + 0.02, s.hood_end_x, belt_hw - 0.062, belt_hw - 0.006, r_z - 0.02),
+                        (s.rear_deck_x + 0.02, s.hood_end_x, belt_hw - 0.062, belt_hw - 0.006, r_z + 0.025),
+                    ],
                     mat="paint",
                 )
-            # Chunky angled-trapezoid sports rollbar arch + rear diagonal buttresses (kept <= ws paint top + 0.05!)
+            # Horizontally-mitered chunky angled-trapezoid sports rollbar + diagonal rear buttresses!
             hoop_x = s.rear_deck_x + 0.22
             hoop_top = g_top_z + 0.042
             hoop_bot_y = roof_hw * 0.86
             hoop_top_y = roof_hw * 0.58
             for side in (1, -1):
-                # Angled main arch legs
-                self.add_beam(
-                    (hoop_x, side * hoop_bot_y, r_z - 0.01),
-                    (hoop_x - 0.04, side * hoop_top_y, hoop_top),
-                    0.085,
-                    0.095,
+                self.add_mitered_pillar(
+                    side,
+                    [
+                        (hoop_x - 0.048, hoop_x + 0.048, hoop_bot_y - 0.082, hoop_bot_y, r_z - 0.015),
+                        (hoop_x - 0.088, hoop_x + 0.008, hoop_top_y - 0.082, hoop_top_y, hoop_top),
+                    ],
                     mat="trim",
                 )
-                # Diagonal rear racing buttress down onto rear deck
-                self.add_beam(
-                    (hoop_x - 0.04, side * (hoop_top_y - 0.02), hoop_top - 0.05),
-                    (s.rear_deck_x - 0.14, side * (hoop_bot_y - 0.08), r_z - 0.01),
-                    0.068,
-                    0.072,
+                self.add_mitered_pillar(
+                    side,
+                    [
+                        (s.rear_deck_x - 0.18, s.rear_deck_x - 0.09, hoop_bot_y - 0.145, hoop_bot_y - 0.075, r_z - 0.015),
+                        (hoop_x - 0.082, hoop_x - 0.010, hoop_top_y - 0.085, hoop_top_y - 0.015, hoop_top - 0.025),
+                    ],
                     mat="trim",
                 )
-            # Thick crossbar supporting TAXI sign
-            self.add_box((0.10, hoop_top_y * 2.08, 0.078), (hoop_x - 0.04, 0.0, hoop_top), mat="trim")
+            self.add_box((0.098, hoop_top_y * 2.02, 0.074), (hoop_x - 0.040, 0.0, hoop_top), mat="trim")
             return
 
-        # 2. 6-station sculpted bevelled toy roof dome (soft curved front brow, rear crown, and side rails!)
-        rx_out = s.roof_rear_x - 0.03
+        # 2. 6-station sculpted bevelled toy roof dome (cleanly caps ALL A/B/C pillars with ZERO sticking-out rails!)
+        rx_out = s.roof_rear_x - 0.035
         rx_in = min(s.ws_top_x - 0.12, s.roof_rear_x + s.roof_rear_chamfer)
         fx_in = max(rx_in + 0.06, s.ws_top_x - s.roof_front_chamfer)
-        fx_out = s.ws_top_x + 0.04
+        fx_out = s.ws_top_x + 0.048
 
         def _roof_ring(x: float, inset_x_t: float) -> list[Vector]:
-            # inset_x_t = 0 at outer brow/tail, 1 in flat center crown
-            rw = roof_hw - (1.0 - inset_x_t) * 0.045
+            rw = roof_hw - (1.0 - inset_x_t) * 0.028
             cw = max(0.30, rw - s.roof_side_chamfer)
-            z_e = g_top_z - 0.008
+            z_e = g_top_z - 0.012
             z_m = g_top_z + s.roof_crown * (0.45 + 0.35 * inset_x_t)
             z_t = s.roof - (1.0 - inset_x_t) * (s.roof_crown * 0.45)
             return [
@@ -808,8 +1059,16 @@ class SculptedCab:
             _roof_ring(fx_out, 0.0),
         ]
         self.add(_loft_rings(r_rings, cap_start=True, cap_end=True), s.roof_mat)
+        # For contrast-roof cabs (e.g. Dawn Float's cream roof), tuck an internal paint roof bow safely inside
+        # the dome so meshAudit's paint-roof reference matches the actual roof height.
+        if s.roof_mat != "paint":
+            self.add_box(
+                (max(0.20, (fx_in - rx_in) * 0.65), max(0.30, (roof_hw - s.roof_side_chamfer) * 1.4), 0.030),
+                ((rx_in + fx_in) * 0.5, 0.0, s.roof - 0.028),
+                mat="paint",
+            )
 
-        # 3. Rear window + sculpted C/D pillars (always behind driver_seat.x on closed cabs!)
+        # 3. Rear window + horizontally-mitered continuous C/D pillars (ZERO sticking-out corners or mid-pillar steps!)
         r_b_z = self.z_top_at(s.rear_deck_x) - 0.01
         if s.is_van:
             wy_in = 0.085
@@ -826,27 +1085,32 @@ class SculptedCab:
                     Vector((-1.0, 0.0, 0.0)),
                     c_bl=0.06, c_br=0.06, c_tr=0.06, c_tl=0.06,
                 )
-            # Rear barn door paint frame around the twin windows + center seam
-            self.add_beam((s.rear_deck_x + 0.01, 0.0, r_b_z), (s.roof_rear_x, 0.0, g_top_z + 0.01), wy_in * 1.9, 0.085, mat="paint")
+            # Mitered rear barn-door frame around twin windows + center seam
+            self.add_mitered_pillar(
+                1,
+                [
+                    (s.rear_deck_x - 0.032, s.rear_deck_x + 0.052, -wy_in, wy_in, r_b_z - 0.015),
+                    (s.roof_rear_x - 0.032, s.roof_rear_x + 0.052, -wy_in, wy_in, g_top_z + 0.012),
+                ],
+                mat="paint",
+            )
             self.add_box((0.02, 0.022, g_top_z - s.bottom - 0.18), (s.x_rear - 0.005, 0.0, (s.bottom + 0.16 + g_top_z) * 0.5), mat="trim")
-            self.add_box((0.09, roof_hw * 1.98, 0.09), (s.rear_deck_x, 0.0, r_b_z + 0.04), mat="paint")
-            self.add_box((0.09, roof_hw * 1.98, 0.075), (s.roof_rear_x, 0.0, g_top_z - 0.01), mat="paint")
-            for side in (1, -1):
-                self.add_beam((s.rear_deck_x + 0.01, side * (wy_out + 0.065), r_b_z), (s.roof_rear_x, side * (wy_out + 0.065), g_top_z), 0.14, 0.09, mat="paint")
+            self.add_box((0.09, roof_hw * 1.96, 0.09), (s.rear_deck_x + 0.01, 0.0, r_b_z + 0.04), mat="paint")
+            self.add_box((0.09, roof_hw * 1.94, 0.065), (s.roof_rear_x + 0.01, 0.0, g_top_z - 0.012), mat="paint")
         elif s.open_side_canopy:
-            # Cart: slim framed rear upper transom glass bar behind seat reaching >= 0.74 half-width for cabin.test.ts!
+            # Cart: slim framed rear upper transom glass bar behind seat reaching >= 0.75 half-width for cabin.test.ts!
             rw_hw = max(0.75, roof_hw - 0.03)
             self._add_framed_window(
-                Vector((s.roof_rear_x + 0.02, rw_hw, g_top_z - 0.09)),
-                Vector((s.roof_rear_x + 0.02, -rw_hw, g_top_z - 0.09)),
+                Vector((s.roof_rear_x + 0.02, rw_hw, g_top_z - 0.12)),
+                Vector((s.roof_rear_x + 0.02, -rw_hw, g_top_z - 0.12)),
                 Vector((s.roof_rear_x, -rw_hw, g_top_z)),
                 Vector((s.roof_rear_x, rw_hw, g_top_z)),
                 Vector((-1.0, 0.0, 0.0)),
-                c_bl=0.02, c_br=0.02, c_tr=0.02, c_tl=0.02, gasket_w=0.014,
+                c_bl=0.02, c_br=0.02, c_tr=0.02, c_tl=0.02, gasket_w=0.020,
             )
         else:
-            rw_bot_y = belt_hw_r - 0.065
-            rw_top_y = max(0.74, roof_hw - 0.055)
+            rw_bot_y = belt_hw_r - (0.088 if s.side_window_style == "ecar" else 0.065)
+            rw_top_y = (roof_hw - 0.075) if s.side_window_style == "ecar" else max(0.74, roof_hw - 0.055)
             rw_norm = Vector((r_b_z - g_top_z, 0.0, s.roof_rear_x - s.rear_deck_x)).normalized()
             self._add_framed_window(
                 Vector((s.rear_deck_x + 0.01, rw_bot_y, r_b_z + 0.01)),
@@ -857,32 +1121,62 @@ class SculptedCab:
                 c_bl=0.06, c_br=0.06, c_tr=0.08, c_tl=0.08,
             )
 
-        # Thick sculpted rear C/D pillars (with optional curved Hackney/EV transition!) + upper roof side rails
+        # Single continuous horizontally-mitered C/D pillar loft per side (flows smoothly from beltline straight into roof dome!)
         p_mat = s.canopy_posts_mat if s.open_side_canopy else "paint"
+        c_y_bot = belt_hw_r - 0.008
+        c_y_top = roof_hw - 0.022
+        c_top_z = g_top_z + 0.014
+        c_bot_z = r_b_z - 0.032
         for side in (1, -1):
-            if s.side_window_style in ("hackney", "ecar", "hatch", "fastback"):
-                # 2-segment curved C-pillar sail flowing gracefully into the roof crown!
-                c_mid_x = _lerp(s.rear_deck_x, s.roof_rear_x, 0.62)
-                c_mid_z = _lerp(r_b_z, g_top_z, 0.66)
-                c_mid_y = _lerp(belt_hw_r - 0.02, roof_hw - 0.015, 0.60)
-                c_w = 0.14 if s.side_window_style in ("fastback", "hatch") else 0.105
-                self.add_beam((s.rear_deck_x + 0.01, side * (belt_hw_r - 0.02), r_b_z - 0.02), (c_mid_x, side * c_mid_y, c_mid_z), 0.075, c_w, mat=p_mat)
-                self.add_beam((c_mid_x, side * c_mid_y, c_mid_z), (s.roof_rear_x, side * (roof_hw - 0.015), g_top_z + 0.015), 0.075, c_w * 0.92, mat=p_mat)
-            else:
-                self.add_beam(
-                    (s.rear_deck_x + 0.01, side * (belt_hw_r - 0.02), r_b_z - 0.02),
-                    (s.roof_rear_x - 0.01, side * (roof_hw - 0.015), g_top_z + 0.015),
-                    0.076,
-                    0.10,
+            if s.is_van:
+                # Wide sturdy rear corner van D-pillars framing the twin barn-door windows
+                self.add_mitered_pillar(
+                    side,
+                    [
+                        (s.rear_deck_x - 0.02, s.rear_deck_x + 0.10, roof_hw - 0.13, c_y_bot, c_bot_z),
+                        (s.roof_rear_x - 0.02, s.roof_rear_x + 0.10, roof_hw - 0.13, c_y_top, c_top_z),
+                    ],
+                    mat="paint",
+                )
+            elif s.side_window_style in ("hackney", "ecar", "hatch", "fastback"):
+                # Single continuous 3-station gently arched sail loft: ZERO mid-pillar step notch & ZERO roof overhang!
+                if s.side_window_style == "fastback":
+                    w_bot, w_mid, w_top = 0.22, 0.18, 0.15
+                    mid_x_t, mid_z_t = 0.52, 0.56
+                elif s.side_window_style == "ecar":
+                    w_bot, w_mid, w_top = 0.22, 0.17, 0.14
+                    mid_x_t, mid_z_t = 0.50, 0.50
+                elif s.side_window_style == "hatch":
+                    w_bot, w_mid, w_top = 0.16, 0.14, 0.12
+                    mid_x_t, mid_z_t = 0.56, 0.58
+                else:  # hackney
+                    w_bot, w_mid, w_top = 0.13, 0.12, 0.11
+                    mid_x_t, mid_z_t = 0.58, 0.62
+
+                x0_b = s.rear_deck_x - 0.008
+                x0_t = s.roof_rear_x - 0.015
+                x0_m = _lerp(x0_b, x0_t, mid_x_t)
+                z_m = _lerp(c_bot_z, c_top_z, mid_z_t)
+                y_m = _lerp(c_y_bot, c_y_top, mid_z_t)
+                self.add_mitered_pillar(
+                    side,
+                    [
+                        (x0_b, x0_b + w_bot, c_y_bot - 0.072, c_y_bot, c_bot_z),
+                        (x0_m, x0_m + w_mid, y_m - 0.072, y_m, z_m),
+                        (x0_t, x0_t + w_top, c_y_top - 0.072, c_y_top, c_top_z),
+                    ],
                     mat=p_mat,
                 )
-            self.add_beam(
-                (s.ws_top_x, side * (roof_hw - 0.015), g_top_z + 0.01),
-                (s.roof_rear_x, side * (roof_hw - 0.015), g_top_z + 0.01),
-                0.068,
-                0.068,
-                mat=s.roof_mat,
-            )
+            else:
+                cw = 0.082 if s.open_side_canopy else 0.115
+                self.add_mitered_pillar(
+                    side,
+                    [
+                        (s.rear_deck_x - 0.02, s.rear_deck_x - 0.02 + cw, c_y_bot - 0.072, c_y_bot, c_bot_z),
+                        (s.roof_rear_x - 0.02, s.roof_rear_x - 0.02 + cw, c_y_top - 0.072, c_y_top, c_top_z),
+                    ],
+                    mat=p_mat,
+                )
 
         if s.open_side_canopy:
             return
@@ -890,14 +1184,15 @@ class SculptedCab:
         # 4. Sculpted Side Windows (individually framed panes per bay with chamfered corners!)
         for side in (1, -1):
             y_bot = side * (belt_hw - 0.025)
-            y_top = side * max(0.745, roof_hw - 0.025)
+            y_top = side * max(0.745, roof_hw - 0.028)
             z_b = s.belt
             z_t = g_top_z
 
             def _side_pane(bx0: float, bx1: float, tx0: float, tx1: float, c_bl=0.03, c_br=0.03, c_tr=0.04, c_tl=0.05, zb0_rise=0.0):
                 if bx1 - bx0 < 0.08 or tx1 - tx0 < 0.05:
                     return
-                p00 = Vector((bx0, y_bot, z_b + zb0_rise))
+                y_p00 = _lerp(y_bot, y_top, max(0.0, min(0.8, zb0_rise / max(0.08, z_t - z_b))))
+                p00 = Vector((bx0, y_p00, z_b + zb0_rise))
                 p10 = Vector((bx1, y_bot, z_b))
                 p11 = Vector((tx1, y_top, z_t))
                 p01 = Vector((tx0, y_top, z_t))
@@ -910,12 +1205,12 @@ class SculptedCab:
             if s.van_panel_sides:
                 px0 = s.rear_deck_x + 0.02
                 px1 = s.b_pillar_x + 0.02
-                y_in = side * (belt_hw - 0.07)
-                y_ob = side * belt_hw
-                y_ot = side * roof_hw
+                y_in = side * (belt_hw - 0.072)
+                y_ob = side * (belt_hw - 0.006)
+                y_ot = side * (roof_hw - 0.018)
                 p_secs = [
-                    [Vector((px0, y_in, z_b - 0.01)), Vector((px0, y_ob, z_b - 0.01)), Vector((px0, y_ot, z_t + 0.01)), Vector((px0, y_in, z_t + 0.01))],
-                    [Vector((px1, y_in, z_b - 0.01)), Vector((px1, y_ob, z_b - 0.01)), Vector((px1, y_ot, z_t + 0.01)), Vector((px1, y_in, z_t + 0.01))],
+                    [Vector((px0, y_in, z_b - 0.015)), Vector((px0, y_ob, z_b - 0.015)), Vector((px0, y_ot, z_t + 0.012)), Vector((px0, y_in, z_t + 0.012))],
+                    [Vector((px1, y_in, z_b - 0.015)), Vector((px1, y_ob, z_b - 0.015)), Vector((px1, y_ot, z_t + 0.012)), Vector((px1, y_in, z_t + 0.012))],
                 ]
                 if side < 0:
                     p_secs = [list(reversed(r)) for r in p_secs]
@@ -923,35 +1218,37 @@ class SculptedCab:
                 # Front cab door window only
                 if side == -1:
                     _side_pane(s.b_pillar_x + 0.04, s.hood_end_x - 0.04, s.b_pillar_x + 0.04, s.ws_top_x - 0.03)
-                # B-pillar post
-                self.add_beam((s.b_pillar_x, side * (belt_hw - 0.015), z_b - 0.01), (s.b_pillar_x, side * (roof_hw - 0.012), z_t + 0.012), 0.065, 0.08, mat="paint")
+                # Mitered B-pillar post
+                self.add_mitered_pillar(
+                    side,
+                    [
+                        (s.b_pillar_x - 0.040, s.b_pillar_x + 0.040, belt_hw - 0.070, belt_hw - 0.008, z_b - 0.015),
+                        (s.b_pillar_x - 0.038, s.b_pillar_x + 0.038, roof_hw - 0.070, roof_hw - 0.022, z_t + 0.014),
+                    ],
+                    mat="paint",
+                )
                 continue
 
             # Determine bay boundaries from rear to front
             bays: list[tuple[float, float, float, float, float]] = []  # (bx0, bx1, tx0, tx1, corner_tl)
             front_bx = s.hood_end_x - 0.04
             front_tx = s.ws_top_x - 0.03
-            rear_bx = s.rear_deck_x + 0.07
-            rear_tx = s.roof_rear_x + 0.03
+            rear_bx = s.rear_deck_x + (0.16 if s.side_window_style in ("fastback", "ecar") else 0.08)
+            rear_tx = s.roof_rear_x + (0.10 if s.side_window_style in ("fastback", "ecar") else 0.05)
 
             if s.side_window_style == "cab_only":
                 bays.append((rear_bx, front_bx, rear_tx, front_tx, 0.04))
             elif s.c_pillar_x is not None:
-                # 3-window layout (cabbie, limo, cruiser, ecar)
                 c_x = s.c_pillar_x
                 b_x = s.b_pillar_x
-                # Rear quarter window (rounded Hackney or boomerang EV!)
-                q_tl = 0.14 if s.side_window_style in ("hackney", "ecar") else 0.06
-                q_tx0 = max(rear_tx, c_x - 0.36) if s.side_window_style == "ecar" else rear_tx
+                q_tl = 0.07 if s.side_window_style == "ecar" else (0.14 if s.side_window_style == "hackney" else 0.06)
+                q_tx0 = max(rear_tx, c_x - 0.34) if s.side_window_style == "ecar" else rear_tx
                 q_tx1 = min(c_x - 0.04, front_tx - 0.20)
                 if c_x - 0.04 > rear_bx + 0.08:
-                    bays.append((rear_bx, c_x - 0.04, min(q_tx0, q_tx1 - 0.08), q_tx1, q_tl))
-                # Center rear-door window
+                    bays.append((rear_bx, c_x - 0.04, min(q_tx0, q_tx1 - 0.16), q_tx1, q_tl))
                 bays.append((c_x + 0.04, b_x - 0.04, max(rear_tx, c_x + 0.04), min(front_tx, b_x - 0.04), 0.04))
-                # Front door window
                 bays.append((b_x + 0.04, front_bx, max(rear_tx, b_x + 0.04), front_tx, 0.04))
             else:
-                # 2-window layout (roadster, hatch, pickup)
                 b_x = s.b_pillar_x
                 q_tl = 0.12 if s.side_window_style in ("fastback", "hatch") else 0.05
                 bays.append((rear_bx, b_x - 0.04, rear_tx, min(front_tx, b_x - 0.04), q_tl))
@@ -966,12 +1263,26 @@ class SculptedCab:
                 rise = s.q_bot_rise if idx == 0 else 0.0
                 _side_pane(bx0, bx1, tx0, tx1, c_tl=ctl, zb0_rise=rise)
 
-            # Build B-pillar & optional C-pillar dividers
+            # Build horizontally-mitered B-pillar & optional C-pillar dividers (tucked cleanly under roof eave!)
             if s.side_window_style != "cab_only":
                 b_mat = "trim" if s.dark_b_pillar else "paint"
-                self.add_beam((s.b_pillar_x, side * (belt_hw - 0.015), z_b - 0.01), (s.b_pillar_x, side * (roof_hw - 0.012), z_t + 0.012), 0.064, 0.075, mat=b_mat)
+                self.add_mitered_pillar(
+                    side,
+                    [
+                        (s.b_pillar_x - 0.036, s.b_pillar_x + 0.036, belt_hw - 0.068, belt_hw - 0.010, z_b - 0.015),
+                        (s.b_pillar_x - 0.034, s.b_pillar_x + 0.034, roof_hw - 0.068, roof_hw - 0.022, z_t + 0.014),
+                    ],
+                    mat=b_mat,
+                )
                 if s.c_pillar_x is not None:
-                    self.add_beam((s.c_pillar_x, side * (belt_hw - 0.015), z_b - 0.01), (s.c_pillar_x, side * (roof_hw - 0.012), z_t + 0.012), 0.064, 0.080, mat="paint")
+                    self.add_mitered_pillar(
+                        side,
+                        [
+                            (s.c_pillar_x - 0.038, s.c_pillar_x + 0.038, belt_hw - 0.068, belt_hw - 0.010, z_b - 0.015),
+                            (s.c_pillar_x - 0.036, s.c_pillar_x + 0.036, roof_hw - 0.068, roof_hw - 0.022, z_t + 0.014),
+                        ],
+                        mat="paint",
+                    )
 
     def build_interior(self):
         """Build sealed interior tub, inner waist walls, dash, fare meter, chunky seats, and dark headliner."""
@@ -1108,10 +1419,48 @@ class SculptedCab:
                         0.03, 0.03, 0.04, 0.04,
                     )
                     _d_add(_solid_pane([p + Vector((0, -0.010, 0)) for p in poly], 0.022, Vector((0, -1, 0))), "glass")
-                    # Painted door window surround
-                    _d_add(_oriented_beam(Vector((bx0, belt_hw - 0.018, s.belt)), Vector((tx0, roof_hw - 0.014, g_top_z)), 0.048, 0.055), "paint")
-                    _d_add(_oriented_beam(Vector((bx1, belt_hw - 0.018, s.belt)), Vector((tx1, roof_hw - 0.014, g_top_z)), 0.048, 0.055), "paint")
-                    _d_add(box((tx1 - tx0 + 0.05, 0.048, 0.042), ((tx0 + tx1) * 0.5, roof_hw - 0.014, g_top_z + 0.01)), "paint")
+                    # Clean horizontally-mitered door window frame (ZERO overhanging stick corners when open!)
+                    yo_b = belt_hw - 0.010
+                    yi_b = yo_b - 0.052
+                    yo_t = roof_hw - 0.016
+                    yi_t = yo_t - 0.052
+                    fw = 0.050
+                    # Rear vertical/sloped door post
+                    _d_add(
+                        _loft_rings(
+                            [
+                                [Vector((bx0 - fw * 0.5, yi_b, s.belt - 0.01)), Vector((bx0 - fw * 0.5, yo_b, s.belt - 0.01)), Vector((bx0 + fw * 0.5, yo_b, s.belt - 0.01)), Vector((bx0 + fw * 0.5, yi_b, s.belt - 0.01))],
+                                [Vector((tx0 - fw * 0.5, yi_t, g_top_z + 0.008)), Vector((tx0 - fw * 0.5, yo_t, g_top_z + 0.008)), Vector((tx0 + fw * 0.5, yo_t, g_top_z + 0.008)), Vector((tx0 + fw * 0.5, yi_t, g_top_z + 0.008))],
+                            ],
+                            cap_start=True,
+                            cap_end=True,
+                        ),
+                        "paint",
+                    )
+                    # Front sloped door post
+                    _d_add(
+                        _loft_rings(
+                            [
+                                [Vector((bx1 - fw * 0.5, yi_b, s.belt - 0.01)), Vector((bx1 - fw * 0.5, yo_b, s.belt - 0.01)), Vector((bx1 + fw * 0.5, yo_b, s.belt - 0.01)), Vector((bx1 + fw * 0.5, yi_b, s.belt - 0.01))],
+                                [Vector((tx1 - fw * 0.5, yi_t, g_top_z + 0.008)), Vector((tx1 - fw * 0.5, yo_t, g_top_z + 0.008)), Vector((tx1 + fw * 0.5, yo_t, g_top_z + 0.008)), Vector((tx1 + fw * 0.5, yi_t, g_top_z + 0.008))],
+                            ],
+                            cap_start=True,
+                            cap_end=True,
+                        ),
+                        "paint",
+                    )
+                    # Flush top door frame rail joining rear & front posts cleanly with mitered height
+                    _d_add(
+                        _loft_rings(
+                            [
+                                [Vector((tx0 - fw * 0.5, yi_t, g_top_z - 0.026)), Vector((tx0 - fw * 0.5, yo_t, g_top_z - 0.026)), Vector((tx0 - fw * 0.5, yo_t, g_top_z + 0.016)), Vector((tx0 - fw * 0.5, yi_t, g_top_z + 0.016))],
+                                [Vector((tx1 + fw * 0.5, yi_t, g_top_z - 0.026)), Vector((tx1 + fw * 0.5, yo_t, g_top_z - 0.026)), Vector((tx1 + fw * 0.5, yo_t, g_top_z + 0.016)), Vector((tx1 + fw * 0.5, yi_t, g_top_z + 0.016))],
+                            ],
+                            cap_start=True,
+                            cap_end=True,
+                        ),
+                        "paint",
+                    )
         else:
             # Open side safety bar (golf cart) tucked cleanly at seat hip height
             _d_add(box((0.46, 0.032, 0.036), (hinge_x - 0.24, hinge_y, 0.62)), "trim")

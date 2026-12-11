@@ -72,7 +72,7 @@ const LIVERY_UV_SPAN: Record<CarId, number> = {
   float: 6.17,
   cart: 3.65,
   tuktuk: 3.45,
-  icecream: 5.96,
+  icecream: 4.86,
   ecar: 5.32,
   cabrio: 5.35,
   limo: 6.76,

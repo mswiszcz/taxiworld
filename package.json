@@ -45,6 +45,7 @@
     "art:inspect:game": "node tools/art/inspect_game.ts",
     "art:inspect:cars": "node tools/art/inspect_cars.ts",
     "art:rig-audit": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/rig_audit.py --",
+    "art:topo-audit": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/topo_audit.py --",
     "art:capture": "node tools/art/capture.ts",
     "art:diff": "node tools/art/diff.ts",
     "remote:gate": "tools/remote/gate.sh",

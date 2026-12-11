@@ -1594,7 +1594,7 @@ describe("createCityRuntime", () => {
       );
     });
 
-    it("Ninety-Nine Van (jingleMagnet): widens coin reach 1.6x and attracts idle customers", () => {
+    it("Camden Van (jingleMagnet): widens coin reach 1.6x and attracts idle customers", () => {
       const city = createCityRuntime("london", buildTestCity());
       const { sim } = setup({ city });
       const cab = join(sim, "a", { car: "icecream" });

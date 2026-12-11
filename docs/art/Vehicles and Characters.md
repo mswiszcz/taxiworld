@@ -62,7 +62,7 @@ Models face **+x** (three.js), stand on `y = 0`; driver's side is the right (+z,
 | `pickup.glb`   | `pickup`   | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; part variants `spoiler_1/3`, `exhaust_0/1`, `rims_0…3_<wheel>`. No bumpers, skirts, hood or mirrors.                                                                                                                                                                                |
 | `float.glb`    | `float`    | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; part variants `spoiler_1/3`, `exhaust_1` (`exhaust_0` is empty: the stock float has no exhaust tip), `rims_0…3_<wheel>`. No bumpers, skirts, hood or mirrors.                                                                                                                       |
 | `cart.glb`     | `cart`     | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l` (side safety rail); Crafted Toy Low-Poly 4-wheel electric park shuttle (`tools/art/cabs/sculpt_cabs.py`) with open step-through footwell, mid-body seat plinth, 4-post dark canopy roof, rear upper transom glass, and `mirrors_0`                                                   |
-| `icecream.glb` | `icecream` | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; clean high-roof boxy yellow panel transit van (`tools/art/cabs/sculpt_cabs.py`, twin rear barn-door windows, no ice-cream props); part variants `spoiler_1/3`, `exhaust_0/1`, `rims_0…3_<wheel>`.                                                                                   |
+| `icecream.glb` | `icecream` | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; wide-body stubby-nosed yellow panel transit van (**Camden Van**, `tools/art/cabs/sculpt_cabs.py`, side sliding-door track & pull handle, twin rear barn-door windows, no ice-cream props); part variants `spoiler_1/3`, `exhaust_0/1`, `rims_0…3_<wheel>`.                          |
 | `tuktuk.glb`   | `tuktuk`   | `body`, `wheel_fl` (the single centred front wheel), `wheel_rl/rr`, `steer_fl`, `door_l`, `driver_seat`, `steering_wheel`. Pure-code Crafted Toy Low-Poly 3-wheel auto-rickshaw (`tools/art/cabs/tuktuk.py`) with faceted yellow nose shield, jutting yellow mudguard, octagonal cyclops headlamp, and charcoal (`#353A42`) curved faceted soft-top canopy wrapping down the rear. No `wheel_fr` or `steer_fr`. |
 
 | `traffic.glb` | `sedan`, `hatchback`, `van`, `estate`, `compact`, `blackcab`, `bus` | children prefixed with the root name; `{root}_wheel_fl/fr/rl/rr` (the front two under `{root}_steer_fl/fr`), one mesh shared by the four wheels of a root; `TEXCOORD_0` on every mesh. Near wheels are drawn apart, see [[#Traffic wheels]] |
@@ -97,24 +97,24 @@ Material names are part of the contract:
 
 | Model                         | Triangles (default / heaviest kit) | Budget                 |
 | ----------------------------- | ---------------------------------- | ---------------------- |
-| `cabbie`                      | 5132 / 7364                        | 6500 / 8500 (heaviest) |
-| `roadster`                    | 4880 / 7032                        | 6500 / 8500 (heaviest) |
-| `cruiser` (Strand Cruiser)    | 4784 / 6936                        | 6500 / 8500 (heaviest) |
-| `hatch`                       | 4988 / 7140                        | 6500 / 8500 (heaviest) |
-| `float` (Dawn Float)          | 5748 / 8124                        | 6500 / 8500 (heaviest) |
-| `cart` (Hyde Park Cart)       | 4140 / 6516                        | 6500 / 8500 (heaviest) |
-| `icecream` (Ninety-Nine Van)  | 4752 / 6984                        | 6500 / 8500 (heaviest) |
-| `tuktuk` (Brick Lane Tuk-Tuk) | 3460 / 5708                        | 6500 / 8500 (heaviest) |
-| `ecar` (Shoreditch Volt)      | 5052 / 7428                        | 6500 / 8500 (heaviest) |
-| `cabrio` (Chelsea Cabrio)     | 4268 / 6348                        | 6500 / 8500 (heaviest) |
-| `limo` (Mayfair Stretch)      | 5164 / 7396                        | 6500 / 8500 (heaviest) |
-| `pickup` (Big Tex)            | 5188 / 7420                        | 6500 / 8500 (heaviest) |
+| `cabbie`                      | 5676 / 7908                        | 6500 / 8500 (heaviest) |
+| `roadster`                    | 5256 / 7408                        | 6500 / 8500 (heaviest) |
+| `cruiser` (Strand Cruiser)    | 5240 / 7392                        | 6500 / 8500 (heaviest) |
+| `hatch`                       | 5444 / 7596                        | 6500 / 8500 (heaviest) |
+| `float` (Dawn Float)          | 6104 / 8480                        | 6500 / 8500 (heaviest) |
+| `cart` (Hyde Park Cart)       | 4436 / 6812                        | 6500 / 8500 (heaviest) |
+| `icecream` (Camden Van)       | 5148 / 7380                        | 6500 / 8500 (heaviest) |
+| `tuktuk` (Brick Lane Tuk-Tuk) | 3564 / 5812                        | 6500 / 8500 (heaviest) |
+| `ecar` (Shoreditch Volt)      | 5588 / 7964                        | 6500 / 8500 (heaviest) |
+| `cabrio` (Chelsea Cabrio)     | 4596 / 6676                        | 6500 / 8500 (heaviest) |
+| `limo` (Mayfair Stretch)      | 5696 / 7928                        | 6500 / 8500 (heaviest) |
+| `pickup` (Big Tex)            | 5648 / 7880                        | 6500 / 8500 (heaviest) |
 | traffic `blackcab`            | 3866                               | 5000                   |
 | traffic `bus` (double-decker) | 4647                               | 5000                   |
 | crowd figures, near           | 599–600                            | 600                    |
 | crowd figures, far            | 199–200                            | 200                    |
 
-All 12 player cabs (`cabbie`, `roadster`, `cruiser`, `hatch`, `float`, `cart`, `tuktuk`, `icecream`, `ecar`, `cabrio`, `limo`, `pickup`) are authored procedurally in pure `bpy`/`bmesh` (`tools/art/cabs/sculpt.py`, `sculpt_cabs.py`, `tuktuk.py`) matching the Crafted Toy Low-Poly reference boards in `docs/gdd/reference/boards/cabs/`, at `299–347 KB` per GLB and strictly within the `6,500` default / `8,500` heaviest-kit triangle budget verified by `npm run art:check` and `npm run art:audit`. `traffic.glb` (`blackcab` and the double-decker `bus` lower deck) remains derived from `traffic_pack.glb`. Budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The cab triangle counts are the default kit (every slot at variant 0) and the heaviest kit (the heaviest variant of each slot), counted the way `tools/art/budget.ts` counts them, with spare variants left out of the default.
+All 12 player cabs (`cabbie`, `roadster`, `cruiser`, `hatch`, `float`, `cart`, `tuktuk`, `icecream`, `ecar`, `cabrio`, `limo`, `pickup`) are authored procedurally in pure `bpy`/`bmesh` (`tools/art/cabs/sculpt.py`, `sculpt_cabs.py`, `tuktuk.py`) matching the Crafted Toy Low-Poly reference boards in `docs/gdd/reference/boards/cabs/`, with continuous manifold flanks, grounded horseshoe wheel arches, unified full-width bonnets, horizontally-mitered pillars & door frames, exact 2D miter-inset window gaskets, and surface-hugging wraparound headlamps (`ecar`, `cabrio`, `cart`), at `302–353 KB` per GLB and strictly within the `6,500` default / `8,500` heaviest-kit triangle budget verified by `npm run art:check`, `npm run art:audit`, and `npm run art:topo-audit` (`tools/art/topo_audit.py`). `traffic.glb` (`blackcab` and the double-decker `bus` lower deck) remains derived from `traffic_pack.glb`. Budgets live in `tools/art/budgets.json` ([[Art Direction#Assets pipeline]]). The cab triangle counts are the default kit (every slot at variant 0) and the heaviest kit (the heaviest variant of each slot), counted the way `tools/art/budget.ts` counts them, with spare variants left out of the default.
 
 ## Client side
 

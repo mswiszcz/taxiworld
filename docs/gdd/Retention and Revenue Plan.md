@@ -397,7 +397,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
   1. Add a structured `perk: { id, name, description }` field to `CarSpec` in `shared/src/roster.ts` while keeping raw speed/acceleration inside the `roster.test.ts` fair band:
      - `float` (Dawn Float): **Silent Sneak** — Nervous passengers never scare + `1.4×` pickup radius.
      - `tuktuk` (Brick Lane Tuk-Tuk): **Alley Rat** — `2×` Shortcut tip payout + sharper reverse/U-turn flick.
-     - `icecream` (Ninety-Nine Van): **Jingle Magnet** — `1.6×` street coin pickup reach + nearby idle customers drift slowly closer.
+     - `icecream` (Camden Van): **Street Magnet** — `1.6×` street coin pickup reach + nearby idle customers drift slowly closer.
      - `ecar` (Shoreditch Volt): **Regen Drift** — `1.75×` nitro refill from all style events.
      - `cabrio` (Chelsea Cabrio): **Show-Off** — `+25%` style tip multiplier on every tip.
      - `pickup` (Big Tex): **Battering Ram** — Poaches rivals at `25%` lower closing speed (`9 m/s` instead of `12 m/s`).

@@ -204,8 +204,8 @@ export const CARS: Record<CarId, CarSpec> = {
   },
   icecream: {
     id: "icecream",
-    name: "Ninety-Nine Van",
-    tagline: "Born to slide — chimes pull coins and crowds in.",
+    name: "Camden Van",
+    tagline: "Wide-body panel van — heavy drift grip pulls coins and crowds in.",
     color: "#ffd22e",
     price: 700,
     maxSpeed: 39.5,
@@ -220,7 +220,7 @@ export const CARS: Record<CarId, CarSpec> = {
     nitroThrust: 11.6,
     perk: {
       id: "jingleMagnet",
-      name: "Jingle Magnet",
+      name: "Street Magnet",
       description: "1.6× street coin reach + idle customers drift closer.",
     },
   },

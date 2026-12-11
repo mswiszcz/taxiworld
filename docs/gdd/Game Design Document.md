@@ -310,7 +310,7 @@ Cars carry the handling and signature perks; the player's persona is cosmetic, a
 - **Dawn Float** (240): whisper-quiet launch — **Silent Sneak** (nervous riders never scare + `1.4×` pickup radius).
 - **Brick Lane Tuk-Tuk** (400): agile alley crawler — **Alley Rat** (`2×` Shortcut tips + quickest reverse/turn).
 - **Chelsea Cabrio** (550): roof down, razor grip — **Show-Off** (`+25%` on all stunt & style tips).
-- **Ninety-Nine Van** (700): tall, born to slide — **Jingle Magnet** (`1.6×` street coin reach + nearby idle customers drift closer).
+- **Camden Van** (700): wide-body panel van, born to slide — **Street Magnet** (`1.6×` street coin reach + nearby idle customers drift closer).
 - **Shoreditch Volt** (850): stops on a sixpence — **Regen Drift** (`1.75×` Nitro refill from every stunt & style tip).
 - **Big Tex** (1000): heavy bruiser — **Battering Ram** (boost-poach & shakedown at `25%` lower closing speed, `9 m/s`).
 - **Mayfair Stretch** (1200): fastest straight-line cab — **VIP Magnet** (`+25%` VIP & Group fare bonus + higher nearby VIP spawn bias).
