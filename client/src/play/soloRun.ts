@@ -86,7 +86,7 @@ import {
   type SoloResult,
 } from "../game/soloSession.ts";
 import { Controls } from "../input/controls.ts";
-import { DriveInputSampler, type Action } from "../input/mapping.ts";
+import { DriveInputSampler, NEUTRAL_CONTROLS, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad, type TouchLayout } from "../input/touchPad.ts";
 import { platform } from "../platform/index.ts";
@@ -393,6 +393,10 @@ export class SoloRun {
         this.mood = mood;
         this.session?.setMood(mood);
       };
+      scene.onDevStartGame = () => {
+        this.ready?.hud.modal.close();
+        if (this.finished) this.restart();
+      };
     }
 
     const markerEffects = {
@@ -490,6 +494,15 @@ export class SoloRun {
       smash.shards.mesh,
       scene.words.root,
     );
+    if (import.meta.env.DEV) {
+      scene.devNavObjects.push(
+        this.arrow.root,
+        routeRibbon.mesh,
+        beacon.root,
+        chaosBeacon.root,
+        pickupRing.root,
+      );
+    }
 
     const seated = { persona: parsedPersona(this.setup.loadout.persona), kit: this.setup.kit };
     const cab = new OwnCab(scene, this.setup.loadout, () => seated, look);
@@ -695,20 +708,52 @@ export class SoloRun {
 
   private readonly tick = (now: number): void => {
     this.frame = requestAnimationFrame(this.tick);
-    const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+    const realDt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
-    this.time += dt;
-
-    this.sampler.update(this.controls.poll());
-    for (const command of this.controls.takeCommands()) this.runCommand(command);
 
     const ready = this.ready;
     const session = this.session;
+    const devFrozen = import.meta.env.DEV && Boolean(ready?.scene.devFrozen);
+    const stepping = devFrozen && (ready?.scene.devStepFrames ?? 0) > 0;
+    const devOwnsInput =
+      devFrozen || (import.meta.env.DEV && Boolean(ready?.scene.devCameraOwnsInput));
+
+    if (devOwnsInput) {
+      this.sampler.update(NEUTRAL_CONTROLS);
+      this.controls.takeCommands();
+    } else {
+      this.sampler.update(this.controls.poll());
+      for (const command of this.controls.takeCommands()) this.runCommand(command);
+    }
+
     if (!ready || !session) return;
 
+    if (devFrozen && !stepping) {
+      music.setPaused(true);
+      this.setPlaying(false);
+      this.audio.sound.drive({
+        speedRatio: 0,
+        throttle: 0,
+        drifting: false,
+        airborne: false,
+        boosting: false,
+        slip: 0,
+      });
+      music.drive(undefined);
+      this.renderFrozen(ready, realDt);
+      return;
+    }
+
+    const dt = stepping ? TICK_DT : realDt;
+    if (stepping) {
+      ready.scene.devStepFrames -= 1;
+      ready.scene.stage.advanceFrozenTime(TICK_DT);
+    }
+    this.time += dt;
+
     const paused = ready.hud.modal.open || this.finished;
-    music.setPaused(ready.hud.modal.open);
-    this.setPlaying(!this.loading && !paused && !this.disposed);
+    music.setPaused(ready.hud.modal.open || devFrozen);
+    this.setPlaying(!this.loading && !paused && !devFrozen && !this.disposed);
 
     if (paused) {
       this.pendingUseItem = false;
@@ -731,6 +776,13 @@ export class SoloRun {
       } else {
         this.lastInput = IDLE_INPUT;
       }
+    } else if (stepping) {
+      this.accumulator = 0;
+      this.lastInput = this.sampler.sample();
+      const useItem = this.pendingUseItem;
+      this.pendingUseItem = false;
+      const events = session.step(this.lastInput, useItem, TICK_DT);
+      for (const event of events) this.onEvent(event);
     } else {
       this.accumulator = Math.min(this.accumulator + dt, TICK_DT * MAX_STEPS_PER_FRAME);
       while (this.accumulator >= TICK_DT) {
@@ -743,8 +795,20 @@ export class SoloRun {
       }
     }
 
-    this.render(session, ready, dt, paused);
+    this.render(session, ready, dt, paused, realDt);
   };
+
+  private renderFrozen(ready: Ready, realDt: number): void {
+    const { scene, cab, beacon, chaosBeacon } = ready;
+    const { stage } = scene;
+    scene.applyDevCamera(realDt);
+    scene.cityView.animate(this.time, stage.camera.position);
+    beacon.animate(this.time, stage.camera.position);
+    chaosBeacon.animate(this.time, stage.camera.position);
+    scene.words.update(this.time, stage.camera);
+    scene.focusDevShadow(cab.rig.root.position);
+    stage.render();
+  }
 
   private runCommand(command: Action): void {
     const ready = this.ready;
@@ -1315,7 +1379,13 @@ export class SoloRun {
     };
   }
 
-  private render(session: SoloSession, ready: Ready, dt: number, paused: boolean): void {
+  private render(
+    session: SoloSession,
+    ready: Ready,
+    dt: number,
+    paused: boolean,
+    realDt = dt,
+  ): void {
     const {
       scene,
       cab,
@@ -1508,15 +1578,17 @@ export class SoloRun {
     this.drive.speed = speed;
     this.drive.forward = forward;
     this.drive.lateral = cab.rig.lateral;
-    camera.update(cab.rig, pose, this.drive, dt, car.airborne, {
-      height: MathUtils.lerp(
-        cab.rig.height,
-        Math.max(cab.rig.height, JUGGERNAUT_CAMERA_HEIGHT),
-        morphPose.lift,
-      ),
-      bus: morphPose.busVisible,
-    });
-    camera.settle();
+    if (!scene.applyDevCamera(realDt)) {
+      camera.update(cab.rig, pose, this.drive, dt, car.airborne, {
+        height: MathUtils.lerp(
+          cab.rig.height,
+          Math.max(cab.rig.height, JUGGERNAUT_CAMERA_HEIGHT),
+          morphPose.lift,
+        ),
+        bus: morphPose.busVisible,
+      });
+      camera.settle();
+    }
     cab.detailDriver(stage);
     worldView.particles.update(dt, stage.camera.position);
 
@@ -1626,8 +1698,10 @@ export class SoloRun {
     scene.words.update(this.time, stage.camera);
 
     const rawCues = feel.boostCues(fx, Math.abs(speed) / (ready.spec.maxSpeed || Infinity), dt);
-    const cues = session.finished ? { grade: 0, speedLines: 0, hudBoost: false } : rawCues;
-    if (session.finished) stage.resetSpeedFeel();
+    const detachedCam = import.meta.env.DEV && scene.devCameraDetached;
+    const cues =
+      session.finished || detachedCam ? { grade: 0, speedLines: 0, hudBoost: false } : rawCues;
+    if (session.finished || detachedCam) stage.resetSpeedFeel();
     this.boostTint?.set(cues.grade);
     if (!session.finished) {
       const flash = ready.speedCameras.update(pose.x, pose.y, pose.z, toMph(speed), this.time);
@@ -1645,7 +1719,7 @@ export class SoloRun {
       }
     }
     ready.speedCameraView.update(this.time);
-    stage.focus(cab.rig.root.position);
+    scene.focusDevShadow(cab.rig.root.position);
     stage.render();
     if (!paused && dt < 0.1) stage.adaptDpr(dt * 1000);
 

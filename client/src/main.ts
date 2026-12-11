@@ -724,7 +724,13 @@ async function boot(): Promise<void> {
   audioEngine.install(window);
   music.start();
   document.body.append(settingsButton.element, settingsButton.dialog);
-  if (import.meta.env.DEV) void import("./dev/devTools.ts").then((dev) => dev.mountDevTools());
+  if (import.meta.env.DEV) {
+    void import("./dev/devTools.ts").then((dev) =>
+      dev.mountDevTools({
+        startSolo: () => void startSolo(loadLoadout(), null, "solo"),
+      }),
+    );
+  }
   if (platform.id !== "web") setTouchMode(platform.touchDevice);
   else watchTouchMode();
   if (platform.allowsOwnAccounts) {

@@ -36,6 +36,8 @@ const GESTURES = ["keydown", "pointerdown", "touchend"] as const;
 
 export class AudioEngine implements AudioSettingsControl {
   private built: AudioBuses | undefined;
+  private limiterNode: DynamicsCompressorNode | undefined;
+  private captureDest: MediaStreamAudioDestinationNode | undefined;
   private settings: AudioSettings = loadAudioSettings(import.meta.env.DEV);
   private adMuted = false;
   private readonly readyListeners = new Set<ReadyListener>();
@@ -50,6 +52,18 @@ export class AudioEngine implements AudioSettingsControl {
 
   get audioSettings(): AudioSettings {
     return this.settings;
+  }
+
+  /** Lazily taps the post-limiter master bus for dev video capture. */
+  createCaptureStream(): MediaStream | undefined {
+    if (!this.built) this.unlock();
+    if (!this.built || !this.limiterNode) return undefined;
+    if (!this.captureDest) {
+      if (typeof this.built.context.createMediaStreamDestination !== "function") return undefined;
+      this.captureDest = this.built.context.createMediaStreamDestination();
+      this.limiterNode.connect(this.captureDest);
+    }
+    return this.captureDest.stream;
   }
 
   unlock(): void {
@@ -211,6 +225,7 @@ export class AudioEngine implements AudioSettingsControl {
     limiter.threshold.value = -10;
     limiter.ratio.value = 6;
     limiter.connect(context.destination);
+    this.limiterNode = limiter;
     const master = context.createGain();
     master.gain.value = this.masterLevel();
     master.connect(limiter);

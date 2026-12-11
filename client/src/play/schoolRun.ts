@@ -2,6 +2,7 @@ import {
   IDLE_INPUT,
   LESSONS,
   SCHOOL_LEVEL_ID,
+  TICK_DT,
   forwardSpeedOf,
   lateralSpeedOf,
   lessonReadout,
@@ -30,7 +31,7 @@ import { parsedPersona } from "../game/parsedPersona.ts";
 import { NitroGauge } from "../game/nitro.ts";
 import { nextLessonId } from "../game/school.ts";
 import { Controls } from "../input/controls.ts";
-import { DriveInputSampler, type Action } from "../input/mapping.ts";
+import { DriveInputSampler, NEUTRAL_CONTROLS, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad, type TouchLayout } from "../input/touchPad.ts";
 import { platform } from "../platform/index.ts";
@@ -166,6 +167,9 @@ export class SchoolRun {
           car: this.setup.loadout.car,
         };
       };
+      scene.onDevStartGame = () => {
+        this.hud?.modal.close();
+      };
     }
     const seated = { persona: parsedPersona(this.setup.loadout.persona), kit: this.setup.kit };
     const cab = new OwnCab(scene, this.setup.loadout, () => seated, ride.look);
@@ -203,6 +207,9 @@ export class SchoolRun {
       smash.shards.mesh,
       scene.words.root,
     );
+    if (import.meta.env.DEV) {
+      scene.devNavObjects.push(markers.root);
+    }
     this.audio.sound.setHorn(ride.look.horn);
     this.audio.sound.setCar(ride.spec.id);
     scene.effects.setTrailColor(ride.look.trail);
@@ -470,26 +477,66 @@ export class SchoolRun {
 
   private readonly tick = (now: number): void => {
     this.frame = requestAnimationFrame(this.tick);
-    const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+    const realDt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
-    this.time += dt;
-    this.sampler.update(this.controls.poll());
-    for (const command of this.controls.takeCommands()) this.runCommand(command);
+    const ready = this.ready;
+    const devFrozen = import.meta.env.DEV && Boolean(ready?.scene.devFrozen);
+    const stepping = devFrozen && (ready?.scene.devStepFrames ?? 0) > 0;
+    const devOwnsInput =
+      devFrozen || (import.meta.env.DEV && Boolean(ready?.scene.devCameraOwnsInput));
+    if (devOwnsInput) {
+      this.sampler.update(NEUTRAL_CONTROLS);
+      this.controls.takeCommands();
+    } else {
+      this.sampler.update(this.controls.poll());
+      for (const command of this.controls.takeCommands()) this.runCommand(command);
+    }
     const session = this.session;
     const hud = this.hud;
     if (!session || !hud) return;
+    if (devFrozen && !stepping && ready) {
+      music.setPaused(true);
+      this.setPlaying(false);
+      this.audio.sound.drive({
+        speedRatio: 0,
+        throttle: 0,
+        drifting: false,
+        airborne: false,
+        boosting: false,
+        slip: 0,
+      });
+      music.drive(undefined);
+      this.renderFrozen(ready, realDt);
+      return;
+    }
+    const dt = stepping ? TICK_DT : realDt;
+    if (stepping && ready) {
+      ready.scene.devStepFrames -= 1;
+      ready.scene.stage.advanceFrozenTime(TICK_DT);
+    }
+    this.time += dt;
     session.paused = hud.modal.open;
-    music.setPaused(session.paused);
+    music.setPaused(session.paused || devFrozen);
     if (session.paused) this.input = IDLE_INPUT;
     session.frame(dt, () => (this.input = this.sampler.sample()));
     this.showCountdown(session.countdown);
-    this.setPlaying(session.started && !session.run.done && !session.paused);
+    this.setPlaying(session.started && !session.run.done && !session.paused && !devFrozen);
     hud.update(
       Math.max(0, this.lesson.timeLimit - session.run.elapsed),
       lessonReadout(session.run),
     );
-    this.render(session, dt);
+    this.render(session, dt, realDt);
   };
+
+  private renderFrozen(ready: Ready, realDt: number): void {
+    const { scene, cab } = ready;
+    const { stage } = scene;
+    scene.applyDevCamera(realDt);
+    scene.cityView.animate(this.time, stage.camera.position);
+    scene.words.update(this.time, stage.camera);
+    scene.focusDevShadow(cab.rig.root.position);
+    stage.render();
+  }
 
   private runCommand(command: Action): void {
     const hud = this.hud;
@@ -553,7 +600,7 @@ export class SchoolRun {
     this.audio.sound.cue("beep");
   }
 
-  private render(session: LessonSession, dt: number): void {
+  private render(session: LessonSession, dt: number, realDt = dt): void {
     const ready = this.ready;
     if (!ready) return;
     const { spec, scene, cab, feel, markers, touch, smash, props, boarding } = ready;
@@ -640,9 +687,11 @@ export class SchoolRun {
     this.drive.speed = speed;
     this.drive.forward = forward;
     this.drive.lateral = cab.rig.lateral;
-    camera.update(cab.rig, pose, this.drive, dt, car.airborne);
-    this.moments.apply(stage.camera, pose, undefined, this.time);
-    camera.settle();
+    if (!scene.applyDevCamera(realDt)) {
+      camera.update(cab.rig, pose, this.drive, dt, car.airborne);
+      this.moments.apply(stage.camera, pose, undefined, this.time);
+      camera.settle();
+    }
     cab.detailDriver(stage);
     worldView.particles.update(dt, stage.camera.position);
     const drawnPose = cab.drawnPose(pose);
@@ -657,8 +706,14 @@ export class SchoolRun {
     scene.streetParticles.update(this.time, dt, own, worldView.carThreats, stage.camera.position);
     scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);
-    this.boostTint?.set(feel.boostCues(fx, Math.abs(speed) / spec.maxSpeed, dt).grade);
-    stage.focus(cab.rig.root.position);
+    const detachedCam = import.meta.env.DEV && scene.devCameraDetached;
+    if (detachedCam) {
+      stage.resetSpeedFeel();
+      this.boostTint?.set(0);
+    } else {
+      this.boostTint?.set(feel.boostCues(fx, Math.abs(speed) / spec.maxSpeed, dt).grade);
+    }
+    scene.focusDevShadow(cab.rig.root.position);
     stage.render();
     if (!session.paused && dt < 0.1) stage.adaptDpr(dt * 1000);
     this.chatter.update(

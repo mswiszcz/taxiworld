@@ -3,14 +3,21 @@ import { mixStore } from "../audio/mix.ts";
 import { music } from "../audio/musicPlayer.ts";
 import { Sound } from "../audio/sound.ts";
 import { audioMixerPanel } from "./audioMixerPanel.ts";
+import { capturePanel } from "./capturePanel.ts";
 import { devBridge } from "./devBridge.ts";
 import { isTyping, mountDevPanel, type DevPanelHandle } from "./devPanel.ts";
+import type { PhotoResolution } from "./mediaCapture.ts";
 import { perfPanel } from "./perfPanel.ts";
 import { powerToolsPanel } from "./powerToolsPanel.ts";
 import { sceneToolsPanel } from "./sceneToolsPanel.ts";
 import { captureAnnotatedCanvas } from "./screenshot.ts";
+import type { TrailerPostConfig, TrailerPresetId } from "./trailerPost.ts";
 
-export function mountDevTools(): void {
+export interface DevToolsOptions {
+  startSolo?: () => void;
+}
+
+export function mountDevTools(options: DevToolsOptions = {}): void {
   let preview: Sound | undefined;
   const panelRef: { current?: DevPanelHandle } = {};
   const toast = (message: string, ok?: boolean): void => {
@@ -18,6 +25,10 @@ export function mountDevTools(): void {
   };
 
   const scene = sceneToolsPanel(devBridge, toast);
+  const capture = capturePanel(devBridge, toast, {
+    startSolo: options.startSolo,
+    onBadgeChange: (state) => panelRef.current?.setCaptureBadge(state),
+  });
   const perf = perfPanel(devBridge, toast);
   const powers = powerToolsPanel(devBridge, toast);
   const audio = audioMixerPanel(mixStore, {
@@ -28,11 +39,12 @@ export function mountDevTools(): void {
   const handle = mountDevPanel(
     [
       { label: "Inspect", element: scene.element },
+      { label: "Capture", element: capture.element },
       { label: "Perf", element: perf.element },
       { label: "Powers", element: powers.element },
       { label: "Audio", element: audio },
     ],
-    [perf.hud],
+    [perf.hud, ...capture.extras],
   );
   panelRef.current = handle;
 
@@ -68,6 +80,21 @@ export function mountDevTools(): void {
     } else if (event.code === "Digit5") {
       event.preventDefault();
       scene.actions.nextMood();
+    } else if (event.code === "Digit6") {
+      event.preventDefault();
+      capture.actions.toggleFreeze();
+    } else if (event.code === "Digit7") {
+      event.preventDefault();
+      capture.actions.toggleDetach();
+    } else if (event.code === "Digit8") {
+      event.preventDefault();
+      capture.actions.toggleInputMode();
+    } else if (event.code === "Digit9") {
+      event.preventDefault();
+      void capture.actions.takeScreenshot().catch(() => undefined);
+    } else if (event.code === "Digit0") {
+      event.preventDefault();
+      void capture.actions.toggleVideo();
     }
   });
 
@@ -102,5 +129,32 @@ export function mountDevTools(): void {
       return devBridge.setMood(mood ?? current.mood, rushBlend);
     },
     nextMood: () => devBridge.nextMood(),
+    freeze: (on?: boolean) => {
+      const dir = devBridge.director();
+      if (!dir) return false;
+      if (on === undefined) return capture.actions.toggleFreeze();
+      if (dir.frozen !== on) return capture.actions.toggleFreeze();
+      return dir.frozen;
+    },
+    stepFrame: () => capture.actions.stepFrame(),
+    detachCamera: (on?: boolean) => {
+      const dir = devBridge.director();
+      if (!dir) return false;
+      if (on === undefined) return capture.actions.toggleDetach();
+      if (dir.detached !== on) return capture.actions.toggleDetach();
+      return dir.detached;
+    },
+    photoFreeze: () => capture.actions.photoFreeze(),
+    detachAndStart: () => capture.actions.detachAndStart(),
+    trailerPreset: (preset: TrailerPresetId) => {
+      capture.actions.setPreset(preset);
+      return capture.actions.getPost();
+    },
+    trailerPost: (patch?: Partial<TrailerPostConfig>) =>
+      patch ? capture.actions.patchPost(patch) : capture.actions.getPost(),
+    takeScreenshot: (opts?: { resolution?: PhotoResolution; download?: boolean }) =>
+      capture.actions.takeScreenshot(opts),
+    startVideo: () => capture.actions.startVideo(),
+    stopVideo: () => capture.actions.stopVideo(),
   });
 }

@@ -218,6 +218,8 @@ export class Stage {
   private ownsEnvironment = false;
   private size = { width: 1, height: 1 };
   private baseFogColor = new Color();
+  private frozenTime: number | undefined;
+  devLockQuality = false;
   private readonly handleContextLost = (event: Event): void => {
     event.preventDefault();
     this.onContextLost?.();
@@ -406,6 +408,7 @@ export class Stage {
   }
 
   adaptDpr(frameMs: number): void {
+    if (this.devLockQuality) return;
     const guardrail = this.fpsGuardrail.sample(frameMs);
     if (guardrail === "disablePost") {
       this.post?.dispose();
@@ -459,13 +462,61 @@ export class Stage {
     this.scene.fog = new Fog(fog, fogNear, fogFar);
   }
 
+  setTimeFrozen(frozen: boolean): void {
+    if (frozen) {
+      if (this.frozenTime === undefined) this.frozenTime = performance.now() / 1000;
+    } else {
+      this.frozenTime = undefined;
+    }
+  }
+
+  advanceFrozenTime(dt: number): void {
+    if (this.frozenTime !== undefined) this.frozenTime += dt;
+  }
+
   addAfterRender(listener: () => void): () => void {
     this.afterRenderListeners.add(listener);
     return () => this.afterRenderListeners.delete(listener);
   }
 
+  renderAtSize(width: number, height: number, onFrame: (canvas: HTMLCanvasElement) => void): void {
+    const maxSize = Math.max(1, this.renderer.capabilities.maxTextureSize || 4096);
+    const targetW = Math.max(1, Math.min(Math.round(width), maxSize));
+    const targetH = Math.max(1, Math.min(Math.round(height), maxSize));
+    const prevWidth = this.size.width;
+    const prevHeight = this.size.height;
+    const prevDpr = this.renderer.getPixelRatio();
+    const prevAspect = this.camera.aspect;
+    const nowSeconds = this.frozenTime ?? performance.now() / 1000;
+    try {
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(targetW, targetH, false);
+      this.post?.setSize(targetW, targetH, 1);
+      this.camera.aspect = targetW / targetH;
+      this.camera.updateProjectionMatrix();
+      updateSkyTime(nowSeconds);
+      this.post?.setTime(nowSeconds);
+      this.cullCity?.(this.camera);
+      this.sky?.position.copy(this.camera.position);
+      this.beforeRender?.();
+      if (this.post) this.post.render();
+      else this.renderer.render(this.scene, this.camera);
+      onFrame(this.canvas);
+    } finally {
+      this.renderer.setPixelRatio(prevDpr);
+      this.renderer.setSize(prevWidth, prevHeight, false);
+      this.post?.setSize(prevWidth, prevHeight, prevDpr);
+      this.camera.aspect = prevAspect;
+      this.camera.updateProjectionMatrix();
+      this.cullCity?.(this.camera);
+      this.sky?.position.copy(this.camera.position);
+      if (this.post) this.post.render();
+      else this.renderer.render(this.scene, this.camera);
+    }
+  }
+
   render(): void {
-    const nowSeconds = performance.now() / 1000;
+    const nowSeconds = this.frozenTime ?? performance.now() / 1000;
     updateSkyTime(nowSeconds);
     this.post?.setTime(nowSeconds);
     if (this.moodVisual.lightning > 0 && !this.reducedMotion) {

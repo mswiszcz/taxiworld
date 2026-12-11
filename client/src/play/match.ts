@@ -131,7 +131,7 @@ import { tagOpacity, tagScale } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
 import { nextCab, resultsBalance } from "../game/nextCab.ts";
 import { Controls } from "../input/controls.ts";
-import { DriveInputSampler, lockedInput, type Action } from "../input/mapping.ts";
+import { DriveInputSampler, NEUTRAL_CONTROLS, lockedInput, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad, type TouchLayout } from "../input/touchPad.ts";
 import { INTERPOLATION_DELAY_MS, InterpolationBuffer, type Pose } from "../net/interpolation.ts";
@@ -514,6 +514,12 @@ export class Match {
           this.rushMoodBlend = rushBlend;
         }
       };
+      scene.onDevStartGame = () => {
+        this.hud?.modal.close();
+        if (!this.snapshot?.self.onShift) this.startShift();
+      };
+      scene.canDevStartShift = () =>
+        Boolean(this.predictor && !this.snapshot?.self.onShift && !this.setup.party);
     }
     const markerEffects = {
       vfx: quality.vfx,
@@ -659,6 +665,16 @@ export class Match {
       this.smash.shards.mesh,
       scene.words.root,
     );
+    if (import.meta.env.DEV) {
+      scene.devNavObjects.push(
+        this.arrow.root,
+        this.routeRibbon.mesh,
+        beacon.root,
+        surgeBeacon.root,
+        chaosBeacon.root,
+        pickupRing.root,
+      );
+    }
     this.ownCab = new OwnCab(scene, this.loadout, () => ({
       persona: parsedPersona(this.roster.get(this.selfNet)?.persona ?? this.loadout.persona),
       kit: this.kit,
@@ -2254,16 +2270,48 @@ export class Match {
   };
 
   private stepAndRender(now: number, devTickStart: number): void {
-    const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+    const realDt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
-    this.time += dt;
 
     this.showLoadingStatus();
-    this.sampler.update(this.controls.poll());
-    const commands = this.controls.takeCommands();
-    if (!adBreakActive()) for (const command of commands) this.runCommand(command);
+    const devFrozen = import.meta.env.DEV && Boolean(this.scene?.devFrozen);
+    const stepping = devFrozen && (this.scene?.devStepFrames ?? 0) > 0;
+    const devOwnsInput =
+      devFrozen || (import.meta.env.DEV && Boolean(this.scene?.devCameraOwnsInput));
+
+    if (devOwnsInput) {
+      this.sampler.update(NEUTRAL_CONTROLS);
+      this.controls.takeCommands();
+    } else {
+      this.sampler.update(this.controls.poll());
+      const commands = this.controls.takeCommands();
+      if (!adBreakActive()) for (const command of commands) this.runCommand(command);
+    }
+
+    if (devFrozen && !stepping) {
+      music.setPaused(true);
+      this.audio.sound.drive({
+        speedRatio: 0,
+        throttle: 0,
+        drifting: false,
+        airborne: false,
+        boosting: false,
+        slip: 0,
+      });
+      music.drive(undefined);
+      this.renderFrozen(realDt);
+      return;
+    }
+
+    const dt = stepping ? TICK_DT : realDt;
+    if (stepping && this.scene) {
+      this.scene.devStepFrames -= 1;
+      this.scene.stage.advanceFrozenTime(TICK_DT);
+    }
+    this.time += dt;
+
     this.syncGameplay();
-    music.setPaused(this.hud?.modal.open ?? false);
+    music.setPaused((this.hud?.modal.open ?? false) || devFrozen);
     this.runCountdown(now);
     const predStart = import.meta.env.DEV && this.devBridge ? performance.now() : 0;
     this.stepPrediction(now, dt, this.countingDown(now));
@@ -2279,7 +2327,21 @@ export class Match {
         );
       }
     }
-    this.render(now, dt, devTickStart);
+    this.render(now, dt, devTickStart, realDt);
+  }
+
+  private renderFrozen(realDt: number): void {
+    const { scene, ownCab } = this;
+    if (!scene) return;
+    const { stage } = scene;
+    scene.applyDevCamera(realDt);
+    scene.cityView.animate(this.time, stage.camera.position);
+    this.beacon?.animate(this.time, stage.camera.position);
+    this.surgeBeacon?.animate(this.time, stage.camera.position);
+    this.chaosBeacon?.animate(this.time, stage.camera.position);
+    scene.words.update(this.time, stage.camera);
+    scene.focusDevShadow(ownCab?.rig.root.position);
+    stage.render();
   }
 
   private syncGameplay(): void {
@@ -2378,7 +2440,7 @@ export class Match {
     }
   }
 
-  private render(now: number, dt: number, devTickStart = 0): void {
+  private render(now: number, dt: number, devTickStart = 0, realDt = dt): void {
     const devWorldStart = import.meta.env.DEV && this.devBridge ? performance.now() : 0;
     const { scene, feel, hud, minimap, city, ownCab, world, boarding } = this;
     if (!scene || !feel || !hud || !minimap || !city || !ownCab || !world || !boarding) return;
@@ -2568,16 +2630,18 @@ export class Match {
     this.drive.speed = speed;
     this.drive.forward = forward;
     this.drive.lateral = ownRig.lateral;
-    camera.update(ownRig, pose, this.drive, dt, this.predictor?.state.airborne ?? false, {
-      height: MathUtils.lerp(
-        ownRig.height,
-        Math.max(ownRig.height, JUGGERNAUT_CAMERA_HEIGHT),
-        morph?.lift ?? 0,
-      ),
-      bus: Boolean(morph?.busVisible),
-    });
-    if (this.predictor && !camera.framingCar) this.show?.camera(stage.camera, pose, this.time);
-    camera.settle();
+    if (!scene.applyDevCamera(realDt)) {
+      camera.update(ownRig, pose, this.drive, dt, this.predictor?.state.airborne ?? false, {
+        height: MathUtils.lerp(
+          ownRig.height,
+          Math.max(ownRig.height, JUGGERNAUT_CAMERA_HEIGHT),
+          morph?.lift ?? 0,
+        ),
+        bus: Boolean(morph?.busVisible),
+      });
+      if (this.predictor && !camera.framingCar) this.show?.camera(stage.camera, pose, this.time);
+      camera.settle();
+    }
     ownCab.detailDriver(stage);
     worldView.particles.update(dt, stage.camera.position);
     this.arrow.update(
@@ -2701,8 +2765,10 @@ export class Match {
     this.scene?.words.update(this.time, stage.camera);
 
     const rawCues = feel.boostCues(fx, Math.abs(speed) / (this.spec?.maxSpeed || Infinity), dt);
-    const cues = mode.onShift ? rawCues : { grade: 0, speedLines: 0, hudBoost: false };
-    if (!mode.onShift) stage.resetSpeedFeel();
+    const detachedCam = import.meta.env.DEV && scene.devCameraDetached;
+    const cues =
+      mode.onShift && !detachedCam ? rawCues : { grade: 0, speedLines: 0, hudBoost: false };
+    if (!mode.onShift || detachedCam) stage.resetSpeedFeel();
     this.boostTint?.set(cues.grade);
     if (mode.onShift && this.speedCameras) {
       const flash = this.speedCameras.update(pose.x, pose.y, pose.z, toMph(speed), this.time);
@@ -2720,7 +2786,7 @@ export class Match {
       }
     }
     this.speedCameraView?.update(this.time);
-    stage.focus(ownRig.root.position);
+    scene.focusDevShadow(ownRig.root.position);
     if (import.meta.env.DEV && this.devBridge) {
       const devRenderStart = performance.now();
       this.devBridge.recordTickPhases({ worldMs: devRenderStart - devWorldStart }, now);

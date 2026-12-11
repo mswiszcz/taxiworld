@@ -1,4 +1,4 @@
-import { Group, type Texture } from "three";
+import { Group, Vector3, type Object3D, type Texture } from "three";
 import {
   CollisionWorld,
   DEFAULT_CITY_MOOD,
@@ -42,7 +42,11 @@ import { ComicWords } from "../render/vfx/comicWords.ts";
 import { waterSurface } from "../render/waterSurface.ts";
 import { WorldView } from "../render/worldView.ts";
 import type { DevCabPose } from "../dev/positionInfo.ts";
-import type { DevPowerController, DevSceneHandle } from "../dev/devBridge.ts";
+import type {
+  DevDirectorController,
+  DevPowerController,
+  DevSceneHandle,
+} from "../dev/devBridge.ts";
 import type { LoadingScreen } from "../ui/loadingScreen.ts";
 import { cities } from "./cityCache.ts";
 import { loadBakedCityPack } from "./packCache.ts";
@@ -391,6 +395,18 @@ export class LevelScene {
   devCab?: () => DevCabPose | undefined;
   devPowers?: DevPowerController;
   onDevMoodChange?: (mood: CityMood, rushBlend: number) => void;
+  devFrozen = false;
+  devStepFrames = 0;
+  devCameraDetached = false;
+  devCameraOwnsInput = false;
+  devNavHidden = false;
+  devCameraUpdate?: (realDt: number) => void;
+  onDevStartGame?: () => void;
+  canDevStartShift?: () => boolean;
+  readonly devNavObjects: Object3D[] = [];
+  private readonly devSavedNavVis = new Map<Object3D, boolean>();
+  private devNotify: (() => void) | undefined;
+  private readonly devShadowScratch = new Vector3();
 
   constructor(
     {
@@ -556,6 +572,39 @@ export class LevelScene {
     this.streetParticles.setMood(visual);
   }
 
+  applyDevCamera(realDt: number): boolean {
+    if (!import.meta.env.DEV || !this.devCameraDetached) return false;
+    this.camera.setDetached(true);
+    this.devCameraUpdate?.(realDt);
+    return true;
+  }
+
+  focusDevShadow(cabPosition?: Vector3): void {
+    if (import.meta.env.DEV && this.devCameraDetached) {
+      if (cabPosition && this.stage.camera.position.distanceToSquared(cabPosition) <= 65 * 65) {
+        this.devShadowScratch.copy(cabPosition).lerp(this.stage.camera.position, 0.25);
+        this.stage.focus(this.devShadowScratch, 12);
+      } else {
+        this.stage.focus(this.stage.camera.position, 28);
+      }
+      return;
+    }
+    if (cabPosition) this.stage.focus(cabPosition);
+  }
+
+  syncDevNavVisibility(): void {
+    if (!import.meta.env.DEV) return;
+    if (this.devNavHidden) {
+      for (const obj of this.devNavObjects) {
+        if (!this.devSavedNavVis.has(obj)) this.devSavedNavVis.set(obj, obj.visible);
+        obj.visible = false;
+      }
+    } else if (this.devSavedNavVis.size > 0) {
+      for (const [obj, visible] of this.devSavedNavVis) obj.visible = visible;
+      this.devSavedNavVis.clear();
+    }
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -566,6 +615,10 @@ export class LevelScene {
     window.removeEventListener("resize", this.onResize);
     this.devUnregister?.();
     this.devUnregister = undefined;
+    this.devNotify = undefined;
+    this.devCameraUpdate = undefined;
+    this.stage.setTimeFrozen(false);
+    this.stage.devLockQuality = false;
     this.stage.beforeRender = undefined;
     this.stage.afterRender = undefined;
     this.stage.onShadowBake = undefined;
@@ -592,6 +645,70 @@ export class LevelScene {
     if (import.meta.env.DEV) {
       void import("../dev/devBridge.ts").then(({ devBridge }) => {
         if (this.disposed) return;
+        const owner = () => this;
+        this.devNotify = () => devBridge.notifyStateChange();
+        const director: DevDirectorController = {
+          get frozen() {
+            return owner().devFrozen;
+          },
+          get detached() {
+            return owner().devCameraDetached;
+          },
+          get ownsInput() {
+            return owner().devCameraOwnsInput;
+          },
+          get navHidden() {
+            return owner().devNavHidden;
+          },
+          setFrozen: (on) => {
+            if (this.devFrozen === on) return;
+            this.devFrozen = on;
+            this.devStepFrames = 0;
+            this.stage.setTimeFrozen(on);
+            this.devNotify?.();
+          },
+          stepFrame: () => {
+            if (!this.devFrozen) {
+              this.devFrozen = true;
+              this.stage.setTimeFrozen(true);
+            }
+            this.devStepFrames += 1;
+            this.devNotify?.();
+          },
+          setDetached: (on) => {
+            if (this.devCameraDetached === on) return;
+            this.devCameraDetached = on;
+            this.camera.setDetached(on);
+            if (!on) this.devCameraOwnsInput = false;
+            this.devNotify?.();
+          },
+          setOwnsInput: (on) => {
+            const next = on && this.devCameraDetached;
+            if (this.devCameraOwnsInput === next) return;
+            this.devCameraOwnsInput = next;
+            this.devNotify?.();
+          },
+          setNavHidden: (on) => {
+            if (this.devNavHidden === on) return;
+            this.devNavHidden = on;
+            this.syncDevNavVisibility();
+            this.devNotify?.();
+          },
+          setQualityLock: (on) => {
+            this.stage.devLockQuality = on;
+          },
+          setCameraUpdater: (fn) => {
+            this.devCameraUpdate = fn;
+          },
+          startGame: () => {
+            this.devFrozen = false;
+            this.devStepFrames = 0;
+            this.stage.setTimeFrozen(false);
+            this.onDevStartGame?.();
+            this.devNotify?.();
+          },
+          canStartShift: () => this.canDevStartShift?.() ?? false,
+        };
         const handle: DevSceneHandle = {
           kind: "level",
           canvas: this.canvas,
@@ -617,6 +734,8 @@ export class LevelScene {
               return nextMood;
             },
           }),
+          director: () => director,
+          renderAtSize: (width, height, onFrame) => this.stage.renderAtSize(width, height, onFrame),
           passTimer: () => this.passTimer?.times,
           worldCounts: () => ({
             cabsDrawn: this.worldView.drawnCabs,
@@ -625,7 +744,10 @@ export class LevelScene {
             particles: this.worldView.particles.count,
           }),
         };
-        this.stage.beforeRender = () => devBridge.beforeRender(handle);
+        this.stage.beforeRender = () => {
+          this.syncDevNavVisibility();
+          devBridge.beforeRender(handle);
+        };
         this.stage.afterRender = () => devBridge.afterRender(handle);
         this.stage.onShadowBake = (ms) => devBridge.recordBake(ms);
         this.stage.onCull = (ms) => devBridge.recordCull(ms);

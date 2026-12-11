@@ -136,6 +136,7 @@ export class GaragePreview {
           scene: this.scene,
           camera: this.camera,
           profile: quality.name,
+          renderAtSize: (width, height, onFrame) => this.renderAtSize(width, height, onFrame),
         };
         this.devBeforeRender = () => devBridge.beforeRender(handle);
         this.devAfterRender = () => devBridge.afterRender(handle);
@@ -369,6 +370,35 @@ export class GaragePreview {
       this.podium.add(next.root);
       this.placeFigure();
     });
+  }
+
+  private renderAtSize(
+    width: number,
+    height: number,
+    onFrame: (canvas: HTMLCanvasElement) => void,
+  ): void {
+    const maxSize = Math.max(1, this.renderer.capabilities.maxTextureSize || 4096);
+    const targetW = Math.max(1, Math.min(Math.round(width), maxSize));
+    const targetH = Math.max(1, Math.min(Math.round(height), maxSize));
+    const prevWidth = this.canvas.clientWidth || this.canvas.width || 1;
+    const prevHeight = this.canvas.clientHeight || this.canvas.height || 1;
+    const prevDpr = this.renderer.getPixelRatio();
+    const prevAspect = this.camera.aspect;
+    try {
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(targetW, targetH, false);
+      this.camera.aspect = targetW / targetH;
+      this.camera.updateProjectionMatrix();
+      this.devBeforeRender?.();
+      this.renderer.render(this.scene, this.camera);
+      onFrame(this.canvas);
+    } finally {
+      this.renderer.setPixelRatio(prevDpr);
+      this.renderer.setSize(prevWidth, prevHeight, false);
+      this.camera.aspect = prevAspect;
+      this.camera.updateProjectionMatrix();
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   private resize(): void {

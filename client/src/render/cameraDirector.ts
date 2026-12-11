@@ -31,6 +31,7 @@ export class CameraDirector {
   private fitted: Object3D | undefined;
   private mounts: CabMounts | undefined;
   private trimmed: CabTrim | undefined;
+  private detached = false;
 
   constructor(
     private readonly camera: PerspectiveCamera,
@@ -111,6 +112,22 @@ export class CameraDirector {
     ) {
       this.trimmed = { view: mounted, seated, open };
       trimCab(mounts, this.trimmed);
+    }
+  }
+
+  setDetached(detached: boolean): void {
+    if (this.detached === detached) return;
+    this.detached = detached;
+    if (detached) {
+      if (this.mounts) trimCab(this.mounts, { view: undefined, seated: false, open: false });
+      this.trimmed = undefined;
+      this.camera.near = this.chaseNear;
+      this.camera.updateProjectionMatrix();
+    } else {
+      this.camera.near = this.chaseNear;
+      this.camera.updateProjectionMatrix();
+      this.aim();
+      this.reset();
     }
   }
 

@@ -57,6 +57,22 @@ export interface DevMoodController {
   next(): CityMood;
 }
 
+export interface DevDirectorController {
+  readonly frozen: boolean;
+  readonly detached: boolean;
+  readonly ownsInput: boolean;
+  readonly navHidden: boolean;
+  setFrozen(on: boolean): void;
+  stepFrame(): void;
+  setDetached(on: boolean): void;
+  setOwnsInput(on: boolean): void;
+  setNavHidden(on: boolean): void;
+  setQualityLock(on: boolean): void;
+  setCameraUpdater(fn: ((realDt: number) => void) | undefined): void;
+  startGame(): void;
+  canStartShift(): boolean;
+}
+
 export interface DevSceneHandle {
   kind: "level" | "garage";
   canvas: HTMLCanvasElement;
@@ -69,6 +85,12 @@ export interface DevSceneHandle {
   cab?: () => DevCabPose | undefined;
   powers?: () => DevPowerController | undefined;
   mood?: () => DevMoodController | undefined;
+  director?: () => DevDirectorController | undefined;
+  renderAtSize?: (
+    width: number,
+    height: number,
+    onFrame: (canvas: HTMLCanvasElement) => void,
+  ) => void;
   passTimer?: () => PassTimes | undefined;
   worldCounts?: () => WorldCounts;
 }
@@ -164,6 +186,7 @@ export class DevBridge {
   private readonly frameHistory: number[] = [];
   private readonly gpuCache = new WeakMap<WebGLRenderer, GpuReport>();
   private readonly listeners = new Set<() => void>();
+  private readonly afterRenderListeners = new Set<(handle: DevSceneHandle) => void>();
   private readonly pendingCaptures: PendingCapture[] = [];
   private readonly scratchSize = new Vector2();
   private lastFrameAt: number | undefined;
@@ -218,6 +241,21 @@ export class DevBridge {
 
   mood(): DevMoodController | undefined {
     return this.active()?.mood?.();
+  }
+
+  director(): DevDirectorController | undefined {
+    return this.active()?.director?.();
+  }
+
+  addAfterRender(listener: (handle: DevSceneHandle) => void): () => void {
+    this.afterRenderListeners.add(listener);
+    return () => {
+      this.afterRenderListeners.delete(listener);
+    };
+  }
+
+  notifyStateChange(): void {
+    this.notify();
   }
 
   setMood(mood: CityMood, rushBlend?: number): DevMoodState | undefined {
@@ -345,6 +383,10 @@ export class DevBridge {
           pending.reject(error instanceof Error ? error : new Error(String(error)));
         }
       }
+    }
+
+    for (const listener of this.afterRenderListeners) {
+      listener(handle);
     }
   }
 

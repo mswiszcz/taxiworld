@@ -9,6 +9,7 @@ export interface DevTool {
 export interface DevPanelHandle {
   toast(message: string, ok?: boolean): void;
   setWireframeActive(on: boolean): void;
+  setCaptureBadge(badge: { frozen: boolean; detached: boolean; recording: boolean }): void;
   isOpen(): boolean;
 }
 
@@ -16,6 +17,7 @@ const TOGGLE_KEY = "Backquote";
 const TOAST_MS = 2200;
 
 export function isTyping(target: EventTarget | null): boolean {
+  if (!target || typeof HTMLElement === "undefined") return false;
   return (
     target instanceof HTMLTextAreaElement ||
     (target instanceof HTMLInputElement && target.type !== "range") ||
@@ -27,7 +29,13 @@ export function isTyping(target: EventTarget | null): boolean {
 function releaseFocus(event: Event): void {
   const target = event.target;
   if (event.type === "click" && isTyping(target)) return;
-  if (target instanceof HTMLButtonElement || target instanceof HTMLInputElement) target.blur();
+  if (
+    target instanceof HTMLButtonElement ||
+    target instanceof HTMLInputElement ||
+    (event.type === "change" && target instanceof HTMLSelectElement)
+  ) {
+    target.blur();
+  }
 }
 
 export function mountDevPanel(
@@ -81,6 +89,21 @@ export function mountDevPanel(
   document.body.append(panel, toggle, toastEl, ...extras);
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  let wireOn = false;
+  let badge = { frozen: false, detached: false, recording: false };
+  const syncToggleText = (): void => {
+    const tags: string[] = [];
+    if (badge.recording) tags.push("REC");
+    if (badge.frozen) tags.push("FREEZE");
+    if (badge.detached) tags.push("CAM");
+    if (wireOn) tags.push("WIRE");
+    if (badge.recording) toggle.dataset.rec = "true";
+    else delete toggle.dataset.rec;
+    if (wireOn) toggle.dataset.wire = "true";
+    else delete toggle.dataset.wire;
+    setText(toggle, tags.length > 0 ? `DEV · ${tags.join(" · ")}` : "DEV");
+  };
+
   return {
     toast(message, ok) {
       if (ok === undefined) delete toastEl.dataset.ok;
@@ -93,9 +116,12 @@ export function mountDevPanel(
       }, TOAST_MS);
     },
     setWireframeActive(on) {
-      if (on) toggle.dataset.wire = "true";
-      else delete toggle.dataset.wire;
-      setText(toggle, on ? "DEV · WIRE" : "DEV");
+      wireOn = on;
+      syncToggleText();
+    },
+    setCaptureBadge(next) {
+      badge = next;
+      syncToggleText();
     },
     isOpen() {
       return !panel.hidden;
