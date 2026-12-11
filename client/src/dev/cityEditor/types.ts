@@ -8,6 +8,8 @@ import type {
   Vec2,
 } from "@taxiworld/shared";
 
+export const CITY_EDITOR_API_PREFIX = "/__dev/city-editor";
+
 export type EditorLayer =
   | "ramps"
   | "bumps"

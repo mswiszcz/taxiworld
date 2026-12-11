@@ -4,10 +4,10 @@ import { loadFacadeTiles } from "../../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../../render/ktx2.ts";
 import { selectQuality } from "../../render/quality.ts";
 import { PROFILE_DEVICES } from "../cameraParams.ts";
-import { CITY_EDITOR_API_PREFIX } from "../cityEditorEndpoint.ts";
 import "./cityEditor.css";
 import { EditorOverlayScene } from "./overlayScene.ts";
 import { EditorState } from "./state.ts";
+import { CITY_EDITOR_API_PREFIX } from "./types.ts";
 import { mountEditorUi, type EditorUiHandle } from "./ui.ts";
 
 interface LoadCityResponse {

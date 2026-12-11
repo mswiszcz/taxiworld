@@ -14,10 +14,12 @@ import {
 } from "../../../shared/src/cityEdits.ts";
 import type { Plugin } from "vite";
 import { z } from "zod";
+import { CITY_EDITOR_API_PREFIX } from "./cityEditor/types.ts";
+
+export { CITY_EDITOR_API_PREFIX };
 
 const execFileAsync = promisify(execFile);
 
-export const CITY_EDITOR_API_PREFIX = "/__dev/city-editor";
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const CITY_ROUTE_RE = /^\/([a-z0-9-]+)(?:\/(bake))?$/;
 
