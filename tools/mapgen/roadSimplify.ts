@@ -1895,6 +1895,272 @@ function segmentCrossesBridge(a: Vec2, b: Vec2, bridges: readonly GraphEdge[]): 
   return false;
 }
 
+type BoundarySide = "W" | "E" | "S" | "N";
+
+interface BoundaryTip {
+  side: BoundarySide;
+  edge: GraphEdge;
+  atStart: boolean;
+  end: Vec2;
+  outDir: Vec2;
+  coord: number;
+}
+
+const STITCH_EDGE_TOL = 1.5;
+const STITCH_CLOSE_GAP_MIN = 8;
+const STITCH_CLOSE_GAP_MAX = 36;
+const STITCH_CONVERGE_GAP_MAX = 55;
+const STITCH_OUTSIDE_MAX = 35;
+
+function boundarySideOf(pt: Vec2, bounds: Rect): BoundarySide | undefined {
+  const candidates: [BoundarySide, number][] = [
+    ["W", Math.abs(pt[0] - bounds.minX)],
+    ["E", Math.abs(pt[0] - bounds.maxX)],
+    ["S", Math.abs(pt[1] - bounds.minY)],
+    ["N", Math.abs(pt[1] - bounds.maxY)],
+  ];
+  candidates.sort((a, b) => a[1] - b[1]);
+  return candidates[0]![1] <= STITCH_EDGE_TOL ? candidates[0]![0] : undefined;
+}
+
+function rayIntersectionOutsideSide(a: BoundaryTip, b: BoundaryTip, bounds: Rect): boolean {
+  const det = -a.outDir[0] * b.outDir[1] + a.outDir[1] * b.outDir[0];
+  if (Math.abs(det) < 1e-4) return false;
+  const rx = b.end[0] - a.end[0];
+  const ry = b.end[1] - a.end[1];
+  const tA = (-rx * b.outDir[1] + ry * b.outDir[0]) / det;
+  const tB = (a.outDir[0] * ry - a.outDir[1] * rx) / det;
+  if (tA <= 0 || tB <= 0) return false;
+  const ix = a.end[0] + a.outDir[0] * tA;
+  const iy = a.end[1] + a.outDir[1] * tA;
+  switch (a.side) {
+    case "W":
+      return ix < bounds.minX && bounds.minX - ix <= STITCH_OUTSIDE_MAX;
+    case "E":
+      return ix > bounds.maxX && ix - bounds.maxX <= STITCH_OUTSIDE_MAX;
+    case "S":
+      return iy < bounds.minY && bounds.minY - iy <= STITCH_OUTSIDE_MAX;
+    case "N":
+      return iy > bounds.maxY && iy - bounds.maxY <= STITCH_OUTSIDE_MAX;
+  }
+}
+
+function trimEdgeFromTipToInset(
+  edge: GraphEdge,
+  atStart: boolean,
+  side: BoundarySide,
+  bounds: Rect,
+  inset: number,
+): { points: Vec2[]; join: Vec2 } | undefined {
+  const pts = atStart ? [...edge.points].reverse() : [...edge.points];
+  const depthIntoBounds = (p: Vec2): number => {
+    switch (side) {
+      case "W":
+        return p[0] - bounds.minX;
+      case "E":
+        return bounds.maxX - p[0];
+      case "S":
+        return p[1] - bounds.minY;
+      case "N":
+        return bounds.maxY - p[1];
+    }
+  };
+  for (let i = pts.length - 1; i >= 1; i--) {
+    const outer = pts[i]!;
+    const inner = pts[i - 1]!;
+    const dOut = depthIntoBounds(outer);
+    const dIn = depthIntoBounds(inner);
+    if (dIn < inset) continue;
+    const denom = dIn - dOut;
+    const t = Math.abs(denom) < 1e-6 ? 1 : Math.max(0, Math.min(1, (inset - dOut) / denom));
+    const join: Vec2 = [
+      round1(outer[0] + (inner[0] - outer[0]) * t),
+      round1(outer[1] + (inner[1] - outer[1]) * t),
+    ];
+    const head = pts.slice(0, i);
+    if (head.length === 0 || dist(head.at(-1)!, join) > 0.2) head.push(join);
+    else head[head.length - 1] = join;
+    if (head.length < 2 || polylineLength(head) < 4) return undefined;
+    return {
+      points: roundPoints(atStart ? head.reverse() : head),
+      join,
+    };
+  }
+  return undefined;
+}
+
+function intersectSegments(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2): Vec2 | undefined {
+  const dax = a1[0] - a0[0];
+  const day = a1[1] - a0[1];
+  const dbx = b1[0] - b0[0];
+  const dby = b1[1] - b0[1];
+  const det = dax * -dby - day * -dbx;
+  if (Math.abs(det) < 1e-6) return undefined;
+  const rx = b0[0] - a0[0];
+  const ry = b0[1] - a0[1];
+  const t = (rx * -dby - ry * -dbx) / det;
+  const u = (dax * ry - day * rx) / det;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return undefined;
+  return [round1(a0[0] + dax * t), round1(a0[1] + day * t)];
+}
+
+function trimEdgeAtPoint(edge: GraphEdge, atStart: boolean, target: Vec2): Vec2[] | undefined {
+  const pts = atStart ? [...edge.points].reverse() : [...edge.points];
+  for (let i = pts.length - 1; i >= 1; i--) {
+    const a = pts[i - 1]!;
+    const b = pts[i]!;
+    const c = closestPointOnSegment(target, a, b);
+    if (dist(c, target) <= 0.6) {
+      const head = pts.slice(0, i);
+      if (head.length === 0 || dist(head.at(-1)!, target) > 0.2) head.push(target);
+      else head[head.length - 1] = target;
+      if (head.length < 2 || polylineLength(head) < 4) return undefined;
+      return roundPoints(atStart ? head.reverse() : head);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Pulls back and connects adjacent or converging boundary-clipped dead-end street pairs inside the
+ * perimeter before building carving, turning paired dead-ends (e.g. Dover St <-> Stafford St) into
+ * clean drivable corner loops instead of twin edge blockades.
+ */
+function stitchBoundaryPairs(
+  surfaceEdges: GraphEdge[],
+  bridgeEdges: readonly GraphEdge[],
+  blockedWaterParks: PolyIndex,
+  bounds: Rect,
+  protectedNames: ReadonlySet<string>,
+  nextId: () => number,
+): GraphEdge[] {
+  const deg = new Map<string, number>();
+  for (const e of surfaceEdges) {
+    deg.set(keyOf(e.points[0]!), (deg.get(keyOf(e.points[0]!)) ?? 0) + 1);
+    deg.set(keyOf(e.points.at(-1)!), (deg.get(keyOf(e.points.at(-1)!)) ?? 0) + 1);
+  }
+
+  const bySide: Record<BoundarySide, BoundaryTip[]> = { W: [], E: [], S: [], N: [] };
+  for (const e of surfaceEdges) {
+    if (e.bridge || e.kind === "pedestrian" || e.points.length < 2) continue;
+    if (e.name && protectedNames.has(e.name)) continue;
+    for (const atStart of [true, false]) {
+      const end = atStart ? e.points[0]! : e.points.at(-1)!;
+      const otherEnd = atStart ? e.points.at(-1)! : e.points[0]!;
+      if ((deg.get(keyOf(end)) ?? 0) !== 1 || (deg.get(keyOf(otherEnd)) ?? 0) < 2) continue;
+      const side = boundarySideOf(end, bounds);
+      if (!side) continue;
+      const nb = atStart ? e.points[1]! : e.points.at(-2)!;
+      bySide[side].push({
+        side,
+        edge: e,
+        atStart,
+        end,
+        outDir: unitVec(nb, end),
+        coord: side === "W" || side === "E" ? end[1] : end[0],
+      });
+    }
+  }
+
+  const added: GraphEdge[] = [];
+  for (const side of ["W", "E", "S", "N"] as const) {
+    const tips = bySide[side].sort((a, b) => a.coord - b.coord);
+    const candidates: { a: BoundaryTip; b: BoundaryTip; gap: number }[] = [];
+    for (let i = 0; i < tips.length - 1; i++) {
+      const a = tips[i]!;
+      const b = tips[i + 1]!;
+      if (a.edge === b.edge) continue;
+      const dot = a.outDir[0] * b.outDir[0] + a.outDir[1] * b.outDir[1];
+      if (a.edge.name && a.edge.name === b.edge.name && dot > 0.7) continue;
+      const gap = b.coord - a.coord;
+      const closeEnough = gap >= STITCH_CLOSE_GAP_MIN && gap <= STITCH_CLOSE_GAP_MAX;
+      const converges = gap <= STITCH_CONVERGE_GAP_MAX && rayIntersectionOutsideSide(a, b, bounds);
+      if (closeEnough || converges) candidates.push({ a, b, gap });
+    }
+    candidates.sort((x, y) => x.gap - y.gap);
+
+    const stitchedEdges = new Set<GraphEdge>();
+    for (const { a, b } of candidates) {
+      if (stitchedEdges.has(a.edge) || stitchedEdges.has(b.edge)) continue;
+      const inset = Math.max(a.edge.width, b.edge.width) / 2 + 8.0;
+      const trimA = trimEdgeFromTipToInset(a.edge, a.atStart, side, bounds, inset);
+      const trimB = trimEdgeFromTipToInset(b.edge, b.atStart, side, bounds, inset);
+      if (!trimA || !trimB) continue;
+
+      const cA = side === "W" || side === "E" ? trimA.join[1] : trimA.join[0];
+      const cB = side === "W" || side === "E" ? trimB.join[1] : trimB.join[0];
+      if (cA > cB) {
+        // Trimmed edges already cross inside the inset margin: snap them to their shared intersection.
+        let hit: Vec2 | undefined;
+        for (let i = 1; i < a.edge.points.length && !hit; i++) {
+          for (let j = 1; j < b.edge.points.length && !hit; j++) {
+            hit = intersectSegments(
+              a.edge.points[i - 1]!,
+              a.edge.points[i]!,
+              b.edge.points[j - 1]!,
+              b.edge.points[j]!,
+            );
+          }
+        }
+        if (hit) {
+          const ptsA = trimEdgeAtPoint(a.edge, a.atStart, hit);
+          const ptsB = trimEdgeAtPoint(b.edge, b.atStart, hit);
+          if (ptsA && ptsB) {
+            a.edge.points = ptsA;
+            b.edge.points = ptsB;
+            stitchedEdges.add(a.edge);
+            stitchedEdges.add(b.edge);
+            continue;
+          }
+        }
+      }
+
+      const span = dist(trimA.join, trimB.join);
+      if (span < 5 || span > 75) continue;
+      if (!segmentClearCorridor(trimA.join, trimB.join, blockedWaterParks, 2.5, 1.5)) continue;
+      if (segmentCrossesBridge(trimA.join, trimB.join, bridgeEdges)) continue;
+
+      const mid: Vec2 = [
+        (trimA.join[0] + trimB.join[0]) * 0.5,
+        (trimA.join[1] + trimB.join[1]) * 0.5,
+      ];
+      let touchesOther = false;
+      for (const other of [...surfaceEdges, ...added]) {
+        if (other === a.edge || other === b.edge) continue;
+        if (closestOnPolyline(mid, other.points).dist < 5) {
+          touchesOther = true;
+          break;
+        }
+        for (let k = 1; k < other.points.length; k++) {
+          if (segmentsCross(trimA.join, trimB.join, other.points[k - 1]!, other.points[k]!)) {
+            touchesOther = true;
+            break;
+          }
+        }
+        if (touchesOther) break;
+      }
+      if (touchesOther) continue;
+
+      a.edge.points = trimA.points;
+      b.edge.points = trimB.points;
+      added.push({
+        id: nextId(),
+        osmId: a.edge.osmId,
+        kind: "minor",
+        width: Math.max(5, Math.min(a.edge.width, b.edge.width, 8)),
+        bridge: false,
+        lanesForward: 1,
+        lanesBackward: 1,
+        points: roundPoints([trimA.join, trimB.join]),
+      });
+      stitchedEdges.add(a.edge);
+      stitchedEdges.add(b.edge);
+    }
+  }
+
+  return [...surfaceEdges, ...added];
+}
+
 interface DeadEndTip {
   edge: GraphEdge;
   atStart: boolean;
@@ -2498,6 +2764,17 @@ export function simplifyRoadNetwork({
   graph = mergeDegreeTwo(graph, nextId, true);
   graph = splitAtSharedNodes(graph, nextId);
   graph = mergeDegreeTwo(graph, nextId, true);
+
+  const blockedWaterParks = makePolyIndex([...water, ...largeParks]);
+  graph = stitchBoundaryPairs(
+    graph,
+    bridgeGraph,
+    blockedWaterParks,
+    bounds,
+    protectedNames,
+    nextId,
+  );
+  graph = splitAtSharedNodes(graph, nextId);
 
   const bridged = bridgeDeadEndCuts(
     graph,

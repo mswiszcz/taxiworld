@@ -59,7 +59,7 @@ export function buildPerimeter(
     buildings: options.buildings ?? [],
     protectedNames: options.protectedNames,
     protectedPoints: options.protectedPoints,
-    closeInteriorDeadEnds: options.closeInteriorDeadEnds ?? true,
+    closeInteriorDeadEnds: options.closeInteriorDeadEnds ?? false,
   });
   return {
     roads: roads.map((road, r) => ({

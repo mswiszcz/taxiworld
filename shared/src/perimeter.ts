@@ -457,7 +457,7 @@ export function perimeterLines(
 
 const CLOSURE_PROTECTED_RADIUS = 12;
 const CLOSURE_MIN_PULLBACK_SAVING = 10;
-const CLOSURE_MAX_STRIP_STRETCH = 14;
+const CLOSURE_MAX_STRIP_STRETCH = 5.5;
 const CLOSURE_MAX_RIBBON_REACH = 75;
 const CLOSURE_WALL_EMBED = 0.4;
 const CLOSURE_CORE_CLEARANCE = 1.4;
@@ -929,7 +929,7 @@ export function buildSmartClosures({
   buildings = [],
   protectedNames = new Set<string>(),
   protectedPoints = [],
-  closeInteriorDeadEnds = true,
+  closeInteriorDeadEnds = false,
 }: SmartClosuresInput): SmartClosuresResult {
   const rect = innerRect(bounds);
   const crossings = findCrossings(roads, rect);

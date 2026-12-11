@@ -370,7 +370,7 @@ describe("buildSmartClosures", () => {
     expect(result.ribbons).toEqual([]);
   });
 
-  it("closes unconnectable dead-end service alleys while keeping through-service alleys and protected dead-ends open", () => {
+  it("leaves interior dead-ends open by default, and closes only unconnectable service alleys when closeInteriorDeadEnds is enabled", () => {
     const roads: Road[] = [
       ...loopRoads(),
       // Dead-end service bay off south edge
@@ -418,11 +418,20 @@ describe("buildSmartClosures", () => {
       [-15, 40],
       [-40, 40],
     ]);
+    const defaultResult = buildSmartClosures({
+      bounds: BOUNDS,
+      roads,
+      water: [],
+      protectedNames: new Set(["Downing Street"]),
+    });
+    expect(defaultResult.blockades).toEqual([]);
+
     const result = buildSmartClosures({
       bounds: BOUNDS,
       roads,
       water: [],
       protectedNames: new Set(["Downing Street"]),
+      closeInteriorDeadEnds: true,
     });
     expect(result.blockades).toHaveLength(1);
     expect(result.blockades[0]!.interior).toBe(true);

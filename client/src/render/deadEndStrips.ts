@@ -49,8 +49,8 @@ const PERIMETER_STEP = 8.0;
 const PERIMETER_RAY_MAX = 180;
 const PERIMETER_ROAD_PAD = 2.0;
 
-const GROUND_CORE_HALF = 0.45;
-const GROUND_HALO_HALF = 1.45;
+const GROUND_CORE_HALF = 0.22;
+const GROUND_HALO_HALF = 0.72;
 const GROUND_LIFT = 0.16;
 const CURTAIN_LIFT = 0.04;
 const SAMPLE_STEP = 2.0;
@@ -58,7 +58,7 @@ const RIBBON_POST_STEP = 16.0;
 const MIN_POST_GAP = 1.5;
 const STRIP_RENDER_ORDER = GROUND_LAYERS.route + 1;
 
-const CORE_RGB: readonly [number, number, number] = [1.55, 1.24, 0.1];
+const CORE_RGB: readonly [number, number, number] = [0.58, 0.46, 0.04];
 const ZERO_RGB: readonly [number, number, number] = [0, 0, 0];
 const CHARCOAL_RGB: readonly [number, number, number] = [0.13, 0.14, 0.17];
 const POLE_YELLOW_RGB: readonly [number, number, number] = [1.0, 0.82, 0.08];
@@ -354,11 +354,16 @@ function curtainSegmentGeometry(
   const indices: number[] = [];
   const repeatU = length / tileWidth;
 
+  const yA = groundAt(a[0], a[1]);
+  const yB = groundAt(b[0], b[1]);
+
   for (let i = 0; i <= slices; i++) {
     const t = i / slices;
     const wx = a[0] + (b[0] - a[0]) * t;
     const wy = a[1] + (b[1] - a[1]) * t;
-    const y0 = groundAt(wx, wy) + bottomY + CURTAIN_LIFT;
+    // Keep tape taut between stanchion endpoints over curb dips while clearing road crowns.
+    const yBase = Math.max(yA + (yB - yA) * t, groundAt(wx, wy));
+    const y0 = yBase + bottomY + CURTAIN_LIFT;
     const u = t * repeatU;
     positions.push(wx, y0, -wy);
     uvs.push(u, 0);

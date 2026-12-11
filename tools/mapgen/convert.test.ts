@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   TerrainSampler,
+  buildSmartClosures,
+  innerRect,
   pointInPolygon,
   type CityData,
   type LatLon,
@@ -1041,5 +1043,85 @@ describe("arcade dead-end reconnection", () => {
     expect(cuts[0]!.item.name).toBe("King Charles Street");
     expect(cuts[0]!.item.points[0]).toEqual([-10, 0]);
     expect(cuts[0]!.item.points.at(-1)).toEqual([50, 0]);
+  });
+
+  it("stitches converging boundary-clipped dead-end street pairs inside the perimeter so neither needs a blockade", () => {
+    const bounds = { minX: -200, minY: -200, maxX: 200, maxY: 200 };
+    const sourced = (r: Road, osmId: number) => ({ item: r, osmId });
+    const roads = [
+      // Main loop along x=-100..100, y=-122..122 with junctions at (-100, -122) and (-100, 122)
+      sourced(
+        road(
+          [
+            [-100, -122],
+            [-100, 122],
+          ],
+          { kind: "major", width: 12, name: "Regent Street" },
+        ),
+        1,
+      ),
+      sourced(
+        road(
+          [
+            [-100, 122],
+            [100, 122],
+            [100, -122],
+            [-100, -122],
+          ],
+          { kind: "major", width: 12, name: "Ring Road" },
+        ),
+        2,
+      ),
+      // Two boundary-clipped streets 44 m apart along the West edge, converging outside x=-200 at (-222, 0).
+      sourced(
+        road(
+          [
+            [-100, -122],
+            [-200, -22],
+          ],
+          { kind: "minor", width: 5, name: "Dover Street" },
+        ),
+        3,
+      ),
+      sourced(
+        road(
+          [
+            [-100, 122],
+            [-200, 22],
+          ],
+          { kind: "minor", width: 5, name: "Stafford Street" },
+        ),
+        4,
+      ),
+    ];
+
+    const out = simplifyRoadNetwork({
+      roads,
+      tunnelLines: [],
+      pedestrianLines: [],
+      connectiveLines: [],
+      buildings: [],
+      parks: [],
+      plazas: [],
+      water: [],
+      bounds,
+    });
+
+    const rect = innerRect(bounds);
+    for (const r of out) {
+      for (const [x, y] of r.item.points) {
+        expect(x).toBeGreaterThan(rect.minX);
+        expect(x).toBeLessThan(rect.maxX);
+        expect(y).toBeGreaterThan(rect.minY);
+        expect(y).toBeLessThan(rect.maxY);
+      }
+    }
+
+    const closures = buildSmartClosures({
+      bounds,
+      roads: out.map((r) => r.item),
+      water: [],
+    });
+    expect(closures.blockades).toEqual([]);
   });
 });

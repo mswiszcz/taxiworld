@@ -1149,7 +1149,7 @@ export function convertCity(
     buildings: resolved,
     protectedNames: new Set(overlay.protectedDeadEnds ?? []),
     protectedPoints: overlay.shortcuts.flatMap((s) => s.path),
-    closeInteriorDeadEnds: true,
+    closeInteriorDeadEnds: false,
   });
   const { terrain, rawMin, rawMax } = buildTerrain(
     bounds,
