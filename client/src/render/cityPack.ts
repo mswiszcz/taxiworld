@@ -47,6 +47,7 @@ import {
   rectsGeometry,
   setHaze,
 } from "./skyline.ts";
+import { inPodiumKeepout, podiumKeepouts } from "../game/podiumLayout.ts";
 import { placeStreetLife } from "./streetPlacement.ts";
 import { buildTerrainGeometry, createWaterLevel, meshHeight } from "./terrainGeometry.ts";
 import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
@@ -598,6 +599,7 @@ export function bakeCityPack(
 
   const dressed = city.id !== SCHOOL_LEVEL_ID;
   const shut = new ShutZones([]);
+  const podiumZones = podiumKeepouts(city);
   const items = placeStreetLife(city, plan, world, shut, geometry, settings.density, dressed);
   const streetGround = { height: 0, gx: 0, gy: 0 };
   const streetHeight = (x: number, y: number) =>
@@ -613,7 +615,10 @@ export function bakeCityPack(
     seed: PIER_SEED,
     river: river?.polygon ?? [],
     groundAt: streetHeight,
-    blocked: (x, y) => roads.near(x, y, standOff("lamp_post")) || world.insideBuilding(x, y),
+    blocked: (x, y) =>
+      roads.near(x, y, standOff("lamp_post")) ||
+      world.insideBuilding(x, y) ||
+      inPodiumKeepout(x, y, 0.5, podiumZones),
     streetLamps: items.filter(({ kind }) => kind === "lamp_post").map(({ position }) => position),
   });
 

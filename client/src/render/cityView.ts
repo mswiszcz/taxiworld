@@ -28,6 +28,7 @@ import {
   type DistrictId,
   type Vec2,
 } from "@taxiworld/shared";
+import { inPodiumKeepout, podiumKeepouts } from "../game/podiumLayout.ts";
 import { platform } from "../platform/index.ts";
 import { AdView } from "./adView.ts";
 import { loadModel } from "./assets.ts";
@@ -869,6 +870,7 @@ export class CityView {
     this.staticCasters.add(this.landmarks.root);
 
     const shut = new ShutZones(events);
+    const podiumZones = podiumKeepouts(visual);
     const streetGround = { height: 0, gx: 0, gy: 0 };
     const streetHeight = (x: number, y: number) =>
       world.waterfront?.sample(x, y, streetGround)
@@ -876,7 +878,9 @@ export class CityView {
         : this.surface.surfaceHeight(x, y) - this.sink.depth(x, y);
     const items = pack
       ? pack.streetItems.filter(
-          (item) => !shut.contains(item.position[0], item.position[1], RADIUS[item.kind]),
+          (item) =>
+            !shut.contains(item.position[0], item.position[1], RADIUS[item.kind]) &&
+            !inPodiumKeepout(item.position[0], item.position[1], RADIUS[item.kind], podiumZones),
         )
       : placeStreetLife(visual, plan, world, shut, geometry!, settings.density, dressed);
     const scatterModels = new Map<string, BakedModel>();
@@ -893,7 +897,10 @@ export class CityView {
     let lamps;
     let standing;
     if (pack) {
-      lamps = pack.waterfrontLamps;
+      lamps = pack.waterfrontLamps.filter(
+        (lamp) =>
+          !inPodiumKeepout(lamp.position[0], lamp.position[1], RADIUS[lamp.kind], podiumZones),
+      );
       standing = pack.waterfrontStanding;
     } else {
       const roads = new RoadIndex(city.roads);
@@ -905,7 +912,10 @@ export class CityView {
         seed: PIER_SEED,
         river: river?.polygon ?? [],
         groundAt: streetHeight,
-        blocked: (x, y) => roads.near(x, y, standOff("lamp_post")) || world.insideBuilding(x, y),
+        blocked: (x, y) =>
+          roads.near(x, y, standOff("lamp_post")) ||
+          world.insideBuilding(x, y) ||
+          inPodiumKeepout(x, y, RADIUS.lamp_post, podiumZones),
         streetLamps: items
           .filter(({ kind }) => kind === "lamp_post")
           .map(({ position }) => position),
@@ -1016,7 +1026,12 @@ export class CityView {
     this.staticShadow.applyToTree(this.smashables.root);
     this.addClosures(city, events, models, { painted, packed }, minorShadows, ownsAssets);
     this.addEventDressing(events, painted, FIGURE_CAPS[quality.name], minorShadows);
-    this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y), {
+    const visibleAdSlots = city.adSlots.filter(
+      (slot) =>
+        slot.kind === "wall" ||
+        !inPodiumKeepout(slot.position[0], slot.position[1], 1.5, podiumZones),
+    );
+    this.ads = new AdView(visibleAdSlots, (x, y) => world.groundHeight(x, y), {
       wallMounts: wallAdMounts,
       busStops: this.streetLife.busStopMounts(),
       billboards: platform.billboards,

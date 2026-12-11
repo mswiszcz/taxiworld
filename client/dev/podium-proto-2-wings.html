@@ -1,0 +1,1977 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Taxiworld End-Round Prototype 2 — Side-Wing Arcade Cockpit</title>
+    <style>
+      @font-face {
+        font-display: swap;
+        font-family: "Lilita One";
+        font-style: normal;
+        font-weight: 400;
+        src:
+          url("../public/fonts/lilita-one-latin.woff2") format("woff2"),
+          url("/fonts/lilita-one-latin.woff2") format("woff2");
+      }
+
+      :root {
+        --ink: #ffffff;
+        --muted: #b9b3d6;
+        --outline: #1b1b1f;
+        --night: #120b33;
+        --night-deep: #0b0724;
+        --panel: #1e134c;
+        --panel-hi: #3a2496;
+        --line: #4a37a6;
+        --purple: #5b2bc2;
+        --purple-hi: #7d4cf2;
+        --taxi: #ffc21a;
+        --taxi-bright: #ffe066;
+        --taxi-shade: #e39a00;
+        --orange: #ff8a00;
+        --orange-deep: #e05600;
+        --go: #3be37a;
+        --stop: #ff4d5e;
+        --cyan: #2fd0ff;
+        --paper: #faf6ec;
+        --silver: #cbd5e1;
+        --bronze: #d97706;
+        --display: "Lilita One", "Arial Black", system-ui, sans-serif;
+        --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        --slant: -10deg;
+        --unslant: 10deg;
+        color-scheme: dark;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      ::selection {
+        background: var(--taxi);
+        color: var(--outline);
+      }
+
+      :focus-visible {
+        outline: 3px solid var(--taxi);
+        outline-offset: 2px;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: var(--night-deep);
+        color: var(--ink);
+        font: 15px/1.35 var(--body);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .ink {
+        -webkit-text-stroke: var(--stroke, 0.14em) var(--outline);
+        paint-order: stroke fill;
+        text-shadow:
+          0 0.08em 0 var(--outline),
+          0 0.14em 0.16em rgba(0, 0, 0, 0.45);
+      }
+
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .viewport-shell {
+        display: grid;
+        height: 100%;
+        place-items: center;
+        width: 100%;
+        background: radial-gradient(circle at 50% 35%, #1c144a, #09061a 75%);
+      }
+
+      .stage {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #1b2848;
+        transition:
+          width 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+          height 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+          border-radius 0.25s ease;
+      }
+
+      .stage.is-mobile {
+        width: min(844px, 96vw);
+        height: min(390px, 88vh);
+        border: 4px solid var(--outline);
+        border-radius: 20px;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72);
+      }
+
+      .stage-bg {
+        position: absolute;
+        inset: 0;
+        background: url("./assets/westminster-stage.jpg") center 42% / cover no-repeat;
+        transform: scale(1.01);
+        transition:
+          filter 0.4s ease,
+          transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .stage[data-bg="street"] .stage-bg {
+        background-image: url("./assets/london-street.jpg");
+      }
+
+      .stage[data-phase="flyover"] .stage-bg {
+        transform: scale(1.06);
+        filter: saturate(1.12) contrast(1.04);
+      }
+
+      /* Side-edge framing vignette leaving center vertical corridor bright & untouched */
+      .stage-vignette {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          linear-gradient(
+            90deg,
+            rgba(11, 7, 36, 0.64) 0%,
+            rgba(11, 7, 36, 0.08) 28%,
+            rgba(11, 7, 36, 0) 50%,
+            rgba(11, 7, 36, 0.08) 72%,
+            rgba(11, 7, 36, 0.64) 100%
+          ),
+          linear-gradient(to bottom, rgba(11, 7, 36, 0.35) 0%, rgba(11, 7, 36, 0) 18%);
+      }
+
+      /* Optional 3D Podium Framing Guides */
+      .stage-guides {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.2s ease;
+        z-index: 2;
+      }
+
+      .stage.show-guides .stage-guides {
+        opacity: 1;
+      }
+
+      .guide-box {
+        position: absolute;
+        border: 2px dashed rgba(255, 224, 102, 0.85);
+        border-radius: 8px;
+        background: rgba(18, 11, 51, 0.24);
+        display: grid;
+        place-items: center;
+        color: var(--taxi-bright);
+        font: 700 11px/1.2 var(--body);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+      }
+
+      .guide-bigben {
+        left: 43%;
+        top: 12%;
+        width: 14%;
+        height: 36%;
+        border-color: rgba(47, 208, 255, 0.85);
+        color: var(--cyan);
+      }
+      .guide-p1 {
+        left: 43%;
+        top: 38%;
+        width: 14%;
+        height: 44%;
+      }
+      .guide-p2 {
+        left: 30%;
+        top: 44%;
+        width: 12%;
+        height: 38%;
+        border-color: rgba(203, 213, 225, 0.85);
+        color: var(--silver);
+      }
+      .guide-p3 {
+        left: 58%;
+        top: 46%;
+        width: 12%;
+        height: 36%;
+        border-color: rgba(251, 146, 60, 0.85);
+        color: #fdba74;
+      }
+
+      /* ── FLYOVER PHASE: Twin Kinetic Edge Brackets + Top Crest ── */
+      .flyover-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 0.28s ease;
+        z-index: 8;
+      }
+
+      .stage[data-phase="flyover"] .flyover-layer {
+        opacity: 1;
+        visibility: visible;
+      }
+
+      .flyover-crest {
+        position: absolute;
+        top: clamp(16px, 3vh, 28px);
+        left: 50%;
+        transform: translateX(-50%) skewX(var(--slant));
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        background: var(--night);
+        border: 3px solid var(--outline);
+        border-radius: 10px;
+        padding: 9px 22px;
+        box-shadow:
+          0 5px 0 var(--outline),
+          0 12px 26px rgba(0, 0, 0, 0.5);
+      }
+
+      .flyover-crest > * {
+        transform: skewX(var(--unslant));
+      }
+
+      .flyover-title {
+        font: italic 400 clamp(20px, 2.4vw, 30px) / 1 var(--display);
+        color: var(--taxi);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+
+      .flyover-rank-pill {
+        background: var(--taxi);
+        color: var(--outline);
+        border: 2px solid var(--outline);
+        border-radius: 7px;
+        padding: 4px 10px;
+        font: italic 400 18px/1 var(--display);
+      }
+
+      .flyover-edge {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        opacity: 0.88;
+      }
+
+      .flyover-edge.is-left {
+        left: 20px;
+      }
+
+      .flyover-edge.is-right {
+        right: 20px;
+        transform: translateY(-50%) scaleX(-1);
+      }
+
+      .edge-chevron {
+        width: 18px;
+        height: 44px;
+        background: var(--taxi);
+        border: 2.5px solid var(--outline);
+        clip-path: polygon(0 0, 55% 0, 100% 50%, 55% 100%, 0 100%, 45% 50%);
+        animation: chevron-pulse 0.65s ease-in-out infinite alternate;
+      }
+
+      .edge-chevron:nth-child(2) {
+        animation-delay: 0.14s;
+        background: var(--orange);
+      }
+
+      .edge-chevron:nth-child(3) {
+        animation-delay: 0.28s;
+      }
+
+      @keyframes chevron-pulse {
+        from {
+          opacity: 0.35;
+          transform: translateX(-4px);
+        }
+        to {
+          opacity: 1;
+          transform: translateX(4px);
+        }
+      }
+
+      /* ══════════════════════════════════════════════════════════════════════
+         PROTOTYPE 2 — SIDE-WING ARCADE COCKPIT
+         Decisive Move: Zero UI across the center vertical corridor (~44% wide).
+         Twin angled arcade wings flank left (Verdict + Meter + Top 3) and
+         right (Coin Payout + Unlock Bar + Launchpad), framing the 3D winners
+         like an arcade fighting/racing victory screen.
+         ══════════════════════════════════════════════════════════════════════ */
+
+      .results-layer {
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+        pointer-events: none;
+        display: grid;
+        grid-template-columns: clamp(270px, 28vw, 356px) minmax(0, 1fr) clamp(270px, 28vw, 356px);
+        grid-template-rows: auto minmax(0, 1fr);
+        padding: clamp(12px, 2.2vh, 22px) clamp(14px, 2vw, 26px) clamp(14px, 2.4vh, 24px);
+        gap: 10px clamp(12px, 2vw, 28px);
+        transition: opacity 0.25s ease;
+      }
+
+      .stage[data-phase="flyover"] .results-layer {
+        opacity: 0;
+        visibility: hidden;
+      }
+
+      .results-layer button,
+      .results-layer .polaroid-item {
+        pointer-events: auto;
+      }
+
+      /* ── TOP CENTER VICTORY CREST (High in Sky Band) ── */
+      .victory-crest {
+        grid-column: 1 / -1;
+        justify-self: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .crest-banner {
+        display: inline-flex;
+        align-items: center;
+        gap: 14px;
+        background: linear-gradient(180deg, #2d1a7c, var(--night));
+        border: 3px solid var(--outline);
+        border-radius: 12px;
+        padding: 7px 22px;
+        transform: skewX(var(--slant));
+        box-shadow:
+          0 5px 0 var(--outline),
+          0 12px 26px rgba(0, 0, 0, 0.45),
+          inset 0 2px 0 rgba(255, 255, 255, 0.16);
+      }
+
+      .crest-banner > * {
+        transform: skewX(var(--unslant));
+      }
+
+      .crest-title {
+        margin: 0;
+        font: italic 400 clamp(26px, 3vw, 40px) / 1 var(--display);
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        color: var(--ink);
+      }
+
+      .crest-rank {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--taxi);
+        color: var(--outline);
+        border: 2.5px solid var(--outline);
+        border-radius: 8px;
+        padding: 5px 12px;
+        font: italic 400 clamp(18px, 2vw, 24px) / 1 var(--display);
+        box-shadow: 0 3px 0 var(--outline);
+      }
+
+      .crest-rank.is-off-podium {
+        background: var(--panel-hi);
+        color: var(--ink);
+      }
+
+      .crest-callout {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(18, 11, 51, 0.94);
+        border: 2.5px solid var(--outline);
+        border-radius: 999px;
+        padding: 4px 16px;
+        font: 700 13px/1.15 var(--body);
+        color: var(--taxi-bright);
+        box-shadow: 0 3px 0 var(--outline);
+      }
+
+      .crest-callout[data-tone="best"] {
+        background: #103824;
+        color: var(--go);
+      }
+
+      .crest-callout[data-tone="tier"] {
+        background: #0d2c4a;
+        color: var(--cyan);
+      }
+
+      /* ── SHARED WING SHELL ── */
+      .wing {
+        align-self: end;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .wing-left {
+        grid-column: 1;
+        grid-row: 2;
+      }
+
+      .wing-right {
+        grid-column: 3;
+        grid-row: 2;
+      }
+
+      .wing-plate {
+        position: relative;
+        background: linear-gradient(
+          180deg,
+          rgba(42, 24, 112, 0.96) 0%,
+          rgba(18, 11, 51, 0.97) 100%
+        );
+        border: 3px solid var(--outline);
+        border-radius: 16px;
+        padding: 16px;
+        box-shadow:
+          0 6px 0 var(--outline),
+          0 16px 34px rgba(0, 0, 0, 0.52),
+          inset 0 2px 0 rgba(255, 255, 255, 0.14);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .wing-plate::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 16px;
+        right: 16px;
+        height: 5px;
+        background: var(--taxi);
+        border-radius: 0 0 4px 4px;
+      }
+
+      /* ── LEFT WING: GIANT GRADE SEAL + TAXI METER + TOP 3 LADDER ── */
+      .verdict-header {
+        display: grid;
+        grid-template-columns: 98px minmax(0, 1fr);
+        align-items: center;
+        gap: 12px;
+        padding-top: 2px;
+      }
+
+      .grade-anchor {
+        position: relative;
+        height: 82px;
+      }
+
+      .grade-seal {
+        position: absolute;
+        top: -38px;
+        left: -18px;
+        width: 118px;
+        height: 118px;
+        display: grid;
+        place-items: center;
+      }
+
+      .grade-burst {
+        position: absolute;
+        inset: -14px;
+        border-radius: 50%;
+        background: repeating-conic-gradient(
+          rgba(255, 194, 26, 0.92) 0deg 10deg,
+          rgba(255, 138, 0, 0.14) 10deg 20deg
+        );
+        mask-image: radial-gradient(circle, #000 32%, transparent 69%);
+        animation: spin-slow 10s linear infinite;
+      }
+
+      @keyframes spin-slow {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .grade-disc {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #3d249b, #140b38 74%);
+        border: 4px solid var(--outline);
+        box-shadow:
+          0 0 0 3px var(--taxi),
+          0 5px 0 var(--outline);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .grade-letter {
+        --stroke: 0.11em;
+        font: italic 400 76px/0.86 var(--display);
+        color: var(--taxi-bright);
+        transform: rotate(-6deg);
+      }
+
+      .grade-letter[data-grade="S"] {
+        color: var(--taxi-bright);
+      }
+      .grade-letter[data-grade="A"] {
+        color: var(--go);
+      }
+      .grade-letter[data-grade="B"] {
+        color: var(--cyan);
+      }
+      .grade-letter[data-grade="C"] {
+        color: var(--taxi);
+      }
+      .grade-letter[data-grade="D"] {
+        color: var(--orange);
+      }
+
+      .grade-caption {
+        font: italic 400 11px/1 var(--display);
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--ink);
+        margin-top: 2px;
+      }
+
+      /* Meter Fare Readout */
+      .meter-box {
+        background: #0b0724;
+        border: 2.5px solid var(--outline);
+        border-radius: 10px;
+        padding: 8px 12px;
+        box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.65);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .meter-label {
+        font: 700 10.5px/1 var(--body);
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      .meter-value {
+        --stroke: 0.12em;
+        font: italic 400 clamp(30px, 3vw, 40px) / 1 var(--display);
+        color: var(--go);
+      }
+
+      /* Inline 3-column stats strip (no nested boxes, hairline dividers) */
+      .wing-stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        border-top: 1px solid rgba(185, 179, 214, 0.22);
+        border-bottom: 1px solid rgba(185, 179, 214, 0.22);
+        padding: 9px 0;
+      }
+
+      .wing-stat {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+      }
+
+      .wing-stat + .wing-stat {
+        border-left: 1px solid rgba(185, 179, 214, 0.22);
+      }
+
+      .wing-stat-val {
+        --stroke: 0.14em;
+        font: italic 400 24px/1 var(--display);
+        color: var(--taxi);
+      }
+
+      .wing-stat-lbl {
+        font: 700 10.5px/1 var(--body);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      /* Vertical Top-3 Podium Standings Ladder */
+      .ladder {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .ladder-row {
+        display: grid;
+        grid-template-columns: 36px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-radius: 9px;
+        background: rgba(11, 7, 36, 0.72);
+        border: 2px solid rgba(74, 55, 166, 0.55);
+      }
+
+      .ladder-row.is-r1 {
+        background: rgba(58, 41, 6, 0.85);
+        border-color: var(--taxi);
+      }
+
+      .ladder-row.is-self {
+        box-shadow: 0 0 0 2px var(--go);
+      }
+
+      .ladder-rank {
+        font: italic 400 15px/1 var(--display);
+        letter-spacing: 0.03em;
+      }
+
+      .ladder-row.is-r1 .ladder-rank {
+        color: var(--taxi);
+      }
+      .ladder-row.is-r2 .ladder-rank {
+        color: var(--silver);
+      }
+      .ladder-row.is-r3 .ladder-rank {
+        color: #fb923c;
+      }
+
+      .ladder-driver {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+
+      .ladder-name {
+        font: 700 13px/1.15 var(--body);
+        color: var(--ink);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .ladder-car {
+        font: 600 11px/1.1 var(--body);
+        color: var(--muted);
+      }
+
+      .ladder-money {
+        font: italic 400 17px/1 var(--display);
+        color: var(--taxi-bright);
+      }
+
+      .hotshift-row {
+        display: flex;
+        gap: 6px;
+        justify-content: center;
+      }
+
+      .medal-tag {
+        background: rgba(11, 7, 36, 0.85);
+        border: 2px solid var(--outline);
+        border-radius: 6px;
+        padding: 4px 10px;
+        font: italic 400 12px/1 var(--display);
+        text-transform: uppercase;
+        color: var(--muted);
+        transform: skewX(var(--slant));
+      }
+
+      .medal-tag.is-earned {
+        background: var(--taxi);
+        color: var(--outline);
+      }
+
+      .medal-tag.is-new {
+        background: var(--go);
+        color: var(--outline);
+      }
+
+      /* ── RIGHT WING: POLAROID FAN + COIN PAYOUT + LAUNCHPAD ── */
+      .polaroid-fan {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        padding-right: 4px;
+      }
+
+      .polaroid-item {
+        background: var(--paper);
+        border: 3px solid var(--outline);
+        border-radius: 5px;
+        padding: 3px;
+        width: clamp(136px, 13vw, 166px);
+        box-shadow:
+          0 8px 20px rgba(0, 0, 0, 0.45),
+          0 3px 0 var(--outline);
+        position: relative;
+        cursor: pointer;
+        transform: rotate(-3.5deg);
+        transition: transform 0.2s cubic-bezier(0.2, 1.5, 0.35, 1);
+      }
+
+      .polaroid-item:nth-child(2) {
+        transform: rotate(3deg);
+      }
+
+      .polaroid-item:hover,
+      .polaroid-item:focus-visible {
+        transform: rotate(0deg) scale(1.18) translateY(-10px);
+        z-index: 20;
+      }
+
+      .polaroid-pin {
+        position: absolute;
+        top: -5px;
+        left: 50%;
+        width: 11px;
+        height: 11px;
+        transform: translateX(-50%);
+        border-radius: 50%;
+        border: 2px solid var(--outline);
+        background: #e2231a;
+      }
+
+      .polaroid-item[data-kind="postcard"] .polaroid-pin {
+        background: var(--taxi);
+      }
+
+      .polaroid-canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 340 / 244;
+      }
+
+      /* Economy Hero Payout */
+      .payout-hero {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .payout-coins {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        --stroke: 0.13em;
+        font: italic 400 clamp(28px, 2.8vw, 36px) / 1 var(--display);
+        color: var(--taxi-bright);
+      }
+
+      .rep-badge {
+        background: rgba(47, 208, 255, 0.16);
+        border: 1.5px solid rgba(47, 208, 255, 0.6);
+        border-radius: 999px;
+        padding: 4px 10px;
+        color: var(--cyan);
+        font: 700 12px/1 var(--body);
+      }
+
+      .payout-lines {
+        font: 600 12.5px/1.3 var(--body);
+        color: var(--muted);
+        margin: -6px 0 0;
+      }
+
+      .goal-row {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .goal-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+        font: 700 12.5px/1.15 var(--body);
+      }
+
+      .goal-meta {
+        color: var(--taxi);
+      }
+
+      .goal-row.is-ready .goal-head,
+      .goal-row.is-ready .goal-meta {
+        color: var(--go);
+      }
+
+      .goal-track {
+        height: 10px;
+        border-radius: 999px;
+        background: #0b0724;
+        border: 2px solid var(--outline);
+        overflow: hidden;
+      }
+
+      .goal-fill {
+        display: block;
+        height: 100%;
+        width: 100%;
+        background: linear-gradient(90deg, var(--taxi), var(--orange));
+        transform-origin: left center;
+        transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .goal-row.is-ready .goal-fill {
+        background: var(--go);
+      }
+
+      .challenge-line {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--go);
+        font: 700 12px/1.2 var(--body);
+        margin: 0;
+      }
+
+      .notice-line {
+        margin: 0;
+        padding: 7px 10px;
+        border-radius: 9px;
+        background: #103824;
+        border: 2px solid var(--outline);
+        color: var(--go);
+        font: 700 12px/1.25 var(--body);
+      }
+
+      .notice-line:empty {
+        display: none;
+      }
+
+      /* Right Wing Action Stack */
+      .launch-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .btn {
+        appearance: none;
+        width: 100%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border: 3px solid var(--outline);
+        border-radius: 12px;
+        cursor: pointer;
+        font: italic 400 17px/1 var(--display);
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        padding: 11px 16px;
+        box-shadow:
+          0 4px 0 var(--outline),
+          inset 0 2px 0 rgba(255, 255, 255, 0.24);
+        transition:
+          transform 0.08s ease-out,
+          filter 0.12s ease;
+      }
+
+      .btn:hover {
+        filter: brightness(1.07);
+      }
+
+      .btn:active {
+        transform: translateY(3px);
+        box-shadow:
+          0 1px 0 var(--outline),
+          inset 0 2px 0 rgba(255, 255, 255, 0.2);
+      }
+
+      .btn-reward {
+        background: linear-gradient(180deg, #ffaf5f, var(--orange) 52%, var(--orange-deep));
+        color: var(--ink);
+        padding: 10px 12px;
+        font-size: 14.5px;
+        justify-content: space-between;
+        white-space: nowrap;
+      }
+
+      .reward-chip {
+        background: var(--outline);
+        color: var(--taxi-bright);
+        font: 800 10px/1 var(--body);
+        letter-spacing: 0.05em;
+        padding: 4px 7px;
+        border-radius: 6px;
+        white-space: nowrap;
+      }
+
+      .btn-primary {
+        background: linear-gradient(180deg, var(--taxi-bright), var(--taxi) 48%, var(--taxi-shade));
+        color: var(--outline);
+        font-size: 24px;
+        min-height: 56px;
+      }
+
+      .keycap {
+        font: 800 10px/1 var(--body);
+        padding: 3px 6px;
+        border-radius: 5px;
+        border: 1.5px solid rgba(27, 27, 31, 0.55);
+        background: rgba(255, 255, 255, 0.35);
+      }
+
+      .btn-secondary {
+        background: linear-gradient(180deg, #4b33b8, #2f1d82);
+        color: var(--ink);
+        font-size: 14.5px;
+        padding: 8px 14px;
+      }
+
+      .wing-footnote {
+        margin: 0;
+        text-align: center;
+        font: 600 11px/1.2 var(--body);
+        color: var(--muted);
+      }
+
+      /* ── Entrance Choreography ── */
+      .stage.is-animating .crest-banner {
+        animation: drop-in 0.38s cubic-bezier(0.2, 1.45, 0.35, 1) both;
+      }
+      .stage.is-animating .wing-left .wing-plate {
+        animation: wing-in-l 0.42s cubic-bezier(0.2, 1.35, 0.35, 1) 0.12s both;
+      }
+      .stage.is-animating .wing-right .wing-plate {
+        animation: wing-in-r 0.42s cubic-bezier(0.2, 1.35, 0.35, 1) 0.18s both;
+      }
+      .stage.is-animating .grade-seal {
+        animation: grade-slam 0.48s cubic-bezier(0.2, 1.65, 0.35, 1) 0.52s both;
+      }
+      .stage.is-animating .polaroid-fan {
+        animation: fan-pop 0.4s cubic-bezier(0.2, 1.45, 0.35, 1) 0.38s both;
+      }
+
+      @keyframes drop-in {
+        from {
+          opacity: 0;
+          transform: translateY(-28px) skewX(var(--slant));
+        }
+      }
+      @keyframes wing-in-l {
+        from {
+          opacity: 0;
+          transform: translateX(-44px);
+        }
+      }
+      @keyframes wing-in-r {
+        from {
+          opacity: 0;
+          transform: translateX(44px);
+        }
+      }
+      @keyframes grade-slam {
+        0% {
+          opacity: 0;
+          transform: scale(2.1) rotate(-18deg);
+        }
+        70% {
+          opacity: 1;
+          transform: scale(0.92) rotate(3deg);
+        }
+        100% {
+          opacity: 1;
+          transform: scale(1) rotate(0deg);
+        }
+      }
+      @keyframes fan-pop {
+        from {
+          opacity: 0;
+          transform: translateY(20px);
+        }
+      }
+
+      /* ── Mobile Landscape Adaptation ── */
+      .stage.is-mobile .results-layer {
+        grid-template-columns: 248px minmax(0, 1fr) 248px;
+        padding: 8px 10px 10px;
+        gap: 6px 10px;
+      }
+
+      .stage.is-mobile .crest-banner {
+        padding: 4px 14px;
+      }
+
+      .stage.is-mobile .crest-title {
+        font-size: 20px;
+      }
+
+      .stage.is-mobile .crest-rank {
+        font-size: 14px;
+        padding: 3px 8px;
+      }
+
+      .stage.is-mobile .crest-callout {
+        font-size: 11px;
+        padding: 2px 10px;
+      }
+
+      .stage.is-mobile .wing-plate {
+        padding: 10px;
+        gap: 7px;
+      }
+
+      .stage.is-mobile .verdict-header {
+        grid-template-columns: 68px minmax(0, 1fr);
+        gap: 8px;
+      }
+
+      .stage.is-mobile .grade-anchor {
+        height: 58px;
+      }
+
+      .stage.is-mobile .grade-seal {
+        width: 78px;
+        height: 78px;
+        top: -22px;
+        left: -10px;
+      }
+
+      .stage.is-mobile .grade-letter {
+        font-size: 50px;
+      }
+
+      .stage.is-mobile .grade-caption {
+        font-size: 9px;
+      }
+
+      .stage.is-mobile .meter-value {
+        font-size: 24px;
+      }
+
+      .stage.is-mobile .wing-stat-val {
+        font-size: 17px;
+      }
+
+      .stage.is-mobile .ladder-car,
+      .stage.is-mobile .polaroid-fan,
+      .stage.is-mobile .keycap,
+      .stage.is-mobile .wing-footnote {
+        display: none;
+      }
+
+      .stage.is-mobile .ladder-row {
+        padding: 4px 8px;
+      }
+
+      .stage.is-mobile .payout-coins {
+        font-size: 22px;
+      }
+
+      .stage.is-mobile .btn-primary {
+        font-size: 17px;
+        min-height: 40px;
+        padding: 7px 12px;
+      }
+
+      .stage.is-mobile .btn-reward {
+        font-size: 12px;
+        padding: 6px 9px;
+      }
+
+      .stage.is-mobile .reward-chip {
+        font-size: 9px;
+        padding: 3px 6px;
+      }
+
+      .stage.is-mobile .btn-secondary {
+        font-size: 12px;
+        padding: 5px 10px;
+      }
+
+      .stage.is-reduced *,
+      .stage.is-reduced *::before,
+      .stage.is-reduced *::after {
+        animation: none !important;
+        transition-duration: 0.001ms !important;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .stage *,
+        .stage *::before,
+        .stage *::after {
+          animation: none !important;
+          transition-duration: 0.001ms !important;
+        }
+      }
+
+      /* ── Collapsible Prototype Lab Controls ── */
+      .lab-toggle {
+        position: fixed;
+        top: 12px;
+        right: 12px;
+        z-index: 60;
+        background: rgba(18, 11, 51, 0.9);
+        color: var(--taxi);
+        border: 2px solid var(--outline);
+        border-radius: 999px;
+        padding: 6px 12px;
+        font: 700 12px/1 var(--body);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        cursor: pointer;
+        box-shadow: 0 3px 0 var(--outline);
+      }
+
+      .lab-drawer {
+        position: fixed;
+        top: 50px;
+        right: 12px;
+        z-index: 60;
+        width: 288px;
+        max-height: calc(100vh - 64px);
+        overflow-y: auto;
+        background: rgba(14, 10, 40, 0.96);
+        border: 2.5px solid var(--outline);
+        border-radius: 14px;
+        padding: 14px;
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        font-size: 12px;
+      }
+
+      .lab-drawer[hidden] {
+        display: none;
+      }
+
+      .lab-title {
+        font: italic 400 17px/1 var(--display);
+        color: var(--taxi);
+        margin: 0;
+      }
+
+      .lab-group {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .lab-label {
+        font: 700 10.5px/1 var(--body);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      .lab-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+
+      .lab-btn {
+        background: #24195e;
+        color: var(--ink);
+        border: 1.5px solid var(--line);
+        border-radius: 7px;
+        padding: 5px 8px;
+        font: 700 11px/1.1 var(--body);
+        cursor: pointer;
+      }
+
+      .lab-btn.is-active {
+        background: var(--taxi);
+        color: var(--outline);
+        border-color: var(--outline);
+      }
+
+      .lab-links {
+        display: flex;
+        gap: 5px;
+      }
+
+      .lab-link {
+        flex: 1;
+        text-align: center;
+        text-decoration: none;
+        padding: 6px;
+        border-radius: 7px;
+        font: 700 11px/1 var(--body);
+        background: #24195e;
+        color: var(--ink);
+        border: 1.5px solid var(--line);
+      }
+
+      .lab-link.is-current {
+        background: var(--taxi);
+        color: var(--outline);
+        border-color: var(--outline);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="viewport-shell">
+      <main class="stage is-animating" id="stage" data-phase="results" data-bg="westminster">
+        <div class="stage-bg" aria-hidden="true"></div>
+        <div class="stage-vignette" aria-hidden="true"></div>
+
+        <div class="stage-guides" aria-hidden="true">
+          <div class="guide-box guide-bigben">Big Ben Axis</div>
+          <div class="guide-box guide-p2">#2 Plinth</div>
+          <div class="guide-box guide-p1">#1 Crown &amp; Cab</div>
+          <div class="guide-box guide-p3">#3 Plinth</div>
+        </div>
+
+        <!-- FLYOVER PHASE -->
+        <section class="flyover-layer" aria-label="Podium flyover status">
+          <div class="flyover-crest">
+            <span class="flyover-title ink">Westminster Podium</span>
+            <span class="flyover-rank-pill num" id="flyoverRank">#1</span>
+          </div>
+          <div class="flyover-edge is-left" aria-hidden="true">
+            <span class="edge-chevron"></span>
+            <span class="edge-chevron"></span>
+            <span class="edge-chevron"></span>
+          </div>
+          <div class="flyover-edge is-right" aria-hidden="true">
+            <span class="edge-chevron"></span>
+            <span class="edge-chevron"></span>
+            <span class="edge-chevron"></span>
+          </div>
+        </section>
+
+        <!-- RESULTS PHASE (PROTOTYPE 2: SIDE-WING ARCADE COCKPIT) -->
+        <section
+          class="results-layer"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="resultsTitle"
+        >
+          <!-- High Top-Center Victory Crest -->
+          <header class="victory-crest">
+            <div class="crest-banner">
+              <h1 class="crest-title ink" id="resultsTitle">Shift Complete!</h1>
+              <span class="crest-rank" id="rankFlag">
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M3 18h18l-2-11-5 4-2-6-2 6-5-4-2 11zm1 2h16v2H4v-2z" />
+                </svg>
+                <span class="num" id="rankFlagText">#1 / 10</span>
+              </span>
+            </div>
+            <div class="crest-callout" id="calloutRibbon" data-tone="best">
+              <span id="calloutText">1ST PLACE! · Only £18.00 from Grade S</span>
+            </div>
+          </header>
+
+          <!-- LEFT WING: SHIFT VERDICT & TOP-3 STANDINGS -->
+          <div class="wing wing-left">
+            <div class="wing-plate">
+              <div class="verdict-header">
+                <div class="grade-anchor">
+                  <div class="grade-seal">
+                    <span class="grade-burst" aria-hidden="true"></span>
+                    <div class="grade-disc">
+                      <span class="grade-letter ink" id="gradeLetter" data-grade="A">A</span>
+                      <span class="grade-caption ink">Licence</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="meter-box">
+                  <span class="meter-label">Shift Earnings</span>
+                  <span class="meter-value ink num" id="moneyValue">£342.50</span>
+                </div>
+              </div>
+
+              <div class="wing-stats">
+                <div class="wing-stat">
+                  <span class="wing-stat-val ink num" id="faresValue">7</span>
+                  <span class="wing-stat-lbl">Fares</span>
+                </div>
+                <div class="wing-stat">
+                  <span class="wing-stat-val ink num" id="poachesValue">2</span>
+                  <span class="wing-stat-lbl">Poaches</span>
+                </div>
+                <div class="wing-stat">
+                  <span class="wing-stat-val ink num" id="rankValue">#1 / 10</span>
+                  <span class="wing-stat-lbl">Rank</span>
+                </div>
+              </div>
+
+              <div class="hotshift-row" id="hotShiftRow" hidden></div>
+              <div class="ladder" id="podiumLadder" aria-label="Top 3 drivers"></div>
+            </div>
+          </div>
+
+          <!-- RIGHT WING: POLAROIDS + PAYOUT + LAUNCHPAD -->
+          <div class="wing wing-right">
+            <div class="polaroid-fan" id="polaroidRail" aria-label="Shift snapshots"></div>
+
+            <div class="wing-plate">
+              <div class="payout-hero">
+                <span class="payout-coins ink num" id="payoutTotal">
+                  <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      fill="#ffc21a"
+                      stroke="#1b1b1f"
+                      stroke-width="2.5"
+                    />
+                    <circle cx="12" cy="12" r="5" fill="#ffe066" />
+                  </svg>
+                  +85 Coins
+                </span>
+                <span class="rep-badge num" id="repBadge">+45 REP</span>
+              </div>
+              <p class="payout-lines num" id="payoutBreakdown">+55 Fares · +20 Rank · +10 Bonus</p>
+
+              <div class="goal-row" id="goalRow">
+                <div class="goal-head">
+                  <span id="goalName">Next Cab: Cruiser</span>
+                  <span class="goal-meta num" id="goalMeta">40 more</span>
+                </div>
+                <div class="goal-track">
+                  <span class="goal-fill" id="goalFill" style="transform: scaleX(0.78)"></span>
+                </div>
+              </div>
+
+              <p class="challenge-line" id="challengeTag">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="3"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 10.5l4 4L16 6" />
+                </svg>
+                <span id="challengeText">2 daily challenges done!</span>
+              </p>
+
+              <p class="notice-line" id="noticeBanner" role="status"></p>
+
+              <div class="launch-stack">
+                <button type="button" class="btn btn-reward" id="rewardBtn">
+                  <span style="display: inline-flex; align-items: center; gap: 7px">
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M4 6a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v3.5l4-2.5v10l-4-2.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6z"
+                      />
+                    </svg>
+                    <span id="rewardLabel">2× Coins + Charge</span>
+                  </span>
+                  <span class="reward-chip" id="rewardSub">Unlocks Cruiser!</span>
+                </button>
+                <button type="button" class="btn btn-primary" id="nextBtn">
+                  <span id="nextLabel">Next Round</span>
+                  <span class="keycap">ENTER</span>
+                </button>
+                <button type="button" class="btn btn-secondary" id="garageBtn">
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 10.5L12 4l9 6.5V20H3v-9.5z" />
+                    <path d="M9 20v-6h6v6" />
+                  </svg>
+                  Back to Garage
+                </button>
+              </div>
+
+              <p class="wing-footnote" id="footnote">Saved to your London leaderboard.</p>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Collapsible Prototype Lab Controls -->
+    <button type="button" class="lab-toggle" id="labToggle" aria-expanded="false">Lab (L)</button>
+    <aside class="lab-drawer" id="labDrawer" hidden>
+      <p class="lab-title">Proto 2 · Side-Wing Cockpit</p>
+      <div class="lab-group">
+        <span class="lab-label">Switch Prototype</span>
+        <div class="lab-links">
+          <a class="lab-link" href="./podium-proto-1-broadcast.html">1 Broadcast</a>
+          <a class="lab-link is-current" href="./podium-proto-2-wings.html">2 Wings</a>
+          <a class="lab-link" href="./podium-proto-3-ribbon.html">3 Ribbon</a>
+        </div>
+      </div>
+      <div class="lab-group">
+        <span class="lab-label">Phase</span>
+        <div class="lab-row">
+          <button type="button" class="lab-btn" data-set-phase="flyover">Flyover</button>
+          <button type="button" class="lab-btn is-active" data-set-phase="results">Results</button>
+          <button type="button" class="lab-btn" id="replayBtn">Replay Reveal</button>
+        </div>
+      </div>
+      <div class="lab-group">
+        <span class="lab-label">Scenario</span>
+        <div class="lab-row">
+          <button type="button" class="lab-btn is-active" data-scenario="champ">
+            1st · Grade A
+          </button>
+          <button type="button" class="lab-btn" data-scenario="gradeS">1st · Grade S</button>
+          <button type="button" class="lab-btn" data-scenario="tierup">4th · Tier Up</button>
+          <button type="button" class="lab-btn" data-scenario="hotshift">Hot Shift</button>
+          <button type="button" class="lab-btn" data-scenario="solo">Solo Practice</button>
+        </div>
+      </div>
+      <div class="lab-group">
+        <span class="lab-label">Viewport &amp; Overlays</span>
+        <div class="lab-row">
+          <button type="button" class="lab-btn is-active" id="togglePhotos">Polaroids: On</button>
+          <button type="button" class="lab-btn" id="toggleGuides">3D Guides</button>
+          <button type="button" class="lab-btn" id="toggleMobile">Mobile 844×390</button>
+          <button type="button" class="lab-btn" id="toggleBg">Alt Backdrop</button>
+          <button type="button" class="lab-btn" id="toggleReduced">Reduced Motion</button>
+        </div>
+      </div>
+    </aside>
+
+    <script>
+      const SCENARIOS = {
+        champ: {
+          title: "Shift Complete!",
+          grade: "A",
+          money: 342.5,
+          fares: 7,
+          poaches: 2,
+          rank: 1,
+          ranked: 10,
+          payout: 85,
+          breakdown: "+55 Fares · +20 Rank · +10 Bonus",
+          rep: 45,
+          balance: 140,
+          cabName: "Cruiser",
+          cabPrice: 180,
+          callout: { text: "1ST PLACE! · Only £18.00 from Grade S", tone: "best" },
+          challenges: "2 daily challenges done!",
+          footnote: "Saved to your London leaderboard.",
+          nextLabel: "Next Round",
+          rewardLabel: "2× Coins",
+          rewardSub: "Unlocks Cruiser!",
+          hotShift: null,
+          solo: false,
+          podium: [
+            { rank: 1, name: "Mati (YOU)", car: "Roadster", money: 342.5, self: true },
+            { rank: 2, name: "Kev_LDN", car: "Hackney", money: 288, self: false },
+            { rank: 3, name: "SohoDrift", car: "Cabrio", money: 241, self: false },
+          ],
+        },
+        gradeS: {
+          title: "Shift Complete!",
+          grade: "S",
+          money: 486,
+          fares: 10,
+          poaches: 4,
+          rank: 1,
+          ranked: 12,
+          payout: 120,
+          breakdown: "+75 Fares · +30 Rank · +15 Bonus",
+          rep: 70,
+          balance: 260,
+          cabName: "Limo",
+          cabPrice: 320,
+          callout: { text: "TOP LICENCE S EARNED!", tone: "best" },
+          challenges: "3 daily challenges done!",
+          footnote: "Saved to your London leaderboard.",
+          nextLabel: "Next Round",
+          rewardLabel: "2× Coins",
+          rewardSub: "Unlocks Limo!",
+          hotShift: null,
+          solo: false,
+          podium: [
+            { rank: 1, name: "Mati (YOU)", car: "Roadster", money: 486, self: true },
+            { rank: 2, name: "PiccadillyX", car: "Cruiser", money: 374, self: false },
+            { rank: 3, name: "ThamesJet", car: "Ice Cream", money: 312, self: false },
+          ],
+        },
+        tierup: {
+          title: "Shift Complete!",
+          grade: "B",
+          money: 215.5,
+          fares: 5,
+          poaches: 1,
+          rank: 4,
+          ranked: 10,
+          payout: 55,
+          breakdown: "+40 Fares · +15 Grade",
+          rep: 60,
+          balance: 150,
+          cabName: "Cruiser",
+          cabPrice: 180,
+          callout: { text: "TIER UP! ★ Gold Driver — New VIP fares unlocked", tone: "tier" },
+          challenges: "1 daily challenge done!",
+          footnote: "Saved to your London leaderboard.",
+          nextLabel: "Next Round",
+          rewardLabel: "2× Coins",
+          rewardSub: "Unlocks Cruiser!",
+          hotShift: null,
+          solo: false,
+          podium: [
+            { rank: 1, name: "BigBenAce", car: "Roadster", money: 368, self: false },
+            { rank: 2, name: "Kev_LDN", car: "Hackney", money: 295, self: false },
+            { rank: 3, name: "SohoDrift", car: "Cabrio", money: 248, self: false },
+          ],
+        },
+        hotshift: {
+          title: "Hot Shift Complete!",
+          grade: "A",
+          money: 390,
+          fares: 8,
+          poaches: 2,
+          rank: 2,
+          ranked: 10,
+          payout: 110,
+          breakdown: "+60 Fares · +25 Medal · +25 Rank",
+          rep: 55,
+          balance: 195,
+          cabName: "Roadster",
+          cabPrice: 240,
+          callout: { text: "Only £10.00 away from Grade S!", tone: "near" },
+          challenges: "",
+          footnote: "Saved to today's Daily Hot Shift leaderboard.",
+          nextLabel: "Retry Hot Shift",
+          rewardLabel: "2× Coins",
+          rewardSub: "Unlocks Roadster!",
+          hotShift: [
+            { name: "Bronze", earned: true, fresh: false },
+            { name: "Silver", earned: true, fresh: false },
+            { name: "Gold", earned: true, fresh: true },
+          ],
+          solo: false,
+          podium: [
+            { rank: 1, name: "WestminsterPro", car: "Limo", money: 418, self: false },
+            { rank: 2, name: "Mati (YOU)", car: "Cruiser", money: 390, self: true },
+            { rank: 3, name: "CamdenVan", car: "Van", money: 304, self: false },
+          ],
+        },
+        solo: {
+          title: "Solo Shift Complete!",
+          grade: "B",
+          money: 184,
+          fares: 4,
+          poaches: 0,
+          rank: 1,
+          ranked: 1,
+          payout: 0,
+          breakdown: "Practice mode · 0 Cab Coins",
+          rep: 0,
+          balance: 140,
+          cabName: "",
+          cabPrice: 0,
+          callout: {
+            text: "Play Live London rounds to earn Cab Coins & climb the leaderboard.",
+            tone: "near",
+          },
+          challenges: "",
+          footnote: "Practice mode does not award Cab Coins or leaderboard score.",
+          nextLabel: "Next Round",
+          rewardLabel: "",
+          rewardSub: "",
+          hotShift: null,
+          solo: true,
+          podium: [],
+        },
+      };
+
+      const state = {
+        scenarioKey: "champ",
+        phase: "results",
+        photos: true,
+        claimed: false,
+        raf: 0,
+      };
+
+      const stage = document.getElementById("stage");
+      const fmtMoney = (n) =>
+        `£${n.toLocaleString("en-GB", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+
+      function drawPolaroid(canvas, imgSrc, spec) {
+        const ctx = canvas.getContext("2d");
+        const W = 340,
+          H = 244,
+          F = 10,
+          PW = 320,
+          PH = 180;
+        const paint = (img) => {
+          ctx.fillStyle = "#faf6ec";
+          ctx.fillRect(0, 0, W, H);
+          ctx.strokeStyle = "#d8d0be";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(1, 1, W - 2, H - 2);
+          if (img) ctx.drawImage(img, F, F, PW, PH);
+          else {
+            ctx.fillStyle = "#243b6b";
+            ctx.fillRect(F, F, PW, PH);
+          }
+          ctx.strokeStyle = "rgba(27,27,31,0.35)";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(F, F, PW, PH);
+
+          if (spec.kind === "speedcam") {
+            ctx.save();
+            ctx.strokeStyle = "rgba(255,255,255,0.88)";
+            ctx.lineWidth = 2;
+            for (const [cx, cy, sx, sy] of [
+              [F + 10, F + 10, 1, 1],
+              [F + PW - 10, F + 10, -1, 1],
+              [F + 10, F + PH - 10, 1, -1],
+              [F + PW - 10, F + PH - 10, -1, -1],
+            ]) {
+              ctx.beginPath();
+              ctx.moveTo(cx + sx * 16, cy);
+              ctx.lineTo(cx, cy);
+              ctx.lineTo(cx, cy + sy * 16);
+              ctx.stroke();
+            }
+            ctx.fillStyle = "rgba(15,23,42,0.88)";
+            ctx.strokeStyle = "#ffd11a";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(F + 12, F + PH - 34, 96, 24, 6);
+            ctx.fill();
+            ctx.stroke();
+            ctx.font = '700 13px "Lilita One", sans-serif';
+            ctx.fillStyle = "#ffd11a";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(spec.badge, F + 60, F + PH - 22);
+
+            ctx.translate(F + PW - 56, F + 28);
+            ctx.rotate(-0.18);
+            ctx.fillStyle = "rgba(226,35,26,0.92)";
+            ctx.strokeStyle = "#fff6e5";
+            ctx.beginPath();
+            ctx.roundRect(-44, -14, 88, 28, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(spec.stamp, 0, 1);
+            ctx.restore();
+          } else {
+            ctx.save();
+            ctx.translate(F + 52, F + 24);
+            ctx.rotate(-0.08);
+            ctx.fillStyle = "#ffc42e";
+            ctx.strokeStyle = "#1b1b1f";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(-40, -13, 80, 26, 12);
+            ctx.fill();
+            ctx.stroke();
+            ctx.font = '700 12px "Lilita One", sans-serif';
+            ctx.fillStyle = "#1b1b1f";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(spec.badge, 0, 1);
+            ctx.restore();
+          }
+          ctx.save();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.font = '400 18px "Lilita One", sans-serif';
+          ctx.fillStyle = spec.kind === "speedcam" ? "#b91c1c" : "#1b1b1f";
+          ctx.fillText(spec.headline, W / 2, 210, W - 24);
+          ctx.font = "700 11px system-ui, sans-serif";
+          ctx.fillStyle = "#4b5563";
+          ctx.fillText(spec.subline, W / 2, 230, W - 24);
+          ctx.restore();
+        };
+        const img = new Image();
+        img.onload = () => paint(img);
+        img.onerror = () => paint(null);
+        img.src = imgSrc;
+      }
+
+      function renderPolaroids() {
+        const rail = document.getElementById("polaroidRail");
+        rail.replaceChildren();
+        if (!state.photos) {
+          rail.hidden = true;
+          return;
+        }
+        rail.hidden = false;
+        for (const shot of [
+          {
+            kind: "speedcam",
+            img: "./assets/snap-speedcam.jpg",
+            headline: "CAUGHT! 94 MPH",
+            subline: "WHITEHALL · PHOTO RADAR",
+            badge: "94 MPH",
+            stamp: "CAUGHT!",
+          },
+          {
+            kind: "postcard",
+            img: "./assets/snap-postcard.jpg",
+            headline: "GREETINGS FROM BIG BEN!",
+            subline: "SPEEDY DROP-OFF · +£64",
+            badge: "SPEEDY!",
+            stamp: "LONDON",
+          },
+        ]) {
+          const fig = document.createElement("figure");
+          fig.className = "polaroid-item";
+          fig.dataset.kind = shot.kind;
+          fig.tabIndex = 0;
+          fig.innerHTML = '<span class="polaroid-pin" aria-hidden="true"></span>';
+          const c = document.createElement("canvas");
+          c.className = "polaroid-canvas";
+          c.width = 340;
+          c.height = 244;
+          fig.appendChild(c);
+          rail.appendChild(fig);
+          drawPolaroid(c, shot.img, shot);
+        }
+      }
+
+      function animateCount(sc) {
+        cancelAnimationFrame(state.raf);
+        const reduced = stage.classList.contains("is-reduced");
+        const moneyEl = document.getElementById("moneyValue");
+        const faresEl = document.getElementById("faresValue");
+        const poachesEl = document.getElementById("poachesValue");
+        if (reduced) {
+          moneyEl.textContent = fmtMoney(sc.money);
+          faresEl.textContent = String(sc.fares);
+          poachesEl.textContent = String(sc.poaches);
+          return;
+        }
+        const t0 = performance.now();
+        const dur = 680;
+        const tick = (now) => {
+          const u = Math.min(1, (now - t0) / dur);
+          const e = 1 - Math.pow(1 - u, 3);
+          moneyEl.textContent = fmtMoney(Math.round(sc.money * e * 2) / 2);
+          faresEl.textContent = String(Math.round(sc.fares * e));
+          poachesEl.textContent = String(Math.round(sc.poaches * e));
+          if (u < 1) state.raf = requestAnimationFrame(tick);
+          else {
+            moneyEl.textContent = fmtMoney(sc.money);
+            faresEl.textContent = String(sc.fares);
+            poachesEl.textContent = String(sc.poaches);
+          }
+        };
+        state.raf = requestAnimationFrame(tick);
+      }
+
+      function renderScenario(replay = false) {
+        const sc = SCENARIOS[state.scenarioKey];
+        stage.dataset.phase = state.phase;
+        document.getElementById("flyoverRank").textContent = `#${sc.rank}`;
+        document.getElementById("resultsTitle").textContent = sc.title;
+        document.getElementById("rankFlagText").textContent = `#${sc.rank} / ${sc.ranked}`;
+        document.getElementById("rankFlag").classList.toggle("is-off-podium", sc.rank > 3);
+        document.getElementById("rankValue").textContent = `#${sc.rank} / ${sc.ranked}`;
+
+        const gradeEl = document.getElementById("gradeLetter");
+        gradeEl.textContent = sc.grade;
+        gradeEl.dataset.grade = sc.grade;
+
+        const calloutEl = document.getElementById("calloutRibbon");
+        calloutEl.dataset.tone = sc.callout.tone;
+        document.getElementById("calloutText").textContent = sc.callout.text;
+
+        const challengeTag = document.getElementById("challengeTag");
+        challengeTag.hidden = !sc.challenges;
+        document.getElementById("challengeText").textContent = sc.challenges;
+
+        const totalCoins = state.claimed ? sc.payout * 2 : sc.payout;
+        const balance = state.claimed ? sc.balance + sc.payout : sc.balance;
+        document.getElementById("payoutTotal").innerHTML = sc.solo
+          ? "Practice"
+          : `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffc21a" stroke="#1b1b1f" stroke-width="2.5"/><circle cx="12" cy="12" r="5" fill="#ffe066"/></svg>+${totalCoins} Coins`;
+        document.getElementById("payoutBreakdown").textContent = state.claimed
+          ? `${sc.breakdown} · +${sc.payout} 2× Bonus`
+          : sc.breakdown;
+
+        const repBadge = document.getElementById("repBadge");
+        repBadge.hidden = sc.rep <= 0;
+        repBadge.textContent = `+${sc.rep} REP`;
+
+        const goalRow = document.getElementById("goalRow");
+        if (sc.solo || !sc.cabName) {
+          goalRow.hidden = true;
+        } else {
+          goalRow.hidden = false;
+          const short = Math.max(0, sc.cabPrice - balance);
+          const pct = Math.min(1, balance / Math.max(1, sc.cabPrice));
+          goalRow.classList.toggle("is-ready", short === 0);
+          document.getElementById("goalName").textContent =
+            short === 0 ? `Ready to buy: ${sc.cabName}!` : `Next Cab: ${sc.cabName}`;
+          document.getElementById("goalMeta").textContent =
+            short === 0 ? `${sc.cabPrice} Coins` : `${short} more`;
+          document.getElementById("goalFill").style.transform = `scaleX(${pct.toFixed(3)})`;
+        }
+
+        const rewardBtn = document.getElementById("rewardBtn");
+        rewardBtn.hidden = sc.solo || state.claimed || !sc.rewardLabel;
+        document.getElementById("rewardLabel").textContent = sc.rewardLabel;
+        document.getElementById("rewardSub").textContent = sc.rewardSub;
+        document.getElementById("nextLabel").textContent = sc.nextLabel;
+        document.getElementById("footnote").textContent = sc.footnote;
+
+        document.getElementById("noticeBanner").textContent = state.claimed
+          ? `Coins doubled & Charged Start ready! Next round: 2× Coins + Turbo Tea. Balance ${balance} Coins.`
+          : "";
+
+        const ladder = document.getElementById("podiumLadder");
+        ladder.replaceChildren();
+        ladder.hidden = sc.podium.length === 0;
+        for (const p of sc.podium) {
+          const row = document.createElement("div");
+          row.className = `ladder-row is-r${p.rank}${p.self ? " is-self" : ""}`;
+          row.innerHTML = `<span class="ladder-rank ink">${p.rank === 1 ? "1ST" : p.rank === 2 ? "2ND" : "3RD"}</span><span class="ladder-driver"><span class="ladder-name">${p.name}</span><span class="ladder-car">${p.car}</span></span><span class="ladder-money ink num">${fmtMoney(p.money)}</span>`;
+          ladder.appendChild(row);
+        }
+
+        const hsRow = document.getElementById("hotShiftRow");
+        hsRow.replaceChildren();
+        hsRow.hidden = !sc.hotShift;
+        if (sc.hotShift) {
+          for (const m of sc.hotShift) {
+            const tag = document.createElement("span");
+            tag.className = `medal-tag${m.earned ? " is-earned" : ""}${m.fresh ? " is-new" : ""}`;
+            tag.textContent = `${m.name}${m.fresh ? " NEW!" : ""}`;
+            hsRow.appendChild(tag);
+          }
+        }
+
+        if (replay) {
+          stage.classList.remove("is-animating");
+          void stage.offsetWidth;
+          stage.classList.add("is-animating");
+        }
+        animateCount(sc);
+      }
+
+      document.getElementById("rewardBtn").addEventListener("click", () => {
+        state.claimed = true;
+        renderScenario(false);
+      });
+
+      document.getElementById("nextBtn").addEventListener("click", () => {
+        state.claimed = false;
+        state.phase = "flyover";
+        renderScenario(false);
+        setTimeout(() => {
+          state.phase = "results";
+          renderScenario(true);
+        }, 1200);
+      });
+
+      document.getElementById("garageBtn").addEventListener("click", () => {
+        document.getElementById("noticeBanner").textContent = "Navigating back to Showroom Garage…";
+      });
+
+      const labToggle = document.getElementById("labToggle");
+      const labDrawer = document.getElementById("labDrawer");
+      const toggleLab = () => {
+        const open = labDrawer.hidden;
+        labDrawer.hidden = !open;
+        labToggle.setAttribute("aria-expanded", String(open));
+      };
+      labToggle.addEventListener("click", toggleLab);
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "l" || e.key === "L") toggleLab();
+        if (e.key === "Enter" && state.phase === "results")
+          document.getElementById("nextBtn").click();
+      });
+
+      document.querySelectorAll("[data-set-phase]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.phase = btn.dataset.setPhase;
+          document
+            .querySelectorAll("[data-set-phase]")
+            .forEach((b) => b.classList.toggle("is-active", b === btn));
+          renderScenario(state.phase === "results");
+        });
+      });
+
+      document.getElementById("replayBtn").addEventListener("click", () => {
+        state.phase = "results";
+        renderScenario(true);
+      });
+
+      document.querySelectorAll("[data-scenario]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.scenarioKey = btn.dataset.scenario;
+          state.claimed = false;
+          document
+            .querySelectorAll("[data-scenario]")
+            .forEach((b) => b.classList.toggle("is-active", b === btn));
+          renderScenario(true);
+        });
+      });
+
+      document.getElementById("togglePhotos").addEventListener("click", (e) => {
+        state.photos = !state.photos;
+        e.currentTarget.classList.toggle("is-active", state.photos);
+        e.currentTarget.textContent = `Polaroids: ${state.photos ? "On" : "Off"}`;
+        renderPolaroids();
+      });
+
+      document.getElementById("toggleGuides").addEventListener("click", (e) => {
+        const on = stage.classList.toggle("show-guides");
+        e.currentTarget.classList.toggle("is-active", on);
+      });
+
+      document.getElementById("toggleMobile").addEventListener("click", (e) => {
+        const on = stage.classList.toggle("is-mobile");
+        e.currentTarget.classList.toggle("is-active", on);
+      });
+
+      document.getElementById("toggleBg").addEventListener("click", (e) => {
+        const next = stage.dataset.bg === "westminster" ? "street" : "westminster";
+        stage.dataset.bg = next;
+        e.currentTarget.classList.toggle("is-active", next === "street");
+      });
+
+      document.getElementById("toggleReduced").addEventListener("click", (e) => {
+        const on = stage.classList.toggle("is-reduced");
+        e.currentTarget.classList.toggle("is-active", on);
+      });
+
+      renderPolaroids();
+      renderScenario(true);
+    </script>
+  </body>
+</html>

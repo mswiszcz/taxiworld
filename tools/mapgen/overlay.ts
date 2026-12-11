@@ -68,6 +68,7 @@ export interface CityOverlay {
   passages: PassageOverlay[];
   props: (RampProp | SmashableProp)[];
   excludeRamps?: readonly RampExclusion[];
+  excludeAdSlots?: readonly RampExclusion[];
   shortcuts: ShortcutOverlay[];
   keepWays?: readonly number[];
   protectedDeadEnds?: readonly string[];
@@ -81,6 +82,7 @@ export const NO_OVERLAY: CityOverlay = {
   passages: [],
   props: [],
   excludeRamps: [],
+  excludeAdSlots: [],
   shortcuts: [],
   keepWays: [],
   protectedDeadEnds: [],

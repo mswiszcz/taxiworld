@@ -255,6 +255,11 @@ export const LONDON_OVERLAY: CityOverlay = {
     { position: [-777.2, -351.1], radius: 8 },
     { position: [-737.2, -321.1], radius: 8 },
   ],
+  excludeAdSlots: [
+    { position: [2, -598], radius: 17 },
+    { position: [-10.5, -599.6], radius: 12 },
+    { position: [24, -594.5], radius: 11 },
+  ],
   shortcuts: [
     {
       id: "jubilee-leap",

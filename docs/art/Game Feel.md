@@ -75,13 +75,13 @@ gantt
 - **Swoop**: starts 24 m above the cab (a crane shot, safe in narrow streets), orbits from beside to behind and ends on the Close chase pose (9 m behind, 3.2 m up, `CHASE_FRAMINGS.close`). It hands over to the chase camera between 55 % and 80 % of its length, so the first shift's GO! (at 80 %) starts on the gameplay framing.
 - Beeps on 3 · 2 · 1, a bright chord on GO!.
 
-## Shift-end car shot
+## Shift-end podium flyover & results
 
-- Triggered by `shiftOver` in public play only; party results skip it. The player's input is replaced by a drift-to-stop (`driftStopInput` in `game/shiftEnd.ts`: brake, handbrake on, steer into the drift in the direction the player was turning), and the camera sweeps low and fast to a hero framing of the whole car. The results card opens when the glide has landed and the car has stopped (at most 3.5 s), unless a snapshot shows the cab back on shift first (a reconnect). Then the shot releases and no card opens. Full rules in [[Client#Chase camera]].
-- The glide takes 0.9 s on a quadratic curve that lowers instead of lifting. From a chase view it sweeps low around the car's side. From Hood or Cockpit it runs through the window point, 1.6 m out from the car's centreline.
-- The shot sits 3.4 m ahead of and 4.6 m out from the car centre, about 0.95 m up, aimed at the car centre with a 40° FOV, so the whole cab fills the frame. Glass panes hide for the duration of the shot, and camera kicks are ignored.
-- Every person in view stops what they are doing and cheers at the car for the whole shot and while the results card is up (`WorldView.holdCheer`): street walkers freeze in place, waiting customers face the cab, and seated park figures clap.
-- With `prefers-reduced-motion` the camera cuts to the shot and the card opens at once; the car brakes in a straight line with no drift steer.
+- In public London play with a podium, `shiftOver` launches a street-following drone flyover (`createPodiumStreetFlight` in `game/podiumFlight.ts`) from the player's live camera to the Westminster podium (`WESTMINSTER_PODIUM_POS = [2, -598]` facing Big Ben):
+  - **First-second low left-side pass (`PASS_HOLD_SECONDS = 1.0 s`)**: the drone starts just above the coasting cab's speed (`carSpeed + 5.2 m/s`, clamped `8–42 m/s`), drops low (`1.6 m` above ground — door/roof level, not above the cab), glides `3.4 m` to the cab's left flank while holding camera gaze across the cab with zero flight FX so the player clearly sees their cab passed on the left.
+  - **Street acceleration & arrival**: after clearing the front-left nose (~1 s), `droneAccelEase` ramps smoothly up to `200–900 m/s` at `5.4 m` street height with FOV boost, radial blur and speed lines, then decelerates along a power curve (`2.4`) into Westminster without a target snap.
+  - **Westminster keepouts (`podiumKeepouts` in `game/podiumLayout.ts`)**: reserves the podium deck/drift area (`[2, -598]`, `r = 17 m`), camera/portrait corridor (`[-10.5, -599.6]`, `r = 12 m`) and Big Ben sightline (`[24, -594.5]`, `r = 11 m`) across `placeStreetLife`, baked city packs (`CITY_PACK_VERSION = 13`), runtime `CityView` street/lamp/ad-slot filtering, and London mapgen `excludeAdSlots`.
+- Fallback non-podium runs use `driftStopInput` (`game/shiftEnd.ts`), sweeping low to a hero framing of the cab; with `prefers-reduced-motion`, the camera cuts directly to the podium/results frame.
 
 ## Chase camera roll
 
@@ -200,7 +200,7 @@ Hits are tested once per rendered frame for every cab in the interest radius; a 
 
 ## Results card
 
-Staged reveal (`RESULTS_STAGES`): money counts up from 0.35 s with ticks, fares and poaches follow, the licence grade slams in at 1.85 s with a flash ring and the spinning ray burst, rank at 2.25 s. Buttons are live from the start (Enter works immediately), once the car shot has landed ([[#Shift-end car shot]]); Enter is ignored during the shot. Screen readers get a one-line summary. With reduced motion everything shows at once.
+Staged reveal (`RESULTS_STAGES`): money counts up from 0.35 s with ticks, fares and poaches follow, the licence grade slams in at 1.85 s with a flash ring and the spinning ray burst, rank at 2.25 s. Buttons are live from the start (Enter works immediately), once the flyover/car shot has landed ([[#Shift-end podium flyover & results]]); Enter is ignored during the flight. Screen readers get a one-line summary. With reduced motion everything shows at once. Three interactive bolder end-round UI prototypes live in `client/dev/podium-proto-1-broadcast.html`, `client/dev/podium-proto-2-wings.html`, and `client/dev/podium-proto-3-ribbon.html`.
 
 ## Loading screen
 

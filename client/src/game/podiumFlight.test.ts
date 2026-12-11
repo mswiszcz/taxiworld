@@ -17,7 +17,7 @@ const londonAnchor = resolvePodiumAnchor(
 );
 
 describe("podiumFlight", () => {
-  it("starts right next to the car with gentle drone acceleration and cruises streets to the podium", () => {
+  it("glides slowly past the left flank of the car at low height for the first second before accelerating down streets to the podium", () => {
     const dest = podiumWorldCameraPose(londonAnchor, podiumCameraFrame(1280, 720));
     const roadPath: Vec2[] = [
       [350, -120],
@@ -27,8 +27,9 @@ describe("podiumFlight", () => {
       [londonAnchor.x, londonAnchor.y],
     ];
 
+    const startTarget: [number, number, number] = [350, 3.35, 132];
     const flight = createPodiumStreetFlight({
-      start: { position: [342, 4.5, 120], target: [350, 3, 120], fov: 64 },
+      start: { position: [350, 4.65, 112.4], target: startTarget, fov: 64 },
       car: { x: 350, y: -120, z: 2.0, heading: -Math.PI / 2, speed: 32 },
       dest,
       anchor: londonAnchor,
@@ -37,32 +38,42 @@ describe("podiumFlight", () => {
       reducedMotion: false,
     });
 
-    expect(flight.duration).toBeGreaterThan(2.0);
-    expect(flight.duration).toBeLessThan(4.5);
+    expect(flight.duration).toBeGreaterThan(2.5);
+    expect(flight.duration).toBeLessThan(5.2);
     expect(flight.cruiseSpeed).toBeGreaterThanOrEqual(200);
 
-    // Gentle non-instant drone launch: stays right near car speed at t = 0.05 s and t = 0.25 s
+    // Zero initial camera target snap toward Westminster at t = 0
+    const atZero = flight.sample(0);
+    expect(atZero.target[0]).toBeCloseTo(startTarget[0], 1);
+    expect(atZero.target[1]).toBeCloseTo(startTarget[1], 1);
+    expect(atZero.target[2]).toBeCloseTo(startTarget[2], 1);
+
+    // Slow, non-immediate launch during the first second so the car is clearly seen getting passed
     const startSample = flight.sample(0.05);
     expect(startSample.arrived).toBe(false);
-    expect(startSample.speedMps).toBeGreaterThanOrEqual(31);
-    expect(startSample.speedMps).toBeLessThan(40);
+    expect(startSample.speedMps).toBeGreaterThanOrEqual(36);
+    expect(startSample.speedMps).toBeLessThan(42);
     expect(startSample.fx).toEqual(ZERO_PODIUM_FLIGHT_FX);
 
-    const besideCar = flight.sample(0.25);
-    expect(besideCar.speedMps).toBeGreaterThan(startSample.speedMps);
-    expect(besideCar.speedMps).toBeLessThan(65);
-    // Passes right alongside the car laterally (heading = -pi/2 => car centerline is x = 350)
-    const minLateralPass = Math.min(
-      ...Array.from({ length: 16 }, (_, i) => {
-        const p = flight.sample(0.1 + i * 0.04).position;
-        return Math.hypot(p[0] - 350, p[2] - 120);
-      }),
-    );
-    expect(minLateralPass).toBeGreaterThan(1.5);
-    expect(minLateralPass).toBeLessThan(7);
+    const midPass = flight.sample(0.5);
+    expect(midPass.speedMps).toBeGreaterThan(startSample.speedMps);
+    expect(midPass.speedMps).toBeLessThan(48);
+    expect(midPass.fx).toEqual(ZERO_PODIUM_FLIGHT_FX);
 
-    // Mid-flight street cruise hits >= 200 m/s at drone street height (< 15 m) with smooth flight FX
-    const mid = flight.sample(flight.duration * 0.45);
+    const endFirstSecond = flight.sample(0.95);
+    expect(endFirstSecond.speedMps).toBeLessThan(50);
+    expect(endFirstSecond.fx).toEqual(ZERO_PODIUM_FLIGHT_FX);
+
+    // Passes low on the LEFT side of the car (heading = -pi/2 => left vector is +X, car at x = 350)
+    const passSamples = Array.from({ length: 12 }, (_, i) => flight.sample(0.45 + i * 0.05));
+    const maxLeftOffset = Math.max(...passSamples.map((s) => s.position[0] - 350));
+    const maxHeightDuringPass = Math.max(...passSamples.map((s) => s.position[1] - 2.0));
+    expect(maxLeftOffset).toBeGreaterThan(2.5);
+    expect(maxLeftOffset).toBeLessThan(4.5);
+    expect(maxHeightDuringPass).toBeLessThan(2.2);
+
+    // After the 1 s car pass, drone accelerates to >= 200 m/s street cruise with smooth flight FX
+    const mid = flight.sample(flight.duration * 0.55);
     expect(mid.speedMps).toBeGreaterThanOrEqual(195);
     expect(mid.position[1]).toBeLessThan(15);
     expect(mid.fov).toBeGreaterThan(dest.fov + 5);
@@ -89,7 +100,7 @@ describe("podiumFlight", () => {
     expect(end.fx).toEqual(ZERO_PODIUM_FLIGHT_FX);
   });
 
-  it("ramps above 200 m/s on long cross-city routes while keeping the initial drone takeoff gentle", () => {
+  it("ramps above 200 m/s on long cross-city routes while keeping the initial first-second pass slow", () => {
     const dest = podiumWorldCameraPose(londonAnchor, podiumCameraFrame(1280, 720));
     const roadPath: Vec2[] = [
       [1000, 600],
@@ -108,8 +119,9 @@ describe("podiumFlight", () => {
     });
 
     expect(flight.cruiseSpeed).toBeGreaterThan(250);
-    expect(flight.duration).toBeLessThanOrEqual(4.5);
-    expect(flight.sample(0.25).speedMps).toBeLessThan(75);
+    expect(flight.duration).toBeLessThanOrEqual(5.4);
+    expect(flight.sample(0.25).speedMps).toBeLessThan(48);
+    expect(flight.sample(0.85).speedMps).toBeLessThan(55);
   });
 
   it("falls back cleanly without a roadPath and returns zero duration under reducedMotion", () => {

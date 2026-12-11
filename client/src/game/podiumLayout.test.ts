@@ -5,8 +5,11 @@ import {
   PODIUM_AUDIENCE_TOTAL,
   PODIUM_SLOTS,
   PODIUM_SPECTATOR_SLOTS,
+  WESTMINSTER_CAMERA_POS,
   WESTMINSTER_PODIUM_POS,
+  WESTMINSTER_SIGHTLINE_POS,
   clearOfPodiumDriftPaths,
+  inPodiumKeepout,
   podiumCameraFrame,
   podiumCameraShot,
   podiumCarDriftPose,
@@ -106,9 +109,22 @@ describe("podiumLayout", () => {
     expect(backVector.dot(toLandmark)).toBeGreaterThan(0.999);
     expect(ELIZABETH_TOWER_AT.lat).toBeCloseTo(51.50073);
 
+    const keepouts = podiumKeepouts({
+      landmarks: [{ id: "big-ben", name: "Big Ben", position: [100, -560] }],
+    });
+    expect(keepouts).toHaveLength(3);
     expect(
-      podiumKeepouts({ landmarks: [{ id: "big-ben", name: "Big Ben", position: [100, -560] }] }),
-    ).toHaveLength(2);
+      inPodiumKeepout(WESTMINSTER_PODIUM_POS[0], WESTMINSTER_PODIUM_POS[1], 0.5, keepouts),
+    ).toBe(true);
+    expect(
+      inPodiumKeepout(WESTMINSTER_CAMERA_POS[0], WESTMINSTER_CAMERA_POS[1], 0.5, keepouts),
+    ).toBe(true);
+    expect(
+      inPodiumKeepout(WESTMINSTER_SIGHTLINE_POS[0], WESTMINSTER_SIGHTLINE_POS[1], 0.5, keepouts),
+    ).toBe(true);
+    // Mid-corridor ad post / phone box between camera and podium must be excluded
+    expect(inPodiumKeepout(-5.4, -596.7, 1.0, keepouts)).toBe(true);
+    expect(inPodiumKeepout(200, 200, 1.0, keepouts)).toBe(false);
     expect(podiumKeepouts({ landmarks: [{ id: "yard", name: "Yard", position: [0, 0] }] })).toEqual(
       [],
     );

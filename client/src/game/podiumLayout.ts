@@ -2,7 +2,13 @@ import { projectLatLon, wrapAngle, type CityData, type Vec2 } from "@taxiworld/s
 
 export const WESTMINSTER_PODIUM_POS: Vec2 = [2, -598];
 export const WESTMINSTER_CAMERA_POS: Vec2 = [-10.5, -599.6];
+export const WESTMINSTER_SIGHTLINE_POS: Vec2 = [24, -594.5];
 export const ELIZABETH_TOWER_AT = { lat: 51.50073, lon: -0.12462 } as const;
+
+export interface PodiumKeepout {
+  position: Vec2;
+  radius: number;
+}
 
 export interface PodiumAnchor {
   x: number;
@@ -390,15 +396,29 @@ export function resolvePodiumAnchor(
   };
 }
 
-/** Reserves Westminster street/camera space so street props never block the podium or Big Ben view. */
-export function podiumKeepouts(
-  city: Pick<CityData, "landmarks">,
-): { position: Vec2; radius: number }[] {
+/** Reserves Westminster podium, camera corridor, and Big Ben sightline so street props never block the view. */
+export function podiumKeepouts(city: Pick<CityData, "landmarks">): PodiumKeepout[] {
   if (!city.landmarks.some((landmark) => landmark.id === "big-ben")) return [];
   return [
-    { position: WESTMINSTER_PODIUM_POS, radius: 15 },
-    { position: WESTMINSTER_CAMERA_POS, radius: 7 },
+    { position: WESTMINSTER_PODIUM_POS, radius: 17 },
+    { position: WESTMINSTER_CAMERA_POS, radius: 12 },
+    { position: WESTMINSTER_SIGHTLINE_POS, radius: 11 },
   ];
+}
+
+/** Returns true when a prop disc at `(x, y)` with `radius` overlaps any podium keepout zone. */
+export function inPodiumKeepout(
+  x: number,
+  y: number,
+  radius: number,
+  keepouts: readonly PodiumKeepout[],
+): boolean {
+  for (const zone of keepouts) {
+    if (Math.hypot(x - zone.position[0], y - zone.position[1]) < zone.radius + radius) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Computes the local car drift-in pose at elapsed podium seconds for staggered #1 -> #2 -> #3 entry. */

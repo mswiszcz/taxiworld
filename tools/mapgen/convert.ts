@@ -1237,6 +1237,12 @@ export function convertCity(
     ...authored,
     ...perimeter.blockades,
   ];
+  const isExcludedAdSlot = (slot: { kind: string; position: Vec2 }) =>
+    slot.kind !== "wall" &&
+    (overlay.excludeAdSlots ?? []).some(
+      ({ position, radius }) =>
+        Math.hypot(slot.position[0] - position[0], slot.position[1] - position[1]) < radius + 1.5,
+    );
   const placements = generateAdSlots(
     {
       roads: cityRoads,
@@ -1249,7 +1255,7 @@ export function convertCity(
       advertising: advertisingNodes(advertising, project),
     },
     history?.adSlots,
-  );
+  ).filter((slot) => !isExcludedAdSlot(slot));
   const { adSlots, nextAdSlotId } = assignSlotIds(placements, history);
 
   return {
