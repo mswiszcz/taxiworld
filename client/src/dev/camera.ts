@@ -222,6 +222,7 @@ async function start(): Promise<void> {
       city.areas,
       params.car ?? "cabbie",
       params.exhaust ?? 0,
+      params.power,
     );
   if (actors) {
     if (params.mood) actors.setMood(MOOD_VISUALS[params.mood]);

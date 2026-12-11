@@ -1,4 +1,6 @@
 import {
+  KAIJU_VISUAL_SCALE,
+  RC_VISUAL_SCALE,
   defaultPersona,
   encodePersona,
   type Area,
@@ -6,7 +8,9 @@ import {
   type CityEvent,
   type CollisionWorld,
   type CustomerView,
+  type EffectKind,
   type Road,
+  type TrapView,
 } from "@taxiworld/shared";
 import { Group, Texture, Vector3 } from "three";
 import { DEFAULT_LOOK } from "../game/cabLook.ts";
@@ -22,7 +26,7 @@ import type { TrafficPose } from "../render/trafficPoses.ts";
 import type { StreetLife } from "../render/streetLife.ts";
 import type { QualityProfile } from "../render/quality.ts";
 import { WorldView, type Jumper, type WorldViewFrame } from "../render/worldView.ts";
-import type { CameraShot } from "./cameraParams.ts";
+import type { CameraShot, PowerPreview } from "./cameraParams.ts";
 
 type Placement = readonly [x: number, y: number, heading: number];
 
@@ -108,6 +112,7 @@ export function cameraActors(
   areas: readonly Area[],
   car: CarId,
   exhaust: number,
+  power?: PowerPreview,
 ) {
   const tableau = TABLEAUX[shot];
   const parked = placed(world, tableau.cab);
@@ -121,6 +126,10 @@ export function cameraActors(
   });
   rig.root.position.set(cab.x, cab.z, -cab.y);
   rig.root.rotation.y = cab.heading;
+  const previewEffect: EffectKind | undefined = power && power !== "traps" ? power : undefined;
+  const rigScale =
+    previewEffect === "rc" ? RC_VISUAL_SCALE : previewEffect === "kaiju" ? KAIJU_VISUAL_SCALE : 1;
+  rig.root.scale.setScalar(rigScale);
   if (tableau.passenger) rig.swingDoor();
   rig.seat(tableau.rider ? [tableau.rider] : []);
   rig.update(0.35, {
@@ -155,6 +164,47 @@ export function cameraActors(
     areas,
     streetLife.items,
   );
+  const cos = Math.cos(cab.heading);
+  const sin = Math.sin(cab.heading);
+  const previewSpeed =
+    previewEffect === "midas" || previewEffect === "overdrive" || previewEffect === "rc"
+      ? 18
+      : previewEffect === "driftStorm"
+        ? 16
+        : 0;
+  const previewSide = previewEffect === "driftStorm" ? 7 : 0;
+  const previewEffects: EffectKind[] = previewEffect ? [previewEffect] : [];
+  const previewTraps: TrapView[] =
+    power === "traps"
+      ? [
+          {
+            id: 1,
+            kind: "oilSlick",
+            x: cab.x - cos * 5.2 - sin * 2.4,
+            y: cab.y - sin * 5.2 + cos * 2.4,
+          },
+          {
+            id: 2,
+            kind: "rocketSpring",
+            x: cab.x - cos * 4.8 + sin * 2.4,
+            y: cab.y - sin * 4.8 - cos * 2.4,
+          },
+        ]
+      : [];
+  const settledMorph =
+    previewEffect === "rc" || previewEffect === "kaiju"
+      ? {
+          form: "cab" as const,
+          cabVisible: true,
+          busVisible: false,
+          scaleXZ: rigScale,
+          scaleY: rigScale,
+          lift: previewEffect === "kaiju" ? 0.72 : 0,
+          arrowLift: 0,
+          tagLift: 0,
+          swapped: false,
+        }
+      : undefined;
   const frame: WorldViewFrame = {
     eye,
     time: CAPTURE_TIME,
@@ -162,15 +212,16 @@ export function cameraActors(
     own: {
       ...cab,
       net: 0,
-      vx: 0,
-      vy: 0,
+      vx: cos * previewSpeed - sin * previewSide,
+      vy: sin * previewSpeed + cos * previewSide,
       car,
       persona: encodePersona(persona),
       tier: "plain",
-      effects: [],
+      effects: previewEffects,
       look: DEFAULT_LOOK,
       braking: shot === "pickup",
       frame: rig.body.matrixWorld,
+      morph: settledMorph,
     },
     remotes: tableau.rival
       ? [
@@ -182,7 +233,7 @@ export function cameraActors(
             car: "cabbie",
             persona: encodePersona(defaultPersona("female")),
             tier: "plain",
-            effects: [],
+            effects: previewEffects,
             look: { ...DEFAULT_LOOK, paint: "#395D8B" },
             passengers: tableau.rivalRider ? [tableau.rivalRider] : [],
           },
@@ -207,7 +258,15 @@ export function cameraActors(
         ]
       : [],
     parcels: [],
+    traps: previewTraps,
   };
+  if (previewEffect === "midas") {
+    const dt = 1 / 30;
+    for (let i = 12; i >= 1; i--) {
+      actors.update({ ...frame, time: CAPTURE_TIME - i * dt, dt });
+      actors.particles.update(dt, eye);
+    }
+  }
   actors.update(frame);
   const root = new Group().add(rig.root, actors.root);
   return {

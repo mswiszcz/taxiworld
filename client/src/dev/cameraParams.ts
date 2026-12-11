@@ -2,6 +2,7 @@ import {
   CAR_IDS,
   CITIES,
   CITY_MOODS,
+  EFFECT_KINDS,
   isCityMood,
   isDayKey,
   type CarId,
@@ -51,6 +52,9 @@ export const FX_STAGES = [
   "all",
 ] as const;
 export type FxStage = (typeof FX_STAGES)[number];
+
+export const POWER_PREVIEWS = [...EFFECT_KINDS, "traps"] as const;
+export type PowerPreview = (typeof POWER_PREVIEWS)[number];
 
 export type ProbeName =
   | "sunlitAsphalt"
@@ -114,6 +118,7 @@ export interface CameraParams {
   city: CityId;
   shot?: CameraShot;
   fx?: FxStage;
+  power?: PowerPreview;
   car?: CarId;
   exhaust?: number;
   blur?: number;
@@ -215,6 +220,10 @@ export function parseCameraParams(search: string): CameraParams {
   if (fx !== "none" && shot === "free") {
     throw new Error(`Camera fx "${fx}" needs a capture shot`);
   }
+  const power = choice(query, "power", ["none", ...POWER_PREVIEWS], "none");
+  if (power !== "none" && shot === "free") {
+    throw new Error(`Camera power "${power}" needs a capture shot`);
+  }
   const car = choice(query, "car", CAR_IDS, "cabbie");
   if (car !== "cabbie" && shot === "free") {
     throw new Error(`Camera car "${car}" needs a capture shot`);
@@ -238,6 +247,7 @@ export function parseCameraParams(search: string): CameraParams {
     city,
     ...(shot === "free" ? {} : { shot }),
     ...(fx === "none" ? {} : { fx }),
+    ...(power === "none" ? {} : { power }),
     ...(car === "cabbie" ? {} : { car }),
     ...(exhaust === 0 ? {} : { exhaust }),
     ...(blur > 0 ? { blur: clamp(blur, [0, 1]) } : {}),
@@ -269,6 +279,7 @@ export function cameraSearch(params: CameraParams): string {
   });
   if (params.shot) query.set("shot", params.shot);
   if (params.fx) query.set("fx", params.fx);
+  if (params.power) query.set("power", params.power);
   if (params.car) query.set("car", params.car);
   if (params.exhaust) query.set("exhaust", String(params.exhaust));
   if (params.blur) query.set("blur", round(params.blur));

@@ -1,8 +1,6 @@
 import {
   AdditiveBlending,
   BoxGeometry,
-  CircleGeometry,
-  CylinderGeometry,
   DoubleSide,
   Group,
   Matrix4,
@@ -15,9 +13,6 @@ import {
 } from "three";
 import {
   ITEM_COLORS,
-  ITEMS,
-  PICKUP_VISUAL_RADIUS,
-  PINBALL_EFFECT,
   forwardSpeedOf,
   type Area,
   type CabTier,
@@ -163,6 +158,7 @@ import { Walkers, type Placement } from "./walkers.ts";
 import type { LeashOwner } from "./fauna/fauna.ts";
 import { ParkCrowd, Strays, type ParkActivity } from "./parkCrowd.ts";
 import type { ScatterItem } from "./scatter.ts";
+import { PowerVfx } from "./vfx/powerVfx.ts";
 
 export interface CabPose {
   net: number;
@@ -420,10 +416,7 @@ export class WorldView {
   private readonly immuneShields: InstanceLayer;
   private readonly immuneShieldMatrix = new Matrix4();
   private readonly glows: InstanceLayer;
-  private readonly royalEscorts: InstanceLayer;
-  private readonly royalEscortMatrix = new Matrix4();
-  private readonly oilSlicks: InstanceLayer;
-  private readonly rocketSprings: InstanceLayer;
+  private readonly powers: PowerVfx;
   private readonly kerbPoints = new Map<number, Vec2>();
   private readonly kerbGroups = new Map<number, Vec2[]>();
   private readonly bodies = new Map<number, BodyDynamics>();
@@ -593,43 +586,11 @@ export class WorldView {
       ),
       {},
     );
-    this.royalEscorts = this.layer(
-      trafficGeometry("blackcab"),
-      this.own(
-        new MeshBasicMaterial({
-          color: ITEM_COLORS.royalEscort,
-          transparent: true,
-          opacity: 0.42,
-          depthWrite: false,
-          blending: AdditiveBlending,
-        }),
-      ),
-      { name: "royalEscort" },
-    );
-    this.oilSlicks = this.layer(
-      new CircleGeometry(ITEMS.oilSlick.radius, 24).rotateX(-Math.PI / 2),
-      this.own(
-        new MeshStandardMaterial({
-          color: "#1a1026",
-          roughness: 0.14,
-          metalness: 0.4,
-          transparent: true,
-          opacity: 0.9,
-        }),
-      ),
-      { name: "oilSlicks" },
-    );
-    this.rocketSprings = this.layer(
-      new CylinderGeometry(1.9, 2.3, 0.32, 16),
-      this.own(
-        new MeshStandardMaterial({
-          color: "#f97316",
-          emissive: "#f97316",
-          emissiveIntensity: 0.65,
-          roughness: 0.25,
-        }),
-      ),
-      { name: "rocketSprings" },
+    this.powers = new PowerVfx(
+      this.root,
+      (x, y) => ground.height(x, y),
+      this.particles,
+      this.reducedMotion,
     );
   }
 
@@ -650,6 +611,7 @@ export class WorldView {
     this.shadows.begin(frame.eye);
     this.halos.begin(frame.eye);
     this.busAds.begin();
+    this.powers.begin();
 
     this.activeBuses.clear();
     for (const cab of frame.remotes) this.drawCab(cab, frame, false);
@@ -678,6 +640,7 @@ export class WorldView {
     this.shadows.end();
     this.halos.end();
     this.busAds.end();
+    this.powers.end();
   }
 
   cheer(time: number): void {
@@ -714,6 +677,7 @@ export class WorldView {
     this.shadows.dispose();
     this.halos.dispose();
     this.busAds.dispose();
+    this.powers.dispose();
     this.particles.dispose();
     this.root.clear();
   }
@@ -835,82 +799,7 @@ export class WorldView {
         );
       }
     }
-    if (cab.effects.includes("magnet")) {
-      const pulse = 1 + Math.sin(frame.time * 6 + cab.net) * 0.08;
-      const scale = (ITEMS.magnet.coinRadius / PICKUP_VISUAL_RADIUS) * pulse;
-      this.customerRings.push(
-        cab.x,
-        this.ground.height(cab.x, cab.y) + 0.18,
-        -cab.y,
-        0,
-        scale,
-        ITEM_COLORS.magnet,
-      );
-    }
-    if (cab.effects.includes("royalEscort") || cab.effects.includes("sirenPlow")) {
-      const strobe = Math.floor(frame.time * 8) % 2 === 0 ? "#ef4444" : ITEM_COLORS.royalEscort;
-      const pulse = 1 + Math.sin(frame.time * 8 + cab.net) * 0.1;
-      this.parcelRings.push(cab.x, cab.z + 2.35, -cab.y, 0, 0.35 * pulse, strobe);
-      this.parcelRings.push(
-        cab.x,
-        this.ground.height(cab.x, cab.y) + 0.16,
-        -cab.y,
-        0,
-        1.25 * pulse,
-        cab.effects.includes("sirenPlow") ? "#ef4444" : ITEM_COLORS.royalEscort,
-      );
-    }
-    if (cab.effects.includes("soapy")) {
-      const pulse = 1 + Math.sin(frame.time * 9 + cab.net) * 0.1;
-      this.parcelRings.push(cab.x, cab.z + 0.2, -cab.y, 0, 1.15 * pulse, "#38bdf8");
-    }
-    if (cab.effects.includes("kaiju")) {
-      const pulse = 1 + Math.sin(frame.time * 6 + cab.net) * 0.1;
-      this.parcelRings.push(cab.x, cab.z + 0.25, -cab.y, 0, 1.8 * pulse, PINBALL_EFFECT.color);
-    }
-    if (cab.effects.includes("rc")) {
-      const pulse = 1 + Math.sin(frame.time * 8 + cab.net) * 0.1;
-      this.parcelRings.push(cab.x, cab.z + 0.16, -cab.y, 0, 0.75 * pulse, ITEM_COLORS.rc);
-    }
-    if (cab.effects.includes("pinball")) {
-      const pulse = 1 + Math.sin(frame.time * 10 + cab.net) * 0.1;
-      this.parcelRings.push(cab.x, cab.z + 0.55, -cab.y, 0, 1.15 * pulse, PINBALL_EFFECT.color);
-      this.parcelRings.push(cab.x, cab.z + 0.95, -cab.y, 0, 1.05 * pulse, PINBALL_EFFECT.color);
-    }
-    if (cab.effects.includes("tubeExpress")) {
-      const pulse = 1 + Math.sin(frame.time * 12 + cab.net) * 0.12;
-      this.parcelRings.push(cab.x, cab.z + 0.22, -cab.y, 0, 1.45 * pulse, ITEM_COLORS.tubeExpress);
-    }
-    if (cab.effects.includes("hyper") || cab.effects.includes("hyperGrip")) {
-      const pulse = 1 + Math.sin(frame.time * 10 + cab.net) * 0.12;
-      this.parcelRings.push(cab.x, cab.z + 0.18, -cab.y, 0, 1.2 * pulse, "#38bdf8");
-    }
-    if (cab.effects.includes("midas")) {
-      const pulse = 1 + Math.sin(frame.time * 9 + cab.net) * 0.1;
-      this.parcelRings.push(cab.x, cab.z + 0.2, -cab.y, 0, 1.15 * pulse, ITEM_COLORS.midas);
-      this.parcelRings.push(cab.x, cab.z + 0.7, -cab.y, 0, 1.05 * pulse, ITEM_COLORS.midas);
-    }
-    if (cab.effects.includes("royalEscort")) {
-      for (const side of [-1, 1] as const) {
-        const hoverBob = 0.06 + Math.sin(frame.time * 6 + cab.net + side) * 0.06;
-        this.royalEscortMatrix
-          .makeTranslation(cab.x, cab.z + hoverBob, -cab.y)
-          .multiply(this.step.makeRotationY(yaw))
-          .multiply(
-            this.step.makeTranslation(
-              -ITEMS.royalEscort.wingBack,
-              0,
-              ITEMS.royalEscort.wingSide * side,
-            ),
-          );
-        this.royalEscorts.pushMatrix(this.royalEscortMatrix);
-      }
-    }
-    if (cab.effects.includes("driftStorm")) {
-      const pulse = 1 + Math.sin(frame.time * 14 + cab.net) * 0.12;
-      this.parcelRings.push(cab.x, cab.z + 0.24, -cab.y, 0, 1.2 * pulse, ITEM_COLORS.driftStorm);
-      this.parcelRings.push(cab.x, cab.z + 0.75, -cab.y, 0, 1.05 * pulse, ITEM_COLORS.driftStorm);
-    }
+    this.powers.drawCab(cab, yaw, morph, frame.time, frame.dt);
     if (cab.tier === "royal") {
       const pulse = 1 + Math.sin(frame.time * 5 + cab.net) * 0.12;
       this.glows.push(cab.x, cab.z + 0.08, -cab.y, 0, pulse);
@@ -1756,17 +1645,7 @@ export class WorldView {
   }
 
   private drawTraps(frame: WorldViewFrame): void {
-    if (!frame.traps) return;
-    for (const trap of frame.traps) {
-      const z = this.ground.height(trap.x, trap.y);
-      if (trap.kind === "oilSlick") {
-        this.oilSlicks.push(trap.x, z + 0.08, -trap.y, 0, 1);
-      } else {
-        const pulse = 1 + Math.sin(frame.time * 6 + trap.id) * 0.08;
-        this.rocketSprings.push(trap.x, z + 0.18, -trap.y, 0, pulse);
-        this.parcelRings.push(trap.x, z + 0.12, -trap.y, 0, 1.15 * pulse, ITEM_COLORS.rocketSpring);
-      }
-    }
+    this.powers.drawTraps(frame.traps, frame.time);
   }
 
   private drawEmblem(
