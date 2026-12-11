@@ -11,14 +11,13 @@ const TONGUE = "#ff5c7a";
 const CYAN = "#2fd0ff";
 const CYAN_DEEP = "#189be0";
 const GO = "#3be37a";
-const GO_SHADE = "#1db95b";
-const GO_LIGHT = "#86f5b0";
 const ORANGE = "#ff8a00";
 const FLAME_OUTER = "#ff5722";
 const FLAME_CORE = "#ffe047";
 const STOP = "#ff4d5e";
 const STOP_SHADE = "#d92b44";
 const PURPLE = "#5b2bc2";
+const PURPLE_LIGHT = "#7d4ee6";
 const TEAL = "#22c78a";
 const TEAL_SHADE = "#169e6d";
 const TEA_DEEP = "#c96a12";
@@ -53,38 +52,39 @@ function roundStroke(d: string, stroke: string, strokeWidth: string): SvgShapeSp
 
 export const QUICK_CHAT_ICON_SHAPES: Readonly<Record<QuickChatId, readonly SvgShapeSpec[]>> = {
   yoink: [
-    // Snatch speed streaks
-    roundStroke("M5 13 L13 13", ORANGE, "3"),
-    roundStroke("M4 20 L10 20", CYAN, "2.8"),
-    roundStroke("M6 27 L12 27", ORANGE, "2.6"),
-    // Tilted cash stack (back + front bill + mint trim + gold strap + emblem)
-    flatPath("M21.5 15 L40.5 9 L44 20.5 L25 26.5 Z", GO_SHADE),
-    flatPath("M19 11.5 L38 5.5 L42 17.5 L23 23.5 Z", GO),
-    flatPath("M22 13 L36 8.5 L38.5 16 L24.5 20.5 Z", GO_LIGHT),
-    flatPath("M27.5 8.8 L32.2 7.3 L36.2 19.3 L31.5 20.8 Z", TAXI),
-    shape("circle", { cx: "31.8", cy: "14.1", r: "2.1", fill: FEATURE }),
-    // Plump grabbing yellow cabbie hand + curled fingers over the cash
+    // Borderless Taxiworld yellow round face + flat bottom-right shadow crescent
+    shape("circle", { cx: "23.5", cy: "25", r: "18.5", fill: TAXI }),
+    flatPath("M36.6 11.9 A18.5 18.5 0 0 1 10.4 38.1 A19 19 0 0 0 36.6 11.9 Z", TAXI_SHADE),
+    // Fluttering bandit mask tie tails on the right
+    flatPath("M39.5 18.5 L46.5 14.2 L44.6 19.6 L46.8 23.4 L39.5 22.2 Z", PURPLE),
+    // Bold purple bandit domino mask hugging the upper face
     flatPath(
-      "M11 33 C10 26.5, 13.5 21, 19.5 19.5 L23 18.5 C25.5 17.8, 27 20.8, 24.5 22 L21.5 23.4 L28 21.5 C31.5 20.5, 34 23.2, 32.8 26.8 L30.8 32.5 C29.4 36.2, 25.5 38.5, 20.5 38.5 L15.5 38.5 C12.5 38.5, 11.4 36, 11 33 Z",
-      TAXI,
+      "M5.2 20.5 C5.4 15.8, 11.2 14.2, 18 15.8 C20.8 16.5, 22.2 17.6, 23.5 17.6 C24.8 17.6, 26.2 16.5, 29 15.8 C35.8 14.2, 41.6 15.8, 41.8 20.5 C42 25.6, 36.4 28, 29.8 26.8 C26.8 26.2, 24.9 24.4, 23.5 24.4 C22.1 24.4, 20.2 26.2, 17.2 26.8 C10.6 28, 5 25.6, 5.2 20.5 Z",
+      PURPLE,
     ),
-    flatPath("M21 12.2 C20.5 9.2, 24.5 8.2, 25.4 11 L26.5 15 C27 17, 23 18, 22.2 15.8 Z", TAXI),
+    // Subtle top highlight rim on mask so it pops cleanly on dark wheel slots
+    roundStroke("M8.8 17.2 C12.5 15.8, 16.2 16.2, 19.2 17.2", PURPLE_LIGHT, "1.8"),
+    roundStroke("M27.8 17.2 C30.8 16.2, 34.5 15.8, 38.2 17.2", PURPLE_LIGHT, "1.8"),
+    // Sly side-glancing half-lidded cartoon eyes + sharp side-eye pupils
+    flatPath("M11 21.8 C12.2 18.6, 17.8 18.8, 19.2 21.6 C18 24.4, 12.2 24.4, 11 21.8 Z", WHITE),
+    flatPath("M27.8 21.4 C29.4 18.2, 35 18.2, 36 21.6 C34.8 24.4, 29 24.4, 27.8 21.4 Z", WHITE),
+    shape("circle", { cx: "16.8", cy: "21.6", r: "2.2", fill: FEATURE }),
+    shape("circle", { cx: "33.5", cy: "21.6", r: "2.2", fill: FEATURE }),
+    // Smug asymmetric brow accents on mask
+    roundStroke("M10.8 18.6 L19.4 20.2", FEATURE, "2.2"),
+    roundStroke("M27.6 19.8 L36 18", FEATURE, "2.2"),
+    // Mischievous lopsided toothy grin + coral tongue corner
     flatPath(
-      "M26.2 10.6 C25.8 7.6, 29.8 6.8, 30.6 9.6 L31.6 13.4 C32.2 15.4, 28.2 16.4, 27.4 14.2 Z",
-      TAXI,
+      "M14 31.8 C19.2 33.2, 27.6 32.4, 34 28.5 C33.8 35.8, 28.4 39.4, 22.2 39 C17.4 38.7, 14.6 36, 14 31.8 Z",
+      MOUTH,
     ),
-    flatPath("M31.2 9.2 C31 6.4, 34.8 5.8, 35.6 8.4 L36.4 12 C36.8 14, 33 14.8, 32.2 12.6 Z", TAXI),
-    // Flat cel palm shade
     flatPath(
-      "M30.8 25.5 C31.2 30.5, 27.2 35.5, 20.8 36.2 L13.5 36.2 C15.2 37.8, 17.8 38.5, 21.2 38.5 C26.2 38.5, 29.6 36, 31.2 32 L32.6 27.2 Z",
-      TAXI_SHADE,
+      "M15.6 32.4 C20.4 33.5, 27.4 32.8, 32.6 29.6 L31.8 33.4 C26.8 35.6, 20.4 35.8, 16.2 34.5 Z",
+      WHITE,
     ),
-    // Taxiworld purple cuff + checker accents
-    flatPath("M10.5 36 L27.5 36 L26 43.5 L12 43.5 Z", PURPLE),
-    shape("rect", { x: "14.5", y: "38.2", width: "3.4", height: "3.4", fill: TAXI }),
-    shape("rect", { x: "20.8", y: "38.2", width: "3.4", height: "3.4", fill: TAXI }),
-    // Comic snatch sparkle
-    flatPath("M41 25 L42.5 28.5 L46 30 L42.5 31.5 L41 35 L39.5 31.5 L36 30 L39.5 28.5 Z", TAXI),
+    flatPath("M20.2 36.4 C23 34.8, 26.8 35, 29 36.8 C26.8 38.6, 22.6 39, 20.2 36.4 Z", TONGUE),
+    // Gleaming emerald loot sparkle (top-left)
+    flatPath("M7.5 4.8 L8.9 8.2 L12.3 9.6 L8.9 11 L7.5 14.4 L6.1 11 L2.7 9.6 L6.1 8.2 Z", GO),
   ],
   rip: [
     // Cranium + jaw silhouette + right/bottom cel shade + brow gleam
@@ -191,45 +191,87 @@ export const QUICK_CHAT_ICON_SHAPES: Readonly<Record<QuickChatId, readonly SvgSh
     ),
   ],
   beep: [
-    // Red rubber squeeze bulb + cel shade + gloss
-    shape("circle", { cx: "11.8", cy: "35.2", r: "7.8", fill: STOP }),
-    flatPath("M17.3 29.7 A7.8 7.8 0 0 1 6.3 40.7 A8.2 8.2 0 0 0 17.3 29.7 Z", STOP_SHADE),
+    // Chunky squished red rubber squeeze bulb on the left
     shape("ellipse", {
-      cx: "9.4",
-      cy: "32.4",
-      rx: "2.4",
-      ry: "1.4",
+      cx: "10",
+      cy: "28.6",
+      rx: "7.6",
+      ry: "8.8",
+      fill: STOP,
+      transform: "rotate(-12 10 28.6)",
+    }),
+    flatPath(
+      "M15.2 22.2 C17.6 25.2, 17.8 30.2, 15.4 34 C13 37.4, 8.6 38, 5.2 35.8 C8.6 36.8, 12.4 35, 14.2 31.4 C15.8 28, 16 24.8, 15.2 22.2 Z",
+      STOP_SHADE,
+    ),
+    shape("ellipse", {
+      cx: "7.6",
+      cy: "24.4",
+      rx: "2.5",
+      ry: "1.5",
       fill: TONGUE,
-      transform: "rotate(-35 9.4 32.4)",
+      transform: "rotate(-30 7.6 24.4)",
     }),
-    // Flared golden brass horn cone + shaded lower facet
-    flatPath("M14.5 29.5 L26.5 14 L36 23.5 L20.5 35.5 Z", TAXI),
-    flatPath("M17.5 32.5 L31.2 18.8 L36 23.5 L20.5 35.5 Z", TAXI_SHADE),
-    // Bell rim + deep interior
+    // Dramatic concave flared golden brass trumpet horn sweeping right
+    flatPath(
+      "M15.4 23.8 C21 22, 25.6 16.8, 29.6 10.6 L34.2 35.4 C28.2 32.2, 22.2 30.4, 16.6 30.8 Z",
+      TAXI,
+    ),
+    // Lower cel-shaded brass facet
+    flatPath(
+      "M16.3 27.4 C22.3 26, 27.8 24.2, 31.8 23.2 L34.2 35.4 C28.2 32.2, 22.2 30.4, 16.6 30.8 Z",
+      TAXI_SHADE,
+    ),
+    // Bright brass highlight curve along top flare
+    roundStroke("M19.4 23.2 C23.2 21, 26.2 18, 28.8 14.2", TAXI_LIGHT, "2.2"),
+    // Purple Taxiworld collar band with 2 stacked yellow checker squares
+    flatPath("M13.6 22.8 L17.8 22 L19.6 31.8 L15.4 32.6 Z", PURPLE),
+    shape("rect", {
+      x: "15",
+      y: "23.8",
+      width: "2.7",
+      height: "2.7",
+      fill: TAXI,
+      transform: "rotate(-10 16.3 25.1)",
+    }),
+    shape("rect", {
+      x: "15.8",
+      y: "28.2",
+      width: "2.7",
+      height: "2.7",
+      fill: TAXI,
+      transform: "rotate(-10 17.1 29.5)",
+    }),
+    // Continuous flared brass bell rim + centered deep-plum mouth
     shape("ellipse", {
-      cx: "31.2",
-      cy: "18.8",
+      cx: "31.9",
+      cy: "23",
+      rx: "5",
+      ry: "12.6",
+      fill: TAXI_SHADE,
+      transform: "rotate(-10 31.9 23)",
+    }),
+    shape("ellipse", {
+      cx: "31.9",
+      cy: "23",
       rx: "3.8",
-      ry: "8.2",
-      fill: TAXI_LIGHT,
-      transform: "rotate(-45 31.2 18.8)",
+      ry: "10.8",
+      fill: TAXI,
+      transform: "rotate(-10 31.9 23)",
     }),
     shape("ellipse", {
-      cx: "31.6",
-      cy: "18.4",
-      rx: "2.2",
-      ry: "5.8",
+      cx: "32.1",
+      cy: "23",
+      rx: "2.3",
+      ry: "8.2",
       fill: FEATURE,
-      transform: "rotate(-45 31.6 18.4)",
+      transform: "rotate(-10 32.1 23)",
     }),
-    // Purple collar band + taxi stud
-    flatPath("M13.2 28.4 L16.2 25.4 L22.6 31.8 L19.6 34.8 Z", PURPLE),
-    shape("circle", { cx: "17.9", cy: "30.1", r: "1.4", fill: TAXI }),
-    // Comic sonic blast arcs & sparks
-    roundStroke("M35.5 9 C39.5 10.5, 41.5 14, 41 18.2", ORANGE, "3.2"),
-    roundStroke("M38 4.8 C43.5 7, 46 12.2, 45 18.8", CYAN, "3.2"),
-    roundStroke("M34 6.5 L35.8 3.5", TAXI, "2.8"),
-    roundStroke("M39.5 23.5 L44.2 24.5", ORANGE, "2.8"),
+    // Axis-aligned comic HONK blast waves + crisp red exclamation rays
+    roundStroke("M37.8 15.2 C40.4 18, 41 22, 39.8 26.2", ORANGE, "3.2"),
+    roundStroke("M41.2 11.2 C44.8 15.4, 45.6 21.8, 43.6 28.4", CYAN, "3.2"),
+    roundStroke("M37.4 9.6 L40.8 7", STOP, "2.9"),
+    roundStroke("M39.8 31.8 L43.4 33.4", STOP, "2.9"),
   ],
   crown: [
     // Borderless 3-peak golden cab crown + flat right facet
