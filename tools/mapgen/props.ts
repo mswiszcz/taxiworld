@@ -846,6 +846,18 @@ function smashableCandidates(site: PropSite): Candidate<SmashableProp>[] {
       ];
       ends.forEach(([end, toward], e) => {
         const angle = Math.atan2(toward[1] - end[1], toward[0] - end[0]);
+        const touchesDrivable = site.roads.some(
+          ({ item: other }) =>
+            other.kind !== "pedestrian" &&
+            !other.bridge &&
+            other.points.some(
+              (b, i) =>
+                i > 0 &&
+                distance(end, closestPointOnSegment(end, other.points[i - 1]!, b)) <=
+                  other.width / 2 + 3,
+            ),
+        );
+        const rank = hashUnit(osmId, 300 + e) * (touchesDrivable ? 0.2 : 1);
         for (let along = 1; along <= BOLLARD_REACH; along += BOLLARD_STEP) {
           const row = [-BOLLARD_GAP, 0, BOLLARD_GAP].map((lateral) =>
             offset(end, angle, along, lateral),
@@ -853,7 +865,7 @@ function smashableCandidates(site: PropSite): Candidate<SmashableProp>[] {
           if (row.some((point) => onCarriageway(site.roads, point, SMASHABLE_RADIUS.bollard))) {
             continue;
           }
-          for (const point of row) add("bollard", point, angle, hashUnit(osmId, 300 + e));
+          for (const point of row) add("bollard", point, angle, rank);
           break;
         }
       });

@@ -5,6 +5,7 @@ import {
   PAVEMENT,
   ROAD_STOP,
   buildPerimeter,
+  buildSmartClosures,
   findCrossings,
   innerRect,
   insertRoadStops,
@@ -244,5 +245,188 @@ describe("uncoveredCrossings", () => {
       bounds: BOUNDS,
     };
     expect(uncoveredCrossings(city)).toEqual([[EDGE, 0]]);
+  });
+
+  it("treats a crossing sealed upstream by an inward facing blockade as covered", () => {
+    const city = {
+      roads: [
+        road([
+          [0, 0],
+          [100, 0],
+        ]),
+      ],
+      props: [
+        { kind: "blockade" as const, position: [40, 0] as Vec2, heading: Math.PI, width: 12 },
+      ],
+      bounds: BOUNDS,
+    };
+    expect(uncoveredCrossings(city)).toEqual([]);
+  });
+});
+
+describe("buildSmartClosures", () => {
+  const loopRoads = (): Road[] => [
+    road([
+      [-40, -40],
+      [40, -40],
+    ]),
+    road([
+      [40, -40],
+      [40, 40],
+    ]),
+    road([
+      [40, 40],
+      [-40, 40],
+    ]),
+    road([
+      [-40, 40],
+      [-40, -40],
+    ]),
+  ];
+
+  it("pulls long boundary stubs back to the last cross-street and seals open flanks with ribbons", () => {
+    const stub = road([
+      [40, 0],
+      [100, 0],
+    ]);
+    // Split east side of loop at [40, 0] so [40, 0] is a real junction on the 2-core.
+    const roads: Road[] = [
+      road([
+        [-40, -40],
+        [40, -40],
+      ]),
+      road([
+        [40, -40],
+        [40, 0],
+        [40, 40],
+      ]),
+      road([
+        [40, 40],
+        [-40, 40],
+      ]),
+      road([
+        [-40, 40],
+        [-40, -40],
+      ]),
+      stub,
+    ];
+    const result = buildSmartClosures({ bounds: BOUNDS, roads, water: [] });
+    expect(result.blockades).toHaveLength(1);
+    const [blockade] = result.blockades;
+    expect(blockade!.position[0]).toBeGreaterThan(44);
+    expect(blockade!.position[0]).toBeLessThan(60);
+    expect(Math.abs(blockade!.heading)).toBeCloseTo(Math.PI, 2);
+    expect(result.ribbons.length).toBeGreaterThan(0);
+    expect(
+      uncoveredCrossings({ roads: result.roads, props: result.blockades, bounds: BOUNDS }),
+    ).toEqual([]);
+  });
+
+  it("stretches pulled-back strips to flanking buildings without adding ribbons", () => {
+    const roads: Road[] = [
+      road([
+        [-40, -40],
+        [40, -40],
+      ]),
+      road([
+        [40, -40],
+        [40, 0],
+        [40, 40],
+      ]),
+      road([
+        [40, 40],
+        [-40, 40],
+      ]),
+      road([
+        [-40, 40],
+        [-40, -40],
+      ]),
+      road([
+        [40, 0],
+        [100, 0],
+      ]),
+    ];
+    const buildings = [
+      {
+        footprint: [
+          [46, 7],
+          [80, 7],
+          [80, 20],
+          [46, 20],
+        ] as Vec2[],
+      },
+      {
+        footprint: [
+          [46, -20],
+          [80, -20],
+          [80, -7],
+          [46, -7],
+        ] as Vec2[],
+      },
+    ];
+    const result = buildSmartClosures({ bounds: BOUNDS, roads, water: [], buildings });
+    expect(result.blockades).toHaveLength(1);
+    expect(result.blockades[0]!.width).toBeGreaterThanOrEqual(14);
+    expect(result.ribbons).toEqual([]);
+  });
+
+  it("closes unconnectable dead-end service alleys while keeping through-service alleys and protected dead-ends open", () => {
+    const roads: Road[] = [
+      ...loopRoads(),
+      // Dead-end service bay off south edge
+      {
+        kind: "service",
+        width: 5,
+        bridge: false,
+        points: [
+          [0, -40],
+          [0, -70],
+        ],
+      },
+      // Through-service alley connecting south to north
+      {
+        kind: "service",
+        width: 5,
+        bridge: false,
+        points: [
+          [-15, -40],
+          [-15, 40],
+        ],
+      },
+      // Protected iconic dead-end
+      {
+        kind: "minor",
+        width: 8,
+        bridge: false,
+        name: "Downing Street",
+        points: [
+          [20, -40],
+          [20, -75],
+        ],
+      },
+    ];
+    // Add matching junction vertices along south and north edges
+    roads[0] = road([
+      [-40, -40],
+      [-15, -40],
+      [0, -40],
+      [20, -40],
+      [40, -40],
+    ]);
+    roads[2] = road([
+      [40, 40],
+      [-15, 40],
+      [-40, 40],
+    ]);
+    const result = buildSmartClosures({
+      bounds: BOUNDS,
+      roads,
+      water: [],
+      protectedNames: new Set(["Downing Street"]),
+    });
+    expect(result.blockades).toHaveLength(1);
+    expect(result.blockades[0]!.interior).toBe(true);
+    expect(result.blockades[0]!.position[0]).toBeCloseTo(0, 1);
+    expect(result.blockades[0]!.position[1]).toBeLessThan(-44);
   });
 });

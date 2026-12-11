@@ -1,5 +1,5 @@
 import type { BlockadeProp, CityData, RampProp, SmashableProp, Vec2 } from "./city.ts";
-import { blockadeSpan, isBlockade } from "./perimeter.ts";
+import { blockadeSpan } from "./perimeter.ts";
 import { pointInPolygon } from "./physics.ts";
 
 export const BLOCKADE_CONE_SETBACK = 2.4;
@@ -193,8 +193,7 @@ function cantileverWarningProps(city: CityData): SmashableProp[] {
 export function derivedSmashableProps(city: CityData): SmashableProp[] {
   const derived: SmashableProp[] = [...cantileverWarningProps(city)];
   for (const prop of city.props) {
-    if (isBlockade(prop)) derived.push(...blockadeConeProps(prop));
-    else if (prop.kind === "ramp" && prop.style === "bump") {
+    if (prop.kind === "ramp" && prop.style === "bump") {
       derived.push(...bumpSignProps(city, prop));
     }
   }

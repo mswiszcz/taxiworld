@@ -151,18 +151,37 @@ describe("derivedSmashableProps", () => {
 });
 
 describe("applyCityEvents", () => {
-  it("appends derived cones and signs even without events", () => {
+  it("appends bump signs without adding cones to permanent blockades", () => {
     const applied = applyCityEvents(city([BUMP, BLOCKADE]), []);
-    expect(applied.props).toHaveLength(2 + 2 + 5);
-    expect(applied.props.slice(2).map((prop) => prop.kind)).toEqual([
-      "bump_sign",
-      "bump_sign",
-      "cone",
-      "cone",
-      "cone",
-      "cone",
-      "cone",
-    ]);
+    expect(applied.props).toHaveLength(2 + 2);
+    expect(applied.props.slice(2).map((prop) => prop.kind)).toEqual(["bump_sign", "bump_sign"]);
+  });
+
+  it("still adds cones for dynamic road-closure event blockades", () => {
+    const shut = {
+      kind: "protest" as const,
+      street: null,
+      path: [
+        [-20, 0],
+        [20, 0],
+      ] as [number, number][],
+      roadWidth: 8,
+      ends: [
+        {
+          kind: "blockade" as const,
+          position: [-20, 0] as [number, number],
+          heading: Math.PI,
+          width: 8,
+        },
+        { kind: "blockade" as const, position: [20, 0] as [number, number], heading: 0, width: 8 },
+      ] as [BlockadeProp, BlockadeProp],
+      obstacles: [],
+    };
+    const applied = applyCityEvents(city([BLOCKADE]), [shut]);
+    const cones = applied.props.filter((prop) => prop.kind === "cone");
+    expect(cones).toHaveLength(
+      blockadeConeProps(shut.ends[0]).length + blockadeConeProps(shut.ends[1]).length,
+    );
   });
 
   it("places dense cones and facing ROAD ENDS signs before a cantilevered bridge entrance, clear of cross streets", () => {

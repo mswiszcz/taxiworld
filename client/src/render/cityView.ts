@@ -42,8 +42,10 @@ import {
   closureChunks,
   atlasMaterial,
   closureMaterial,
+  permanentBlockades,
   type ClosureModel,
 } from "./closures.ts";
+import { DeadEndStrips } from "./deadEndStrips.ts";
 import {
   buildBatchedLayer,
   buildTransformedBatchedLayer,
@@ -317,6 +319,7 @@ export class CityView {
   readonly streetLife: StreetLife;
   private readonly trims: StreetTrimView;
   private readonly ambience: Ambience;
+  private deadEndStrips: DeadEndStrips | undefined;
   private eventCrowd: EventCrowd | undefined;
   readonly staticShadow: StaticSunShadow;
   private readonly staticCasters = new Set<Object3D>();
@@ -1046,7 +1049,15 @@ export class CityView {
     this.propPositions = this.smashables.positions;
     this.root.add(this.smashables.root);
     this.staticShadow.applyToTree(this.smashables.root);
-    this.addClosures(city, events, models, { painted, packed }, minorShadows, ownsAssets);
+    this.addClosures(
+      city,
+      events,
+      models,
+      { painted, packed },
+      minorShadows,
+      ownsAssets,
+      quality.post === "full",
+    );
     this.addEventDressing(events, painted, FIGURE_CAPS[quality.name], minorShadows);
     const visibleAdSlots = city.adSlots.filter(
       (slot) =>
@@ -1209,6 +1220,7 @@ export class CityView {
     this.trims.update(camera);
     this.streetLife.cycleSignals(time);
     this.ambience.update(time);
+    this.deadEndStrips?.animate(time);
     this.eventCrowd?.animate(time, camera);
   }
 
@@ -1219,6 +1231,7 @@ export class CityView {
     this.streetLife.dispose();
     this.trims.dispose();
     this.ambience.dispose();
+    this.deadEndStrips?.dispose();
     this.eventCrowd?.dispose();
     this.ads.dispose();
     this.smashables.dispose();
@@ -1233,6 +1246,7 @@ export class CityView {
     materials: { painted: Material; packed: Material },
     shadows: boolean,
     ownsAssets: boolean,
+    bloom: boolean,
   ): void {
     const baked = new Map<ClosureModel, BufferGeometry>();
     const bakeOne = ownsAssets ? bakeSingle : cachedBakeSingle;
@@ -1248,6 +1262,13 @@ export class CityView {
         this.add(chunk, material, { cast: shadows, receive: true });
       }
     }
+    this.deadEndStrips = new DeadEndStrips(
+      permanentBlockades(city.props, events),
+      city.closureRibbons ?? [],
+      (x, y) => this.drawn.height(x, y),
+      bloom,
+    );
+    this.root.add(this.deadEndStrips.root);
     if (ownsAssets) {
       for (const geometry of baked.values()) geometry.dispose();
     }

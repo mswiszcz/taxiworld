@@ -1,4 +1,10 @@
-import { buildRoadLayout, type CityData, type Vec2 } from "@taxiworld/shared";
+import {
+  blockadeSpan,
+  buildRoadLayout,
+  isBlockade,
+  type CityData,
+  type Vec2,
+} from "@taxiworld/shared";
 import type { DebugMarker } from "./overlay.ts";
 
 const polyPts = (ring: readonly Vec2[]): string =>
@@ -75,6 +81,19 @@ export function renderDebugSvg(city: CityData, markers: readonly DebugMarker[] =
     parts.push(
       `<polyline points="${polyPts(edge.leftEdge)}" fill="none" stroke="#ffffff" stroke-width="0.45"/>`,
       `<polyline points="${polyPts(edge.rightEdge)}" fill="none" stroke="#ffffff" stroke-width="0.45"/>`,
+    );
+  }
+
+  for (const line of city.closureRibbons ?? []) {
+    parts.push(
+      `<polyline points="${polyPts(line)}" fill="none" stroke="#ff7b00" stroke-width="2" stroke-dasharray="4 3"/>`,
+    );
+  }
+  for (const prop of city.props) {
+    if (!isBlockade(prop)) continue;
+    const span = blockadeSpan(prop);
+    parts.push(
+      `<polyline points="${polyPts(span)}" fill="none" stroke="${prop.interior ? "#ff2d55" : "#d90429"}" stroke-width="3" stroke-linecap="round"/>`,
     );
   }
 

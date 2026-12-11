@@ -142,6 +142,7 @@ Physics, bridge decks and ramp surfaces built on this grid are described in [[Te
 - Skipped: footway, path, steps, cycleway and every other highway value; tunnels (they would draw roads through buildings), except street archways ([[#Street archways]]); `area=yes` pedestrian ways (they become plazas).
 - Bridge pieces of a road that also has tunnel pieces (same `name`) are dropped: with the tunnel skipped they would float as orphaned decks (e.g. the Strand Underpass).
 - Polylines are simplified with Douglas–Peucker at 0.4 m, except at **junction nodes** (a point shared by two or more kept road ways): the line is simplified piece by piece between them, so a side street meeting a straight road keeps its shared node. Before this, 219 London side streets ended on a road that had lost the node, so the client found no junction there and drew centre lines and no crossings through it.
+- **Arcade dead-end reconnection** (`bridgeDeadEndCuts` in `tools/mapgen/roadSimplify.ts`): after road simplification, interior drivable dead-end tips (outside `overlay.protectedDeadEnds`) search up to 105 m through filtered OSM connective ways (`pedestrian`, `footway`, `steps`, `cycleway`, non-tunnel `access=private|no`, `covered=yes`, and dropped `service` links — ignoring parallel sidewalks along existing streets) or up to 48 m across clear building/water-free geometric gaps (including pairing nearby facing dead-ends). Valid links are emitted as 5.5 m `pedestrian` **bollard-guarded cuts**: traffic stays off them, smashable entrance bollards guard their mouths (`props.ts`), and cabs can blast straight through them.
 - Road cleanup (`roads.ts`), after clipping, before the perimeter:
   1. **Way splits are merged** (`mergeContinuations`): where exactly two road ends meet and nothing else touches the node, ways with the same kind, width, bridge, one-way flag and name become one polyline (reversed as needed; one-way ways only head to tail). OSM splits a street wherever a tag changes (speed limit, lanes, surface); each split used to stop the markings for ~20 m and leave a notch in the asphalt. London: 1994 → 1342 roads.
   2. **Dangling ends are joined** (`snapDanglingEnds`): a road end that no other road uses and that lies inside another road's asphalt (closer than its half width, same bridge level) moves onto that road's centreline; the nearest vertex is reused when within 0.5 m, otherwise a vertex is inserted. These are OSM ways that stop next to a road without sharing a node (London 33, Westminster 5, Covent Garden 12, Soho 15 after step 1; 0 after).
@@ -240,17 +241,19 @@ Before → after (spawn points; off the main network / under 40 m open run / on 
 
 A spot is free when it lies inside the perimeter (2.5 m margin), is at least `BLOCKADE_KEEPOUT` (15 m) from every blockade, `CollisionWorld.isBlocked(x, y, 2.5)` is false, `isInWater` is false, the point is not inside any building footprint (wall checks alone miss the interior of large buildings that a road passes under), and no bridge deck rises more than `DECK_STEP` (1 m) above the terrain there. The last rule drops spots under a viaduct (Victoria Embankment under Waterloo Bridge) and on decks high over the river, so `createCarState(position, heading, world)` — which puts the car on the highest surface — is never ambiguous.
 
-### Perimeter
+### Perimeter & Dead-End Closures
 
-The playable city ends at a closed perimeter `PERIMETER_INSET` (5 m) inside `bounds` (`shared/src/perimeter.ts`, `tools/mapgen/perimeter.ts`):
+The playable city ends at a closed perimeter `PERIMETER_INSET` (5 m) inside `bounds` (`shared/src/perimeter.ts`, `tools/mapgen/perimeter.ts`), combined with 2-core pullback (`buildSmartClosures`) used by both mapgen and runtime districts (`shared/src/districts.ts`):
 
-- **Crossings**: every road segment (all kinds, bridges too) whose ends lie on different sides of the perimeter line.
-- **Blockades**: per side, each crossing claims a span of `(width/2 + 1.5 m pavement) / sin(angle)` (oblique roads at most 2.5× wider); overlapping spans (closer than 1 m, e.g. dual carriageways) merge into one. Each span becomes `{ kind: "blockade", position, heading, width }` on the perimeter line, `heading` pointing into the city, `width` along the line. They are appended after ramps and smashables in `props`.
-- **Road stops**: a vertex is inserted 6 m before (and, when it fits in the segment, 6 m after) every crossing, so the road graph and traffic lanes end close to the barrier.
-- **Hoarding**: `CityData.perimeter` holds the polylines of the perimeter line minus blockade spans and water (± 8 m bank margin, so panels never stand on the river wall). Corners join, a gap-free loop closes.
-- Blockades and hoarding are solid walls ([[Terrain and Physics#Ground|physics]]); `clampToBounds` stays as the last safety net.
+- **2-core pullback**: `buildSmartClosures` builds the player-drivable connectivity graph (`major`, `minor`, `service`, and bridged `pedestrian` cuts), protects `protectedDeadEnds`, cantilever jump bridges, active shortcuts, and district hotspots, and iteratively peels degree-1 dead-end trees.
+  - **Boundary dead-end branches** longer than the junction setback + 10 m are pulled back to their root junction on the 2-core (the last cross-street) rather than letting players drive 60–140 m into a map-edge wall; the road and buildings behind the strip remain visible as city backdrop while traffic, bots, spawns, and landmarks stay on the open side.
+  - **Interior dead-ends** that cannot reconnect (including all dead-end `service` bays, while through-connecting service alleys remain open) receive an `interior: true` `BlockadeProp` right at their junction mouth.
+- **Smart flank anchoring & open-flank ribbons**: Each pulled-back closure casts laterally left and right; when a building wall or water bank lies within 14 m, the strip stretches flush into the wall. On wide-open flanks (parks, plazas, riverfront), a sealing polyline is added to `CityData.closureRibbons` out to the nearest wall, water edge, or perimeter line without crossing open 2-core roads.
+- **Crossings & outer blockades**: boundary road crossings not already sealed upstream by a pulled-back closure receive a `BlockadeProp` on the perimeter line (`(width/2 + 1.5 m pavement) / sin(angle)`, merged within 1 m). Permanent blockades emit no warning cones (`derivedProps.ts`); only dynamic city-event shut stretches keep cones alongside physical barriers.
+- **Road stops & hoarding**: road stops are inserted 6 m before/after outer crossings; `CityData.perimeter` holds the hoarding polylines minus outer blockade spans, water (± 8 m bank margin), and building footprints.
+- Blockades, `closureRibbons`, and hoarding are solid walls ([[Terrain and Physics#Ground|physics]]); `clampToBounds` stays as the last safety net.
 
-London: 96 blockades, 99 hoarding lines, 5436 m of hoarding.
+London: 129 blockades (outer perimeter + pulled-back boundary + interior dead-end mouths), 34 closure ribbons, 135 hoarding lines (3842 m).
 
 ### Props
 

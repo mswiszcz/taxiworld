@@ -7,6 +7,7 @@ import {
   cityClosures,
   hoardingLayout,
   outwardEnds,
+  permanentBlockades,
   slopeAcross,
   type ClosurePlacement,
 } from "./closures.ts";
@@ -139,12 +140,14 @@ describe("cityClosures", () => {
   };
 
   describe("when the city props hold the event ends as copies", () => {
-    it("places each end's sign once, outside the stretch", () => {
-      const placements = cityClosures(structuredClone(shut.ends), structuredClone([shut]), []);
+    it("places each end's sign once, outside the stretch, and excludes permanent blockades from physical barriers", () => {
+      const props = [BLOCKADE, ...structuredClone(shut.ends)];
+      const placements = cityClosures(props, structuredClone([shut]), []);
       const signs = of(placements, "road_closed_sign");
       expect(signs).toHaveLength(2);
       expect(signs.map((sign) => sign.position[0]).sort((a, b) => a - b)[0]).toBeLessThan(0);
       expect(signs.map((sign) => sign.position[0]).sort((a, b) => a - b)[1]).toBeGreaterThan(24);
+      expect(permanentBlockades(props, structuredClone([shut]))).toEqual([BLOCKADE]);
     });
   });
 });

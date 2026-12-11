@@ -21,6 +21,7 @@ import {
   toRoads,
 } from "./convert.ts";
 import { signedArea } from "./geometry.ts";
+import { simplifyRoadNetwork } from "./roadSimplify.ts";
 import { MAX_SLOPE } from "./terrain.ts";
 import {
   METRES_PER_DEGREE,
@@ -907,5 +908,138 @@ describe("finishDeadEnds", () => {
     };
     const [, outEdge] = finishDeadEnds([trunk, edgeRoad], [], bounds);
     expect(outEdge!.deadEnd).toBeUndefined();
+  });
+
+  it("does not mark roads connecting into a bollard-guarded pedestrian cut as deadEnd", () => {
+    const avenue: Road = {
+      kind: "major",
+      width: 12,
+      bridge: false,
+      points: [
+        [-200, -100],
+        [-200, 100],
+      ],
+    };
+    const street: Road = {
+      kind: "minor",
+      width: 8,
+      bridge: false,
+      points: [
+        [-200, 0],
+        [-100, 0],
+      ],
+    };
+    const cut: Road = {
+      kind: "pedestrian",
+      width: 5.5,
+      bridge: false,
+      points: [
+        [-100, 0],
+        [-50, 0],
+      ],
+    };
+    const [, outStreet] = finishDeadEnds([avenue, street, cut], [], bounds);
+    expect(outStreet!.deadEnd).toBeUndefined();
+  });
+});
+
+describe("arcade dead-end reconnection", () => {
+  const bounds = { minX: -300, minY: -300, maxX: 300, maxY: 300 };
+
+  it("bridges a dead-end through multi-hop connective ways as a pedestrian cut and ignores parallel sidewalks", () => {
+    const sourced = (item: Road, osmId: number) => ({ item, osmId });
+    const roads = [
+      sourced(
+        {
+          kind: "major",
+          width: 12,
+          bridge: false,
+          points: [
+            [-200, -150],
+            [-200, 0],
+            [-200, 150],
+          ],
+        },
+        1,
+      ),
+      sourced(
+        {
+          kind: "major",
+          width: 12,
+          bridge: false,
+          points: [
+            [50, -150],
+            [50, 0],
+            [50, 150],
+          ],
+        },
+        2,
+      ),
+      sourced(
+        {
+          kind: "minor",
+          width: 8,
+          bridge: false,
+          name: "King Charles Street",
+          points: [
+            [-200, 0],
+            [-10, 0],
+          ],
+        },
+        3,
+      ),
+      // Dead-end blocked by building ahead, with a parallel OSM sidewalk alongside it (should NOT loop back!)
+      sourced(
+        {
+          kind: "minor",
+          width: 8,
+          bridge: false,
+          name: "Blocked Alley",
+          points: [
+            [-200, 80],
+            [-110, 80],
+          ],
+        },
+        4,
+      ),
+    ];
+    const connectiveLines: Vec2[][] = [
+      // Two-hop steps + footway linking King Charles Street tip (-10, 0) to major road at (50, 0)
+      [
+        [-10, 0],
+        [20, 0],
+      ],
+      [
+        [20, 0],
+        [50, 0],
+      ],
+      // Parallel sidewalk running right beside Blocked Alley (must be ignored)
+      [
+        [-110, 84],
+        [-200, 84],
+      ],
+    ];
+    const blocker: Vec2[] = [
+      [-102, 60],
+      [-70, 60],
+      [-70, 100],
+      [-102, 100],
+    ];
+    const out = simplifyRoadNetwork({
+      roads,
+      tunnelLines: [],
+      pedestrianLines: [],
+      connectiveLines,
+      buildings: [blocker],
+      parks: [],
+      plazas: [],
+      water: [],
+      bounds,
+    });
+    const cuts = out.filter((r) => r.item.kind === "pedestrian");
+    expect(cuts).toHaveLength(1);
+    expect(cuts[0]!.item.name).toBe("King Charles Street");
+    expect(cuts[0]!.item.points[0]).toEqual([-10, 0]);
+    expect(cuts[0]!.item.points.at(-1)).toEqual([50, 0]);
   });
 });

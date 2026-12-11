@@ -7,7 +7,7 @@ import type {
   SmashableProp,
   Vec2,
 } from "./city.ts";
-import { derivedSmashableProps } from "./derivedProps.ts";
+import { blockadeConeProps, derivedSmashableProps } from "./derivedProps.ts";
 import { dropoffPoints } from "./dropoff.ts";
 import {
   blockadeSpan,
@@ -418,7 +418,14 @@ export function applyCityEvents(city: CityData, events: readonly CityEvent[]): C
       ([x, y]) => !shut.some((event) => distanceToPath(x, y, event.path) < SHUT_SPAWN_KEEPOUT),
     ),
   };
-  return { ...withEvents, props: [...withEvents.props, ...derivedSmashableProps(withEvents)] };
+  return {
+    ...withEvents,
+    props: [
+      ...withEvents.props,
+      ...shut.flatMap((event) => event.ends.flatMap(blockadeConeProps)),
+      ...derivedSmashableProps(withEvents),
+    ],
+  };
 }
 
 function hashText(text: string): number {

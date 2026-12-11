@@ -490,7 +490,13 @@ describe("pickCityEvents past a shortcut", () => {
     () => {
       const day = days[0]!;
       const site = midpoint(pickCityEvents(londonCity, day).find(isShutEvent)!);
-      const city = { ...londonCity, shortcuts: [shortcutWith([farGate, gateAt(site), farGate])] };
+      const city = {
+        ...londonCity,
+        shortcuts: [
+          ...(londonCity.shortcuts ?? []),
+          shortcutWith([farGate, gateAt(site), farGate]),
+        ],
+      };
       expect(pickCityEvents(city, day)).toEqual(pickCityEvents(londonCity, day));
     },
     SETUP_TIMEOUT,

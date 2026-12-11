@@ -1,16 +1,14 @@
 import type { CityData, Road, Vec2 } from "./city.ts";
-import type { CityId, PublicCityId } from "./constants.ts";
+import { CITY_HOTSPOTS, type CityId, type PublicCityId } from "./constants.ts";
 import { projectLatLon, type LatLon } from "./landmarkSolids.ts";
 import { PARTY_MAPS } from "./party.ts";
 import {
+  buildSmartClosures,
   clipPolyline,
-  findCrossings,
-  insertRoadStops,
+  distanceToSegment,
   insidePerimeter,
-  innerRect,
   isBlockade,
-  perimeterLines,
-  placeBlockades,
+  nearBlockade,
 } from "./perimeter.ts";
 import { SCHOOL_LEVEL_ID, type DataLevelId, type LevelId, type PackLevelId } from "./school.ts";
 
@@ -128,29 +126,73 @@ export function districtBounds(
 
 const derivedCache = new WeakMap<CityData, Map<DistrictId, CityData>>();
 
+function onUnsealedRoad(point: Vec2, roads: readonly Road[], sealed: ReadonlySet<number>): boolean {
+  if (sealed.size === 0) return true;
+  let bestOpen = Infinity;
+  let bestSealed = Infinity;
+  for (let r = 0; r < roads.length; r++) {
+    const road = roads[r]!;
+    if (road.kind === "pedestrian") continue;
+    let best = Infinity;
+    for (let i = 1; i < road.points.length; i++) {
+      const d = distanceToSegment(point[0], point[1], road.points[i - 1]!, road.points[i]!);
+      if (d < best) best = d;
+    }
+    if (sealed.has(r)) bestSealed = Math.min(bestSealed, best);
+    else bestOpen = Math.min(bestOpen, best);
+  }
+  return bestOpen <= 2.5 || bestOpen <= bestSealed;
+}
+
 export function applyDistrict(base: CityData, id: CityId): CityData {
   if (!isDistrict(id)) return base;
   const cached = derivedCache.get(base)?.get(id);
   if (cached) return cached;
 
   const bounds = districtBounds(base.origin, id, base.bounds);
-  const rect = innerRect(bounds);
-  const crossings = findCrossings(base.roads, rect);
-  const blockades = placeBlockades(crossings, rect);
   const water = base.areas.filter((a) => a.kind === "water").map((a) => a.polygon);
-  const perimeter = perimeterLines(rect, blockades, water, base.buildings);
+  const shortcuts = base.shortcuts?.filter((shortcut) =>
+    shortcut.gates.every(
+      (gate) =>
+        insidePerimeter(bounds, gate.left[0], gate.left[1]) &&
+        insidePerimeter(bounds, gate.right[0], gate.right[1]),
+    ),
+  );
+  const hotspotIds = new Set(CITY_HOTSPOTS[id]);
+  const protectedPoints: Vec2[] = [
+    ...base.landmarks.filter((l) => hotspotIds.has(l.id)).map((l) => l.position),
+    ...(shortcuts ?? []).flatMap((s) => s.path),
+  ];
+
+  const closures = buildSmartClosures({
+    bounds,
+    roads: base.roads,
+    water,
+    buildings: base.buildings,
+    protectedPoints,
+    closeInteriorDeadEnds: false,
+  });
 
   const roads: Road[] = [];
-  for (let r = 0; r < base.roads.length; r++) {
-    const road = base.roads[r]!;
-    const roadCrossings = crossings.filter((c) => c.road === r);
-    const stopped = roadCrossings.length > 0 ? insertRoadStops(road, roadCrossings) : road;
+  for (const stopped of closures.roads) {
     if (stopped.bridge) {
       if (clipPolyline(stopped.points, bounds).length > 0) roads.push(stopped);
     } else {
       for (const points of clipPolyline(stopped.points, bounds)) roads.push({ ...stopped, points });
     }
   }
+
+  const keptInteriorBlockades = base.props.filter(
+    (prop) =>
+      isBlockade(prop) &&
+      prop.interior === true &&
+      insidePerimeter(bounds, prop.position[0], prop.position[1], 1) &&
+      onUnsealedRoad(prop.position, base.roads, closures.sealedRoadSegments) &&
+      !closures.blockades.some(
+        (b) => Math.hypot(b.position[0] - prop.position[0], b.position[1] - prop.position[1]) < 4,
+      ),
+  );
+  const blockades = [...keptInteriorBlockades, ...closures.blockades];
 
   const keptLandmarks = base.landmarks.filter(
     (landmark) =>
@@ -159,15 +201,17 @@ export function applyDistrict(base: CityData, id: CityId): CityData {
       landmark.position[1] >= bounds.minY &&
       landmark.position[1] <= bounds.maxY,
   );
-  const spawnPoints = base.spawnPoints.filter(([x, y]) => insidePerimeter(bounds, x, y));
-  const shortcuts = base.shortcuts?.filter((shortcut) =>
-    shortcut.gates.every(
-      (gate) =>
-        insidePerimeter(bounds, gate.left[0], gate.left[1]) &&
-        insidePerimeter(bounds, gate.right[0], gate.right[1]),
-    ),
+  const spawnPoints = base.spawnPoints.filter(
+    (point) =>
+      insidePerimeter(bounds, point[0], point[1]) &&
+      !nearBlockade(blockades, point[0], point[1]) &&
+      onUnsealedRoad(point, base.roads, closures.sealedRoadSegments),
   );
   const props = [...base.props.filter((prop) => !isBlockade(prop)), ...blockades];
+  const baseRibbons = (base.closureRibbons ?? []).filter((line) =>
+    line.some(([x, y]) => insidePerimeter(bounds, x, y)),
+  );
+  const closureRibbons = [...baseRibbons, ...closures.ribbons];
 
   const derived: CityData = {
     ...base,
@@ -179,7 +223,8 @@ export function applyDistrict(base: CityData, id: CityId): CityData {
     landmarks: keptLandmarks,
     spawnPoints,
     props,
-    perimeter,
+    perimeter: closures.perimeter,
+    ...(closureRibbons.length > 0 ? { closureRibbons } : {}),
     ...(base.shortcuts && { shortcuts }),
   };
 

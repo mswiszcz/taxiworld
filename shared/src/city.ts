@@ -93,6 +93,8 @@ export interface BlockadeProp {
   position: Vec2;
   heading: number;
   width: number;
+  /** True when placed inside the city bounds on a dead-end mouth (not on the outer perimeter). */
+  interior?: true;
 }
 
 export type Prop = RampProp | SmashableProp | BlockadeProp;
@@ -137,6 +139,7 @@ export interface CityData {
   terrain: Terrain;
   props: Prop[];
   perimeter: Vec2[][];
+  closureRibbons?: Vec2[][];
   adSlots: AdSlot[];
   nextAdSlotId?: number;
   shortcuts?: Shortcut[];

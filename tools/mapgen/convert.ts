@@ -654,6 +654,9 @@ export function finishDeadEnds(
   bounds: Rect,
 ): Road[] {
   const nonPed = roads.filter((r) => r.kind !== "pedestrian" && r.points.length >= 2);
+  const pedEnds = roads
+    .filter((r) => r.kind === "pedestrian" && !r.bridge && r.points.length >= 2)
+    .flatMap((r) => [r.points[0]!, r.points.at(-1)!]);
   const bridgeEnds = roads
     .filter((r) => r.bridge && r.points.length >= 2)
     .flatMap((r) => [r.points[0]!, r.points.at(-1)!]);
@@ -667,6 +670,7 @@ export function finishDeadEnds(
   const isInteriorDeadEnd = (road: Road, tip: Vec2): boolean => {
     if (!insideBounds(tip)) return false;
     if (bridgeEnds.some((be) => Math.hypot(be[0] - tip[0], be[1] - tip[1]) < 5)) return false;
+    if (pedEnds.some((pe) => Math.hypot(pe[0] - tip[0], pe[1] - tip[1]) < 2.5)) return false;
     for (const other of nonPed) {
       if (other === road) continue;
       const reach = other.width / 2 + road.width / 2 + 2;
@@ -948,8 +952,10 @@ export function convertCity(
     "living_street",
     "service",
   ]);
+  const CONNECTIVE_HIGHWAYS = new Set(["footway", "steps", "cycleway"]);
   const tunnelLines: Vec2[][] = [];
   const pedestrianLines: Vec2[][] = [];
+  const connectiveLines: Vec2[][] = [];
   const roadWays = [
     ...elements.flatMap((element) => {
       if (element.type !== "way") return [];
@@ -984,7 +990,20 @@ export function convertCity(
         pedestrianLines.push(...clipPolyline(line, bounds).map((p) => roundPoints(p)));
       }
       const road = classifyRoad(tags, element.id, keepWays);
-      if (!road || (road.bridge && road.name && tunnelledNames.has(road.name))) return [];
+      if (!road) {
+        const hw = tags.highway ?? "";
+        const surfaceCandidate =
+          (CONNECTIVE_HIGHWAYS.has(hw) || VEHICULAR_HIGHWAYS.has(hw)) &&
+          tags.area !== "yes" &&
+          tags.indoor !== "yes" &&
+          !isYes(tags.bridge) &&
+          (isArchway(tags) || !isYes(tags.tunnel));
+        if (surfaceCandidate) {
+          connectiveLines.push(...clipPolyline(line, bounds).map((p) => roundPoints(p)));
+        }
+        return [];
+      }
+      if (road.bridge && road.name && tunnelledNames.has(road.name)) return [];
       if (tags.oneway === "-1") line.reverse();
       return [{ road, line, osmId: element.id }];
     }),
@@ -1076,6 +1095,7 @@ export function convertCity(
     roads: rawWays,
     tunnelLines,
     pedestrianLines,
+    connectiveLines,
     buildings: estateFootprints.map((f) => f.footprint),
     parks,
     plazas,
@@ -1125,7 +1145,12 @@ export function convertCity(
     simplifiedRoads,
     resolved.map((building) => building.footprint),
   );
-  const perimeter = buildPerimeter(bounds, roads, water);
+  const perimeter = buildPerimeter(bounds, roads, water, {
+    buildings: resolved,
+    protectedNames: new Set(overlay.protectedDeadEnds ?? []),
+    protectedPoints: overlay.shortcuts.flatMap((s) => s.path),
+    closeInteriorDeadEnds: true,
+  });
   const { terrain, rawMin, rawMax } = buildTerrain(
     bounds,
     (point) => elevation(unproject(point)),
@@ -1176,6 +1201,7 @@ export function convertCity(
     terrain,
     props: perimeter.blockades,
     perimeter: perimeter.lines,
+    closureRibbons: perimeter.ribbons,
   });
   const shortcuts = overlay.shortcuts.map(buildShortcut);
   const { busStops, signals, roadsWithCrossings } = extractStreetElements(
@@ -1193,14 +1219,16 @@ export function convertCity(
     ...road,
     item: cityRoads[k]!,
   }));
+  const openRoads = cityRoads.filter((_, k) => !perimeter.sealedRoads.has(k));
+  const openSourcedRoads = sourcedRoads.filter((_, k) => !perimeter.sealedRoads.has(k));
   const landmarks = selectLandmarks(
     candidates,
     config.featuredLandmarks,
-    cityRoads,
+    openRoads.length > 0 ? openRoads : cityRoads,
     isFree,
     (message) => warnings.push(message),
   );
-  const spawnPoints = sampleSpawnPoints(cityRoads, isSpawnSite);
+  const spawnPoints = sampleSpawnPoints(openRoads.length > 0 ? openRoads : cityRoads, isSpawnSite);
   const authored = overlay.props.filter((prop) => {
     if (keepsDistance({ landmarks, spawnPoints }, prop)) return true;
     warnings.push(`Overlay ${prop.kind} at ${prop.position} crowds a landmark or spawn; dropped`);
@@ -1223,7 +1251,7 @@ export function convertCity(
     );
   const props: Prop[] = [
     ...generateProps({
-      roads: sourcedRoads,
+      roads: openSourcedRoads.length > 0 ? openSourcedRoads : sourcedRoads,
       areas: carvedAreas,
       landmarks,
       spawnPoints,
@@ -1273,6 +1301,7 @@ export function convertCity(
       terrain,
       props,
       perimeter: perimeter.lines,
+      ...(perimeter.ribbons.length > 0 ? { closureRibbons: perimeter.ribbons } : {}),
       adSlots,
       nextAdSlotId,
       ...(shortcuts.length > 0 ? { shortcuts } : {}),

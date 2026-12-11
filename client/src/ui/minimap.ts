@@ -1,5 +1,6 @@
 import {
   blockadeSpan,
+  isBlockade,
   isShutEvent,
   type CityData,
   type CityEvent,
@@ -606,9 +607,55 @@ export class Minimap {
       for (const point of road.points) context.lineTo(...project(point));
       context.stroke();
     }
+    this.strokePermanentClosures(context, frame, markerScale);
     this.strokeEvents(context, frame, markerScale);
     this.strokeShortcuts(context, frame, markerScale);
     return canvas;
+  }
+
+  private strokePermanentClosures(
+    context: CanvasRenderingContext2D,
+    frame: MapFrame,
+    markerScale: number,
+  ): void {
+    const project = (point: Vec2) => toFramePoint(frame, point);
+    const palette = minimapColors(this.colorblind);
+    const eventKeys = new Set(
+      this.events
+        .filter(isShutEvent)
+        .flatMap((event) =>
+          event.ends.map((b) => `${b.position[0]},${b.position[1]},${b.heading},${b.width}`),
+        ),
+    );
+    const permanent = (this.city.props ?? [])
+      .filter(isBlockade)
+      .filter((b) => !eventKeys.has(`${b.position[0]},${b.position[1]},${b.heading},${b.width}`));
+    if (permanent.length === 0 && (this.city.closureRibbons?.length ?? 0) === 0) return;
+
+    context.setLineDash([]);
+    context.lineCap = "round";
+    if ((this.city.closureRibbons?.length ?? 0) > 0) {
+      context.strokeStyle = palette.eventShut;
+      context.lineWidth = Math.max(1.2, 1.5 * markerScale);
+      for (const line of this.city.closureRibbons ?? []) {
+        context.beginPath();
+        for (const point of line) context.lineTo(...project(point));
+        context.stroke();
+      }
+    }
+    for (const blockade of permanent) {
+      const span = blockadeSpan(blockade);
+      context.strokeStyle = INK;
+      context.lineWidth = (EVENT_END_WIDTH + 1.5) * markerScale;
+      context.beginPath();
+      for (const point of span) context.lineTo(...project(point));
+      context.stroke();
+      context.strokeStyle = palette.eventShut;
+      context.lineWidth = EVENT_END_WIDTH * markerScale;
+      context.beginPath();
+      for (const point of span) context.lineTo(...project(point));
+      context.stroke();
+    }
   }
 
   private strokeEvents(

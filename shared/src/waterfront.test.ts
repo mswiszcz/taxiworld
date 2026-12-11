@@ -242,7 +242,12 @@ describe("Waterfront", () => {
 });
 
 describe("the london promenade", () => {
-  const world = new CollisionWorld(london as CityData);
+  // Probe the promenade ground mesh without boundary closure walls blocking historical spots.
+  const world = new CollisionWorld({
+    ...(london as CityData),
+    props: [],
+    closureRibbons: [],
+  });
   const drive = (route: Vec2[]): number => {
     const [[ax, ay], [bx, by]] = route as [Vec2, Vec2];
     const car = createCarState([ax, ay], Math.atan2(by - ay, bx - ax), world);

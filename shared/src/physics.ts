@@ -68,7 +68,12 @@ export interface Ground extends SurfacePoint {
 }
 
 export type WorldSource = Pick<CityData, "bounds" | "buildings" | "areas" | "roads"> &
-  Partial<Pick<CityData, "terrain" | "props" | "perimeter" | "adSlots" | "sourceBounds">>;
+  Partial<
+    Pick<
+      CityData,
+      "terrain" | "props" | "perimeter" | "closureRibbons" | "adSlots" | "sourceBounds"
+    >
+  >;
 
 interface Segment {
   ax: number;
@@ -487,7 +492,7 @@ export class CollisionWorld {
       this.buildingPolygons.push(building.footprint);
       forEachEdge(building.footprint, (a, b) => this.addWall(a, b, bTop));
     }
-    for (const line of city.perimeter ?? []) {
+    for (const line of [...(city.perimeter ?? []), ...(city.closureRibbons ?? [])]) {
       for (let i = 1; i < line.length; i++) this.addWall(line[i - 1]!, line[i]!);
     }
     for (const spot of fountainSpots(city.areas)) {

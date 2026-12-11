@@ -83,21 +83,22 @@ export function outwardEnds({ ends: [first, last] }: CityEvent): [BlockadeProp, 
 const blockadeKey = ({ position: [x, y], heading, width }: BlockadeProp): string =>
   [x, y, heading, width].join(",");
 
-export function cityClosures(
+export function permanentBlockades(
   props: readonly Prop[],
+  events: readonly CityEvent[],
+): BlockadeProp[] {
+  const shut = events.filter(isShutEvent);
+  const eventEnds = new Set(shut.flatMap((event) => event.ends.map(blockadeKey)));
+  return props.filter(isBlockade).filter((blockade) => !eventEnds.has(blockadeKey(blockade)));
+}
+
+export function cityClosures(
+  _props: readonly Prop[],
   events: readonly CityEvent[],
   perimeter: readonly Vec2[][],
 ): ClosurePlacement[] {
   const shut = events.filter(isShutEvent);
-  const eventEnds = new Set(shut.flatMap((event) => event.ends.map(blockadeKey)));
-  return [
-    ...props
-      .filter(isBlockade)
-      .filter((blockade) => !eventEnds.has(blockadeKey(blockade)))
-      .flatMap(blockadeLayout),
-    ...shut.flatMap(outwardEnds).flatMap(blockadeLayout),
-    ...hoardingLayout(perimeter),
-  ];
+  return [...shut.flatMap(outwardEnds).flatMap(blockadeLayout), ...hoardingLayout(perimeter)];
 }
 
 export function hoardingLayout(lines: readonly Vec2[][]): ClosurePlacement[] {

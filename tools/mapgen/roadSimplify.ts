@@ -21,6 +21,7 @@ export interface SimplifyInput {
   roads: Sourced<Road>[];
   tunnelLines: readonly Vec2[][];
   pedestrianLines: readonly Vec2[][];
+  connectiveLines?: readonly Vec2[][];
   buildings: readonly Vec2[][];
   parks: readonly Vec2[][];
   plazas: readonly Vec2[][];
@@ -1841,10 +1842,548 @@ function matchBridgeApproachWidths(edges: GraphEdge[], bridges: readonly GraphEd
   });
 }
 
+const CUT_BRIDGE_OSM_MAX = 105;
+const CUT_BRIDGE_GEO_MAX = 48;
+const CUT_BRIDGE_SEED_DIST = 9;
+const CUT_BRIDGE_CLEARANCE = 1.8;
+const CUT_BRIDGE_WIDTH = 5.5;
+const CUT_BRIDGE_MIN_SPAN = 6;
+
+function segmentClearCorridor(
+  a: Vec2,
+  b: Vec2,
+  blocked: PolyIndex,
+  clearance: number,
+  endPad = 1.5,
+): boolean {
+  const len = dist(a, b);
+  if (len < 1e-4) return true;
+  const ux = (b[0] - a[0]) / len;
+  const uy = (b[1] - a[1]) / len;
+  const px = -uy;
+  const py = ux;
+  const steps = Math.max(3, Math.ceil(len / 1.5));
+  const offsets = clearance > 0 ? [0, clearance, -clearance] : [0];
+  for (let k = 1; k < steps; k++) {
+    const along = (len * k) / steps;
+    if (along < endPad || along > len - endPad) continue;
+    const cx = a[0] + ux * along;
+    const cy = a[1] + uy * along;
+    for (const off of offsets) {
+      if (blocked.contains(cx + px * off, cy + py * off)) return false;
+    }
+  }
+  return true;
+}
+
+function nearBridgeDeck(pt: Vec2, bridges: readonly GraphEdge[], pad = 6): boolean {
+  for (const b of bridges) {
+    if (closestOnPolyline(pt, b.points).dist <= b.width / 2 + pad) return true;
+  }
+  return false;
+}
+
+function segmentCrossesBridge(a: Vec2, b: Vec2, bridges: readonly GraphEdge[]): boolean {
+  if (bridges.length === 0) return false;
+  const len = dist(a, b);
+  const steps = Math.max(2, Math.ceil(len / 4));
+  for (let k = 1; k <= steps; k++) {
+    const t = k / steps;
+    const pt: Vec2 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    if (nearBridgeDeck(pt, bridges, 4)) return true;
+  }
+  return false;
+}
+
+interface DeadEndTip {
+  edge: GraphEdge;
+  atStart: boolean;
+  end: Vec2;
+  outDir: Vec2;
+}
+
+/**
+ * Arcade-first reconnection pass: bridges interior dead-end tips through filtered OSM connective
+ * ways (pedestrian chains, steps, footways, private/covered gaps, driveways) or clear short
+ * geometric corridors as bollard-guarded `pedestrian` cut-throughs so players can blast through
+ * while traffic stays on regular streets.
+ */
+function bridgeDeadEndCuts(
+  surfaceEdges: GraphEdge[],
+  bridgeEdges: readonly GraphEdge[],
+  existingPeds: readonly Sourced<Road>[],
+  connectiveLines: readonly Vec2[][],
+  blocked: PolyIndex,
+  bounds: Rect,
+  protectedNames: ReadonlySet<string>,
+): { surfaceEdges: GraphEdge[]; cuts: Sourced<Road>[] } {
+  const nearEdge = (p: Vec2): boolean =>
+    p[0] <= bounds.minX + 15 ||
+    p[0] >= bounds.maxX - 15 ||
+    p[1] <= bounds.minY + 15 ||
+    p[1] >= bounds.maxY - 15;
+  const bridgeEnds = bridgeEdges.flatMap((b) => [b.points[0]!, b.points.at(-1)!]);
+  const nearBridgeEnd = (p: Vec2): boolean => bridgeEnds.some((be) => dist(p, be) <= 5);
+
+  const deg = new Map<string, number>();
+  for (const e of surfaceEdges) {
+    deg.set(keyOf(e.points[0]!), (deg.get(keyOf(e.points[0]!)) ?? 0) + 1);
+    deg.set(keyOf(e.points.at(-1)!), (deg.get(keyOf(e.points.at(-1)!)) ?? 0) + 1);
+  }
+
+  // Collect all interior degree-1 tips on drivable surface edges.
+  const tips: DeadEndTip[] = [];
+  for (const e of surfaceEdges) {
+    if (e.bridge || e.points.length < 2) continue;
+    if (e.name && protectedNames.has(e.name)) continue;
+    for (const atStart of [true, false]) {
+      const end = atStart ? e.points[0]! : e.points.at(-1)!;
+      const otherEnd = atStart ? e.points.at(-1)! : e.points[0]!;
+      if (
+        (deg.get(keyOf(end)) ?? 0) !== 1 ||
+        (deg.get(keyOf(otherEnd)) ?? 0) < 2 ||
+        nearEdge(end) ||
+        nearBridgeEnd(end)
+      ) {
+        continue;
+      }
+      const nb = atStart ? e.points[1]! : e.points.at(-2)!;
+      tips.push({ edge: e, atStart, end, outDir: unitVec(nb, end) });
+    }
+  }
+  if (tips.length === 0) return { surfaceEdges, cuts: [] };
+
+  // Check if an existing pedestrian road network already links a tip to another surface edge.
+  const alreadyLinkedViaPed = (tip: DeadEndTip): boolean => {
+    const startPeds = existingPeds.filter(
+      (p) => !p.item.bridge && closestOnPolyline(tip.end, p.item.points).dist <= 2.5,
+    );
+    if (startPeds.length === 0) return false;
+    const seen = new Set<Sourced<Road>>(startPeds);
+    const queue = [...startPeds];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const ep of [cur.item.points[0]!, cur.item.points.at(-1)!]) {
+        if (dist(ep, tip.end) >= CUT_BRIDGE_MIN_SPAN) {
+          for (const target of surfaceEdges) {
+            if (target === tip.edge || target.bridge) continue;
+            if (closestOnPolyline(ep, target.points).dist <= 2.5) return true;
+          }
+        }
+        for (const next of existingPeds) {
+          if (seen.has(next) || next.item.bridge) continue;
+          if (closestOnPolyline(ep, next.item.points).dist <= 2.0) {
+            seen.add(next);
+            queue.push(next);
+          }
+        }
+      }
+    }
+    return false;
+  };
+
+  // Build connective graph from all filtered OSM ways + pedestrian lines.
+  const connNodes: Vec2[] = [];
+  const connBuckets = new Map<string, number[]>();
+  const CELL = 4;
+  const connNodeOf = (pt: Vec2): number => {
+    const cx = Math.floor(pt[0] / CELL);
+    const cy = Math.floor(pt[1] / CELL);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const id of connBuckets.get(`${cx + dx},${cy + dy}`) ?? []) {
+          if (dist(connNodes[id]!, pt) <= 1.5) return id;
+        }
+      }
+    }
+    const id = connNodes.length;
+    const rounded: Vec2 = [round1(pt[0]), round1(pt[1])];
+    connNodes.push(rounded);
+    const bk = `${cx},${cy}`;
+    const list = connBuckets.get(bk);
+    if (list) list.push(id);
+    else connBuckets.set(bk, [id]);
+    return id;
+  };
+  // Pre-index surface edge bounding boxes for sidewalk filtering and landing queries.
+  const surfBoxes = surfaceEdges.map((edge) => {
+    const xs = edge.points.map((p) => p[0]);
+    const ys = edge.points.map((p) => p[1]);
+    return {
+      edge,
+      minX: Math.min(...xs),
+      maxX: Math.max(...xs),
+      minY: Math.min(...ys),
+      maxY: Math.max(...ys),
+    };
+  });
+  const isSidewalkOfSurface = (a: Vec2, b: Vec2): boolean => {
+    const mid: Vec2 = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+    const pad = 12;
+    for (const box of surfBoxes) {
+      if (box.edge.bridge) continue;
+      if (
+        mid[0] + pad < box.minX ||
+        mid[0] - pad > box.maxX ||
+        mid[1] + pad < box.minY ||
+        mid[1] - pad > box.maxY
+      ) {
+        continue;
+      }
+      const limit = box.edge.width / 2 + 5.0;
+      const ha = closestOnPolyline(a, box.edge.points);
+      const hm = closestOnPolyline(mid, box.edge.points);
+      const hb = closestOnPolyline(b, box.edge.points);
+      if (ha.dist <= limit && hm.dist <= limit && hb.dist <= limit) return true;
+    }
+    return false;
+  };
+  const connAdj: { to: number; cost: number }[][] = [];
+  const ensureAdj = (id: number) => {
+    while (connAdj.length <= id) connAdj.push([]);
+  };
+  for (const line of connectiveLines) {
+    if (line.length < 2) continue;
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1]!;
+      const b = line[i]!;
+      const segLen = dist(a, b);
+      if (segLen < 0.3 || segLen > 120) continue;
+      if (isSidewalkOfSurface(a, b)) continue;
+      if (!segmentClearCorridor(a, b, blocked, 1.5, 0.8)) continue;
+      if (segmentCrossesBridge(a, b, bridgeEdges)) continue;
+      const u = connNodeOf(a);
+      const v = connNodeOf(b);
+      if (u === v) continue;
+      ensureAdj(Math.max(u, v));
+      connAdj[u]!.push({ to: v, cost: segLen });
+      connAdj[v]!.push({ to: u, cost: segLen });
+    }
+  }
+  const connNodeSearch = (pt: Vec2, radius: number): number[] => {
+    const span = Math.ceil(radius / CELL);
+    const cx = Math.floor(pt[0] / CELL);
+    const cy = Math.floor(pt[1] / CELL);
+    const out: number[] = [];
+    for (let dx = -span; dx <= span; dx++) {
+      for (let dy = -span; dy <= span; dy++) {
+        for (const id of connBuckets.get(`${cx + dx},${cy + dy}`) ?? []) {
+          if (dist(connNodes[id]!, pt) <= radius) out.push(id);
+        }
+      }
+    }
+    return out;
+  };
+  const findSurfaceLanding = (
+    pt: Vec2,
+    excludeEdge: GraphEdge,
+    tipEnd: Vec2,
+    tipOtherEnd: Vec2,
+    maxDist: number,
+  ): { edge: GraphEdge; point: Vec2; dist: number } | undefined => {
+    let best: { edge: GraphEdge; point: Vec2; dist: number } | undefined;
+    for (const box of surfBoxes) {
+      if (box.edge === excludeEdge || box.edge.bridge) continue;
+      if (
+        pt[0] + maxDist < box.minX ||
+        pt[0] - maxDist > box.maxX ||
+        pt[1] + maxDist < box.minY ||
+        pt[1] - maxDist > box.maxY
+      ) {
+        continue;
+      }
+      const hit = closestOnPolyline(pt, box.edge.points);
+      if (hit.dist > maxDist) continue;
+      if (dist(tipEnd, hit.point) < CUT_BRIDGE_MIN_SPAN) continue;
+      // Never loop back to the junction where this dead-end already attaches.
+      if (dist(tipOtherEnd, hit.point) <= 12) continue;
+      if (!best || hit.dist < best.dist) {
+        best = {
+          edge: box.edge,
+          point: [round1(hit.point[0]), round1(hit.point[1])],
+          dist: hit.dist,
+        };
+      }
+    }
+    return best;
+  };
+
+  const cuts: Sourced<Road>[] = [];
+  const bridgedTips = new Set<DeadEndTip>();
+  const splitInsertions: { edge: GraphEdge; pt: Vec2 }[] = [];
+  let synthOsm = 910_000;
+
+  const overlapsExistingPed = (pts: readonly Vec2[]): boolean => {
+    const samples = samplePolylinePoints(pts, 4);
+    const allPeds = [...existingPeds, ...cuts];
+    for (const ped of allPeds) {
+      if (ped.item.bridge) continue;
+      let close = 0;
+      for (const sp of samples) {
+        if (closestOnPolyline(sp, ped.item.points).dist <= 5.0) close++;
+      }
+      if (close >= samples.length * 0.65) return true;
+    }
+    return false;
+  };
+
+  const markNearTipsBridged = (pt: Vec2) => {
+    for (const other of tips) {
+      if (dist(other.end, pt) <= 6.0) bridgedTips.add(other);
+    }
+  };
+
+  const overlapsSurfaceRoad = (pts: readonly Vec2[]): boolean => {
+    const samples = samplePolylinePoints(pts, 4);
+    const interior = samples.slice(1, -1);
+    if (interior.length === 0) return false;
+    let onSurf = 0;
+    for (const sp of interior) {
+      const hit = surfBoxes.some(
+        (box) =>
+          !box.edge.bridge &&
+          sp[0] + 12 >= box.minX &&
+          sp[0] - 12 <= box.maxX &&
+          sp[1] + 12 >= box.minY &&
+          sp[1] - 12 <= box.maxY &&
+          closestOnPolyline(sp, box.edge.points).dist <= box.edge.width / 2 + 2.5,
+      );
+      if (hit) onSurf++;
+    }
+    return onSurf >= Math.max(2, interior.length * 0.45);
+  };
+
+  const emitCut = (
+    tip: DeadEndTip,
+    rawPoints: Vec2[],
+    targetEdge?: GraphEdge,
+    landingPt?: Vec2,
+  ): boolean => {
+    const simplified = straightenPolylineSafe(rawPoints, 1.5, 1.5, blocked);
+    if (simplified.length < 2 || polylineLength(simplified) < CUT_BRIDGE_MIN_SPAN) return false;
+    if (overlapsSurfaceRoad(simplified)) return false;
+    // If an existing pedestrian street already covers most of this path (e.g. Adelaide St /
+    // Southampton St missing only a 5-10 m link at the far end), trim down to just the missing tail
+    // or snap the existing pedestrian road instead of drawing a parallel duplicate.
+    if (overlapsExistingPed(simplified)) {
+      const existing = existingPeds.find(
+        (p) => !p.item.bridge && closestOnPolyline(tip.end, p.item.points).dist <= 6.0,
+      );
+      if (existing && landingPt) {
+        const farEnd =
+          dist(existing.item.points[0]!, landingPt) <= dist(existing.item.points.at(-1)!, landingPt)
+            ? existing.item.points[0]!
+            : existing.item.points.at(-1)!;
+        const tailLen = dist(farEnd, landingPt);
+        if (
+          tailLen >= 1.5 &&
+          tailLen <= 25 &&
+          segmentClearCorridor(farEnd, landingPt, blocked, 1.5, 0.5) &&
+          !overlapsExistingPed([farEnd, landingPt])
+        ) {
+          cuts.push({
+            osmId: tip.edge.osmId || synthOsm++,
+            item: {
+              kind: "pedestrian",
+              width: CUT_BRIDGE_WIDTH,
+              bridge: false,
+              ...(tip.edge.name ? { name: tip.edge.name } : {}),
+              points: roundPoints([farEnd, landingPt]),
+            },
+          });
+          if (targetEdge) splitInsertions.push({ edge: targetEdge, pt: landingPt });
+          markNearTipsBridged(landingPt);
+          return true;
+        }
+      }
+      return false;
+    }
+    cuts.push({
+      osmId: tip.edge.osmId || synthOsm++,
+      item: {
+        kind: "pedestrian",
+        width: CUT_BRIDGE_WIDTH,
+        bridge: false,
+        ...(tip.edge.name ? { name: tip.edge.name } : {}),
+        points: roundPoints(simplified),
+      },
+    });
+    if (targetEdge && landingPt) splitInsertions.push({ edge: targetEdge, pt: landingPt });
+    if (landingPt) markNearTipsBridged(landingPt);
+    return true;
+  };
+
+  // Pass 1: Multi-hop Dijkstra over OSM connective tissue.
+  for (const tip of tips) {
+    if (bridgedTips.has(tip)) continue;
+    if (alreadyLinkedViaPed(tip)) {
+      bridgedTips.add(tip);
+      continue;
+    }
+    const seeds = connNodeSearch(tip.end, CUT_BRIDGE_SEED_DIST);
+    if (seeds.length === 0) continue;
+
+    const bestCost = new Map<number, number>();
+    const prevNode = new Map<number, number>();
+    const open: number[] = [];
+    for (const seed of seeds) {
+      const sp = connNodes[seed]!;
+      const d = dist(tip.end, sp);
+      if (
+        !segmentClearCorridor(tip.end, sp, blocked, 1.5, 0.8) ||
+        segmentCrossesBridge(tip.end, sp, bridgeEdges)
+      ) {
+        continue;
+      }
+      bestCost.set(seed, d);
+      open.push(seed);
+    }
+
+    let bestGoal: { node: number; totalCost: number; edge: GraphEdge; point: Vec2 } | undefined;
+
+    while (open.length > 0) {
+      let minIdx = 0;
+      let minCost = bestCost.get(open[0]!)!;
+      for (let i = 1; i < open.length; i++) {
+        const c = bestCost.get(open[i]!)!;
+        if (c < minCost) {
+          minCost = c;
+          minIdx = i;
+        }
+      }
+      const cur = open.splice(minIdx, 1)[0]!;
+      if (minCost > CUT_BRIDGE_OSM_MAX) break;
+      if (bestGoal && minCost >= bestGoal.totalCost) break;
+
+      const curPt = connNodes[cur]!;
+      const tipOtherEnd = tip.atStart ? tip.edge.points.at(-1)! : tip.edge.points[0]!;
+      if (dist(tip.end, curPt) >= CUT_BRIDGE_MIN_SPAN) {
+        const landing = findSurfaceLanding(
+          curPt,
+          tip.edge,
+          tip.end,
+          tipOtherEnd,
+          CUT_BRIDGE_SEED_DIST,
+        );
+        if (
+          landing &&
+          minCost + landing.dist <= CUT_BRIDGE_OSM_MAX &&
+          segmentClearCorridor(curPt, landing.point, blocked, 1.5, 0.8) &&
+          !segmentCrossesBridge(curPt, landing.point, bridgeEdges)
+        ) {
+          const total = minCost + landing.dist;
+          if (!bestGoal || total < bestGoal.totalCost) {
+            bestGoal = { node: cur, totalCost: total, edge: landing.edge, point: landing.point };
+          }
+        }
+      }
+
+      for (const { to, cost } of connAdj[cur] ?? []) {
+        const nextCost = minCost + cost;
+        if (nextCost > CUT_BRIDGE_OSM_MAX) continue;
+        if (nextCost < (bestCost.get(to) ?? Infinity)) {
+          bestCost.set(to, nextCost);
+          prevNode.set(to, cur);
+          open.push(to);
+        }
+      }
+    }
+
+    if (bestGoal) {
+      const chain: Vec2[] = [];
+      let cur: number | undefined = bestGoal.node;
+      while (cur !== undefined) {
+        chain.push(connNodes[cur]!);
+        cur = prevNode.get(cur);
+      }
+      chain.reverse();
+      const raw = roundPoints([tip.end, ...chain, bestGoal.point]);
+      emitCut(tip, raw, bestGoal.edge, bestGoal.point);
+      bridgedTips.add(tip);
+    }
+  }
+
+  // Pass 2a: Pair remaining nearby facing interior dead-ends (e.g. St. James's Place <-> Park Place).
+  const remaining = tips.filter((t) => !bridgedTips.has(t));
+  const pairs: { a: DeadEndTip; b: DeadEndTip; d: number }[] = [];
+  for (let i = 0; i < remaining.length; i++) {
+    const a = remaining[i]!;
+    for (let j = i + 1; j < remaining.length; j++) {
+      const b = remaining[j]!;
+      if (a.edge === b.edge) continue;
+      const d = dist(a.end, b.end);
+      if (d < CUT_BRIDGE_MIN_SPAN || d > CUT_BRIDGE_GEO_MAX) continue;
+      const ab = unitVec(a.end, b.end);
+      const dotA = ab[0] * a.outDir[0] + ab[1] * a.outDir[1];
+      const dotB = -ab[0] * b.outDir[0] - ab[1] * b.outDir[1];
+      if (dotA < -0.25 || dotB < -0.25) continue;
+      if (
+        !segmentClearCorridor(a.end, b.end, blocked, CUT_BRIDGE_CLEARANCE) ||
+        segmentCrossesBridge(a.end, b.end, bridgeEdges)
+      ) {
+        continue;
+      }
+      pairs.push({ a, b, d });
+    }
+  }
+  pairs.sort((x, y) => x.d - y.d);
+  for (const { a, b } of pairs) {
+    if (bridgedTips.has(a) || bridgedTips.has(b)) continue;
+    emitCut(a, [a.end, b.end]);
+    bridgedTips.add(a);
+    bridgedTips.add(b);
+  }
+
+  // Pass 2b: Forward geometric projection to another unobstructed surface road.
+  for (const tip of tips) {
+    if (bridgedTips.has(tip)) continue;
+    let best: { edge: GraphEdge; point: Vec2; d: number } | undefined;
+    for (const box of surfBoxes) {
+      if (box.edge === tip.edge || box.edge.bridge) continue;
+      if (
+        tip.end[0] + CUT_BRIDGE_GEO_MAX < box.minX ||
+        tip.end[0] - CUT_BRIDGE_GEO_MAX > box.maxX ||
+        tip.end[1] + CUT_BRIDGE_GEO_MAX < box.minY ||
+        tip.end[1] - CUT_BRIDGE_GEO_MAX > box.maxY
+      ) {
+        continue;
+      }
+      const probe: Vec2 = [tip.end[0] + tip.outDir[0] * 18, tip.end[1] + tip.outDir[1] * 18];
+      for (const candidatePt of [
+        closestOnPolyline(tip.end, box.edge.points).point,
+        closestOnPolyline(probe, box.edge.points).point,
+      ]) {
+        const pt: Vec2 = [round1(candidatePt[0]), round1(candidatePt[1])];
+        const d = dist(tip.end, pt);
+        if (d < CUT_BRIDGE_MIN_SPAN || d > CUT_BRIDGE_GEO_MAX) continue;
+        const dir = unitVec(tip.end, pt);
+        if (dir[0] * tip.outDir[0] + dir[1] * tip.outDir[1] < 0.35) continue;
+        if (
+          !segmentClearCorridor(tip.end, pt, blocked, CUT_BRIDGE_CLEARANCE) ||
+          segmentCrossesBridge(tip.end, pt, bridgeEdges)
+        ) {
+          continue;
+        }
+        if (!best || d < best.d) best = { edge: box.edge, point: pt, d };
+      }
+    }
+    if (best) {
+      emitCut(tip, [tip.end, best.point], best.edge, best.point);
+      bridgedTips.add(tip);
+    }
+  }
+
+  for (const { edge, pt } of splitInsertions) {
+    edge.points = insertPointOnPolyline(edge.points, pt);
+  }
+  return { surfaceEdges, cuts };
+}
+
 export function simplifyRoadNetwork({
   roads,
   tunnelLines,
   pedestrianLines,
+  connectiveLines = [],
   buildings,
   parks,
   plazas,
@@ -1960,5 +2499,16 @@ export function simplifyRoadNetwork({
   graph = splitAtSharedNodes(graph, nextId);
   graph = mergeDegreeTwo(graph, nextId, true);
 
-  return [...graph.map(toRoad), ...bridgeGraph.map(toRoad), ...pedRoads];
+  const bridged = bridgeDeadEndCuts(
+    graph,
+    bridgeGraph,
+    pedRoads,
+    [...pedestrianLines, ...connectiveLines],
+    blockedBuildingWater,
+    bounds,
+    protectedNames,
+  );
+  graph = splitAtSharedNodes(bridged.surfaceEdges, nextId);
+
+  return [...graph.map(toRoad), ...bridgeGraph.map(toRoad), ...pedRoads, ...bridged.cuts];
 }
