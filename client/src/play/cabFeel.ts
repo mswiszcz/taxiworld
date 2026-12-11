@@ -1,6 +1,7 @@
 import type { CarState, StepResult } from "@taxiworld/shared";
 import type { MusicPlayer } from "../audio/musicPlayer.ts";
 import type { ImpactKind, Sound } from "../audio/sound.ts";
+import { NEAR_CUTOFF, spatialCue } from "../audio/spatial.ts";
 import type { Pose } from "../net/interpolation.ts";
 import type { PunchKind } from "../render/suspension.ts";
 import { CabFxTracker, type CabFx, type CabFxInput } from "../render/vfx/cabFx.ts";
@@ -108,6 +109,15 @@ export class CabFeel {
     time?: number,
   ): void {
     this.scene.effects.closeShave?.(pose, grazed);
+    const pan = grazed
+      ? spatialCue(
+          grazed.x - pose.x,
+          grazed.y - pose.y,
+          Math.cos(pose.heading),
+          Math.sin(pose.heading),
+        )
+      : undefined;
+    this.sound.closeShave?.(pan ? { ...pan, gain: 1, cutoff: NEAR_CUTOFF } : undefined);
     if (time !== undefined) {
       this.quietNitroKickUntil = Math.max(
         this.quietNitroKickUntil,
@@ -149,11 +159,16 @@ export class CabFeel {
       };
     }
     const fx = this.tracker.update(input, dt);
+    if (fx.driftTierUp === 1 || fx.driftTierUp === 2) {
+      this.sound.driftTier?.(fx.driftTierUp);
+    }
     const overdriveOnset = input.overdrive && !this.wasOverdrive;
     const midHoldRefill = this.wasBoostHeld && !this.wasBoosting && Boolean(input.boostHeld);
+    const tappedEmptyBoost = Boolean(input.boostHeld) && !this.wasBoostHeld && !input.boosting;
     this.wasOverdrive = input.overdrive;
     this.wasBoostHeld = Boolean(input.boostHeld);
     this.wasBoosting = input.boosting;
+    if (tappedEmptyBoost) this.sound.nitroEmpty?.();
     if (input.airborne && !this.wasAirborne && Math.abs(input.speed) > TAKEOFF_MIN_SPEED) {
       if (!this.scene.reducedMotion) this.onPunch?.("jump", 0.7);
     }

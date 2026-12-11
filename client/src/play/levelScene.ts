@@ -387,6 +387,7 @@ export class LevelScene {
   private disposed = false;
   private currentMood: CityMood = DEFAULT_CITY_MOOD;
   private currentRushBlend = 0;
+  private currentWetness = 0;
   devCab?: () => DevCabPose | undefined;
   devPowers?: DevPowerController;
   onDevMoodChange?: (mood: CityMood, rushBlend: number) => void;
@@ -538,10 +539,15 @@ export class LevelScene {
     this.words.expire();
   }
 
+  get wetness(): number {
+    return this.currentWetness;
+  }
+
   setMood(mood: CityMood, rushBlend = 0): void {
     this.currentMood = mood;
     this.currentRushBlend = rushBlend;
     const visual = blendMoodVisual(mood, rushBlend);
+    this.currentWetness = visual.wetness;
     this.stage.setMood(visual);
     this.cityView.setMood(visual);
     this.worldView.setMood(visual);

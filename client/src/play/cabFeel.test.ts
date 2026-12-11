@@ -1,4 +1,4 @@
-import type { CarState } from "@taxiworld/shared";
+import { DRIFT_BOOST, type CarState } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { Sound } from "../audio/sound.ts";
 import type { Pose } from "../net/interpolation.ts";
@@ -353,9 +353,16 @@ describe("CabFeel closeShave and hitstop", () => {
       waterSurface: () => 0,
       reducedMotion: false,
     } as unknown as LevelScene;
+    const closeShaveSound = vi.fn();
     const feel = new CabFeel(
       scene,
-      { cue: vi.fn(), impact: vi.fn(), thud: vi.fn(), driftTurbo: vi.fn() } as unknown as Sound,
+      {
+        cue: vi.fn(),
+        impact: vi.fn(),
+        thud: vi.fn(),
+        driftTurbo: vi.fn(),
+        closeShave: closeShaveSound,
+      } as unknown as Sound,
       { impact: vi.fn() },
     );
     feel.onPunch = punch;
@@ -363,9 +370,61 @@ describe("CabFeel closeShave and hitstop", () => {
     const grazed = { x: 0, y: 2, z: 0 };
     feel.closeShave(pose, grazed, 1);
     expect(closeShave).toHaveBeenCalledWith(pose, grazed);
+    expect(closeShaveSound).toHaveBeenCalledWith(expect.objectContaining({ gain: 1 }));
     expect(kick).not.toHaveBeenCalled();
     expect(jolt).not.toHaveBeenCalled();
     expect(punch).not.toHaveBeenCalled();
+  });
+
+  it("fires driftTier on tier-up and nitroEmpty on a fresh empty-tank boost tap", () => {
+    const driftTier = vi.fn();
+    const nitroEmpty = vi.fn();
+    const scene = {
+      camera: { kick: vi.fn(), jolt: vi.fn() },
+      effects: {
+        teleported: vi.fn(),
+        scrape: vi.fn(),
+        clash: vi.fn(),
+        splash: vi.fn(),
+        driftBurst: vi.fn(),
+      },
+      words: { hit: vi.fn() },
+      waterSurface: () => 0,
+      reducedMotion: false,
+    } as unknown as LevelScene;
+    const feel = new CabFeel(
+      scene,
+      {
+        cue: vi.fn(),
+        impact: vi.fn(),
+        thud: vi.fn(),
+        driftTurbo: vi.fn(),
+        driftTier,
+        nitroEmpty,
+      } as unknown as Sound,
+      { impact: vi.fn() },
+    );
+
+    feel.update(
+      pose,
+      { ...cruising, drifting: true, driftCharge: DRIFT_BOOST.tier1Seconds },
+      DT,
+      1,
+      0,
+    );
+    feel.update(
+      pose,
+      { ...cruising, drifting: true, driftCharge: DRIFT_BOOST.tier2Seconds },
+      DT,
+      1.02,
+      0,
+    );
+    expect(driftTier).toHaveBeenNthCalledWith(1, 1);
+    expect(driftTier).toHaveBeenNthCalledWith(2, 2);
+
+    feel.update(pose, { ...cruising, boosting: false, boostHeld: true }, DT, 2, 0);
+    feel.update(pose, { ...cruising, boosting: false, boostHeld: true }, DT, 2.02, 0);
+    expect(nitroEmpty).toHaveBeenCalledTimes(1);
   });
 
   it("suppresses boost-onset camera kick after closeShave or mid-hold nitro refill", () => {

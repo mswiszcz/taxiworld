@@ -1,3 +1,4 @@
+import type { QuickChatId } from "@taxiworld/shared";
 import type { CarId } from "../../../shared/src/roster.ts";
 import type { HornVariant } from "../game/cabLook.ts";
 import { Gearbox } from "./gearbox.ts";
@@ -7,11 +8,16 @@ import { dbToGain, mixStore, type MixStore } from "./mix.ts";
 import type { SoundId } from "./mixFile.ts";
 import {
   clipGain,
+  EMOTE_SFX,
   ENGINE_LOOPS,
   HORN_SFX,
+  NITRO_BURN_LOOP,
   SCREECH_LOOP,
   SFX,
   sfxBank,
+  WET_SPRAY_LOOP,
+  WIND_RUSH_LOOP,
+  type LoopClip,
   type SfxBank,
   type SfxClip,
   type SfxId,
@@ -29,6 +35,13 @@ const ENGINE_IDLE_RPM = 820;
 const ENGINE_REDLINE_RPM = 4200;
 const AIRBORNE_REV = 1.12;
 const BURBLE_COOLDOWN_S = 0.65;
+const BOV_COOLDOWN_S = 0.45;
+const NITRO_EMPTY_COOLDOWN_S = 0.45;
+const TRAFFIC_HONK_COOLDOWN_S = 1.4;
+const COUNTDOWN_PIP_WINDOW_S = 1.8;
+const COUNTDOWN_PIP_FREQS = [523.25, 587.33, 659.25] as const;
+const TIP_PENTATONIC = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5] as const;
+const WIND_START_RATIO = 0.55;
 
 interface CarEngineProfile {
   pitch: number;
@@ -68,6 +81,16 @@ const FALLBACK_LEVEL: Partial<Record<SoundId, number>> = {
   coin: -24,
   trailBonus: -22,
   whoosh: -24,
+  closeShave: -22,
+  turboBov: -22,
+  nitroEmpty: -22,
+  trafficHonk: -21,
+  comboBreak: -21,
+  slam: -19,
+  poach: -20,
+  pinball: -20,
+  electricZap: -20,
+  emote: -20,
   horn: -20,
   kaching: -20,
   click: -26,
@@ -202,6 +225,7 @@ export interface EngineState {
   airborne: boolean;
   boosting?: boolean;
   slip?: number;
+  wetness?: number;
 }
 
 /** Computes continuous tyre-screech intensity [0, 1] from braking, handbrake, and sideways slip. */
@@ -262,6 +286,7 @@ export function engineMix(rpm: number, loops: readonly { rpm: number }[]): Engin
 interface EngineLoopVoice {
   source: AudioBufferSourceNode;
   gain: GainNode;
+  filter?: BiquadFilterNode;
 }
 
 export class Sound {
@@ -279,11 +304,20 @@ export class Sound {
   private screechFilter: BiquadFilterNode | undefined;
   private screech: AudioBufferSourceNode | undefined;
   private screechLoop: EngineLoopVoice | undefined;
+  private nitroBurnLoop: EngineLoopVoice | undefined;
+  private windRushLoop: EngineLoopVoice | undefined;
+  private wetSprayLoop: EngineLoopVoice | undefined;
   private engineLoops: EngineLoopVoice[] | undefined;
   private readonly gearbox = new Gearbox();
   private carId: CarId = "cabbie";
   private lastThrottle = 0;
   private lastBurbleAt = 0;
+  private wasBoosting = false;
+  private lastBovAt = -Infinity;
+  private lastNitroEmptyAt = -Infinity;
+  private lastTrafficHonkAt = -Infinity;
+  private countdownStep = 0;
+  private lastBeepAt = -Infinity;
   private hornVariant: HornVariant = "classic";
   private readonly stopWaiting: () => void;
 
@@ -313,6 +347,7 @@ export class Sound {
     this.carId = carId;
     this.gearbox.reset();
     this.lastThrottle = 0;
+    this.wasBoosting = false;
   }
 
   drive(state: EngineState): void {
@@ -321,7 +356,10 @@ export class Sound {
     const now = context.currentTime;
     const ratio = Math.min(1.2, Math.max(0, state.speedRatio));
     this.driveEngine(state, ratio, now);
-    this.driveScreech(state, ratio, now);
+    const screech = this.driveScreech(state, ratio, now);
+    this.driveNitroBurn(state, ratio, now);
+    this.driveWind(state, ratio, now);
+    this.driveWetSpray(state, ratio, screech, now);
   }
 
   private driveEngine(state: EngineState, ratio: number, now: number): void {
@@ -430,7 +468,7 @@ export class Sound {
     this.lastThrottle = state.throttle;
   }
 
-  private driveScreech(state: EngineState, ratio: number, now: number): void {
+  private driveScreech(state: EngineState, ratio: number, now: number): number {
     const screech = state.airborne
       ? 0
       : state.slip !== undefined
@@ -448,6 +486,55 @@ export class Sound {
       this.screechGain?.gain.setTargetAtTime(screechLevel, now, screech > 0 ? 0.06 : 0.12);
       this.screechFilter?.frequency.setTargetAtTime(1700 + ratio * 900, now, 0.1);
     }
+    return screech;
+  }
+
+  private driveNitroBurn(state: EngineState, ratio: number, now: number): void {
+    const boosting = Boolean(state.boosting);
+    const loop = this.nitroBurnLoop ?? this.startNitroBurnLoop();
+    if (loop && NITRO_BURN_LOOP) {
+      const target = boosting
+        ? clipGain(NITRO_BURN_LOOP, this.mix.levels.sfx.nitroBurn, this.trim) *
+          (0.72 + Math.min(1, ratio) * 0.35)
+        : 0;
+      loop.gain.gain.setTargetAtTime(target, now, boosting ? 0.05 : 0.09);
+      loop.source.playbackRate.setTargetAtTime(0.9 + ratio * 0.28, now, 0.06);
+      loop.filter?.frequency.setTargetAtTime(1600 + ratio * 3400, now, 0.06);
+    }
+    if (this.wasBoosting && !boosting && ratio > 0.2 && now - this.lastBovAt >= BOV_COOLDOWN_S) {
+      this.lastBovAt = now;
+      this.turboBov();
+    }
+    this.wasBoosting = boosting;
+  }
+
+  private driveWind(state: EngineState, ratio: number, now: number): void {
+    const loop = this.windRushLoop ?? this.startWindRushLoop();
+    if (!loop || !WIND_RUSH_LOOP) return;
+    const speedWind =
+      ratio > WIND_START_RATIO ? ((ratio - WIND_START_RATIO) / (1.2 - WIND_START_RATIO)) ** 1.4 : 0;
+    const raw = state.airborne
+      ? Math.max(speedWind, 0.65 + Math.min(1, ratio) * 0.35)
+      : speedWind * (state.boosting ? 1.25 : 1);
+    const wind = Math.min(1, Math.max(0, raw));
+    const target = clipGain(WIND_RUSH_LOOP, this.mix.levels.sfx.wind, this.trim) * wind;
+    loop.gain.gain.setTargetAtTime(target, now, wind > 0 ? 0.1 : 0.14);
+    loop.source.playbackRate.setTargetAtTime(
+      0.85 + ratio * 0.35 + (state.airborne ? 0.12 : 0),
+      now,
+      0.1,
+    );
+  }
+
+  private driveWetSpray(state: EngineState, ratio: number, screech: number, now: number): void {
+    const loop = this.wetSprayLoop ?? this.startWetSprayLoop();
+    if (!loop || !WET_SPRAY_LOOP) return;
+    const wetness = Math.min(1, Math.max(0, state.wetness ?? 0));
+    const speedFactor = !state.airborne && ratio > 0.08 ? Math.min(1, (ratio - 0.08) / 0.72) : 0;
+    const spray = wetness > 0.01 ? Math.min(1, wetness * speedFactor * (1 + screech * 0.45)) : 0;
+    const target = clipGain(WET_SPRAY_LOOP, this.mix.levels.sfx.wetSpray, this.trim) * spray;
+    loop.gain.gain.setTargetAtTime(target, now, spray > 0 ? 0.09 : 0.14);
+    loop.source.playbackRate.setTargetAtTime(0.88 + ratio * 0.32, now, 0.1);
   }
 
   thud(strength: number): void {
@@ -477,13 +564,39 @@ export class Sound {
       case "click":
         if (!this.clip("click")) this.tone("square", 1250, now, 0.035, 0.05, this.out("click"));
         return;
-      case "beep":
-        this.tone("triangle", 660, now, 0.16, 0.22, this.out("beep"));
+      case "beep": {
+        const step =
+          now - this.lastBeepAt <= COUNTDOWN_PIP_WINDOW_S
+            ? Math.min(COUNTDOWN_PIP_FREQS.length - 1, this.countdownStep + 1)
+            : 0;
+        this.countdownStep = step;
+        this.lastBeepAt = now;
+        const freq = COUNTDOWN_PIP_FREQS[step]!;
+        const out = this.out("beep");
+        this.tone("triangle", freq, now, 0.14, 0.3, out);
+        this.tone("sine", freq * 2, now, 0.11, 0.13, out);
+        this.burst(now, 0.025, 0.09, "bandpass", 3200, out);
         return;
+      }
       case "go": {
+        this.countdownStep = 0;
+        this.lastBeepAt = -Infinity;
         const out = this.out("go");
-        this.tone("triangle", 1320, now, 0.45, 0.24, out);
-        this.tone("triangle", 1980, now + 0.02, 0.4, 0.1, out);
+        const notes = [523.25, 659.25, 783.99, 1046.5] as const;
+        notes.forEach((freq, idx) => {
+          const target = idx < 2 ? this.lowpass(3400, 1200, now, 0.42, out) : out;
+          this.tone(
+            idx < 2 ? "sawtooth" : "triangle",
+            freq,
+            now + idx * 0.012,
+            0.42,
+            idx < 2 ? 0.12 : 0.19,
+            target,
+          );
+        });
+        const punch = this.tone("sine", 165, now, 0.18, 0.3, out);
+        punch.frequency.exponentialRampToValueAtTime(58, now + 0.18);
+        this.burst(now, 0.06, 0.14, "bandpass", 4200, out);
         this.engine.duckMusic(0.5);
         return;
       }
@@ -499,15 +612,24 @@ export class Sound {
         if (!this.clip("tick")) this.tone("square", 1800, now, 0.025, 0.035, this.out("tick"));
         return;
       case "slam": {
-        const out = this.out("slam");
-        this.thudVoice(now, 1, out);
-        this.burst(now + 0.02, 0.7, 0.18, "highpass", 5000, out);
+        if (!this.clip("slam")) {
+          const out = this.out("slam");
+          this.thudVoice(now, 1, out);
+          this.burst(now + 0.02, 0.7, 0.18, "highpass", 5000, out);
+        }
         this.engine.duckMusic(0.8);
         return;
       }
       case "fail": {
-        const wah = this.tone("sawtooth", 330, now, 0.5, 0.12, this.out("fail"));
-        wah.frequency.exponentialRampToValueAtTime(140, now + 0.45);
+        const out = this.out("fail");
+        const f1 = this.lowpass(1400, 500, now, 0.16, out);
+        const first = this.tone("sawtooth", 329.63, now, 0.16, 0.18, f1);
+        first.frequency.exponentialRampToValueAtTime(311.13, now + 0.16);
+        const f2 = this.lowpass(1150, 400, now + 0.15, 0.34, out);
+        const second = this.tone("sawtooth", 261.63, now + 0.15, 0.34, 0.2, f2);
+        second.frequency.exponentialRampToValueAtTime(196, now + 0.49);
+        const sub = this.tone("triangle", 130.81, now + 0.15, 0.3, 0.16, out);
+        sub.frequency.exponentialRampToValueAtTime(98, now + 0.45);
         return;
       }
       case "doorOpen":
@@ -650,6 +772,135 @@ export class Sound {
     }
   }
 
+  /** Plays a pentatonic style-tip chime that climbs cleanly with the active stunt combo. */
+  tipChime(combo: number): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    const now = context.currentTime;
+    const idx = Math.min(TIP_PENTATONIC.length - 1, Math.max(0, Math.round(combo) - 1));
+    const freq = TIP_PENTATONIC[idx]!;
+    const out = this.out("tipChime");
+    this.tone("triangle", freq, now, 0.24, 0.28, out);
+    this.tone("sine", freq * 2, now, 0.18, 0.14, out);
+    this.tone("sine", freq * 3, now, 0.09, 0.06, out);
+  }
+
+  /** Plays a crisp cyan (tier 1) or golden (tier 2) harmonic lock when a drift boost tier arms. */
+  driftTier(tier: 1 | 2): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    const now = context.currentTime;
+    const out = this.out("driftTier");
+    if (tier === 1) {
+      const chirp = this.tone("triangle", 440, now, 0.08, 0.22, out);
+      chirp.frequency.exponentialRampToValueAtTime(880, now + 0.08);
+      this.tone("sine", 1174.66, now + 0.045, 0.19, 0.23, out);
+      this.burst(now, 0.04, 0.08, "bandpass", 4800, out);
+      return;
+    }
+    this.burst(now, 0.055, 0.15, "bandpass", 2400, out);
+    const leadFilter = this.lowpass(3200, 1200, now, 0.09, out);
+    const lead = this.tone("sawtooth", 587.33, now, 0.09, 0.13, leadFilter);
+    lead.frequency.exponentialRampToValueAtTime(1174.66, now + 0.09);
+    const chord = [880, 1318.51, 1760] as const;
+    chord.forEach((freq, idx) => {
+      this.tone("triangle", freq, now + 0.03 + idx * 0.015, 0.28, 0.18, out);
+    });
+  }
+
+  /** Plays an ascending double sparkle chirp when the nitro tank crosses back into ready. */
+  nitroReady(): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    const now = context.currentTime;
+    const out = this.out("nitroReady");
+    this.tone("sine", 880, now, 0.12, 0.2, out);
+    this.tone("triangle", 1318.51, now + 0.075, 0.22, 0.24, out);
+    this.tone("sine", 2637.02, now + 0.075, 0.16, 0.09, out);
+    this.burst(now + 0.05, 0.06, 0.07, "bandpass", 5600, out);
+  }
+
+  /** Plays the close-shave pass-by whoosh, optionally panned toward the grazed vehicle. */
+  closeShave(spatial?: SpatialCue): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    const rate = 0.95 + Math.random() * 0.13;
+    if (this.clip("closeShave", 1, rate, spatial)) return;
+    this.sweep(context.currentTime, 0.36, 0.26, 480, 2600, this.out("closeShave", spatial));
+  }
+
+  /** Plays the turbo blow-off valve release hiss when nitro ends. */
+  turboBov(): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    const rate = 0.94 + Math.random() * 0.12;
+    if (this.clip("turboBov", 1, rate)) return;
+    this.burst(context.currentTime, 0.16, 0.18, "bandpass", 3600, this.out("turboBov"));
+  }
+
+  /** Plays a dry valve sputter when pressing nitro on an empty tank (rate-limited). */
+  nitroEmpty(): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    const now = context.currentTime;
+    if (now - this.lastNitroEmptyAt < NITRO_EMPTY_COOLDOWN_S) return;
+    this.lastNitroEmptyAt = now;
+    if (this.clip("nitroEmpty", 1, 0.96 + Math.random() * 0.08)) return;
+    this.burst(now, 0.07, 0.16, "bandpass", 1200, this.out("nitroEmpty"));
+  }
+
+  /** Plays a reactive irritated traffic horn on close shaves or traffic bumps (rate-limited). */
+  trafficHonk(spatial?: SpatialCue): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    const now = context.currentTime;
+    if (now - this.lastTrafficHonkAt < TRAFFIC_HONK_COOLDOWN_S) return;
+    this.lastTrafficHonkAt = now;
+    const rate = 0.88 + Math.random() * 0.26;
+    if (this.clip("trafficHonk", 1, rate, spatial)) return;
+    this.tone("sawtooth", 390 * rate, now, 0.18, 0.12, this.out("trafficHonk", spatial));
+  }
+
+  /** Plays a deflating sting when an active style combo breaks. */
+  comboBreak(): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    if (this.clip("comboBreak")) return;
+    this.burst(context.currentTime, 0.24, 0.16, "bandpass", 1800, this.out("comboBreak"));
+  }
+
+  /** Plays the poach / yoink stinger, pitched brighter for the thief than the victim. */
+  poach(won: boolean): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    if (this.clip("poach", 1, won ? 1.04 : 0.88)) return;
+    this.blip(won ? 1.8 : 0.5);
+  }
+
+  /** Plays a bouncy pinball bumper hit. */
+  pinball(): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    if (this.clip("pinball", 1, 0.94 + Math.random() * 0.18)) return;
+    this.blip(1.9);
+  }
+
+  /** Plays a sharp electric arc zap for Drift Storm activations and hits. */
+  electricZap(): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    if (this.clip("electricZap", 1, 0.92 + Math.random() * 0.22)) return;
+    this.blip(2.1);
+  }
+
+  /** Plays the dedicated sound effect for a Quick-Chat emote, optionally spatialized for rivals. */
+  emote(id: QuickChatId, spatial?: SpatialCue): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    if (this.clipPool(EMOTE_SFX[id], "emote", 1, 1, spatial)) return;
+    this.blip(spatial ? 1.1 : 1.25);
+  }
+
   blip(pitch = 1): void {
     const context = this.buses?.context;
     if (!context) return;
@@ -687,15 +938,23 @@ export class Sound {
     this.engineLow?.stop();
     this.engineHigh?.stop();
     this.screech?.stop();
-    if (this.screechLoop) {
-      this.screechLoop.source.stop();
-      this.screechLoop.source.disconnect();
-      this.screechLoop.gain.disconnect();
-      this.screechLoop = undefined;
-    }
+    this.stopLoopVoice(this.screechLoop);
+    this.screechLoop = undefined;
+    this.stopLoopVoice(this.nitroBurnLoop);
+    this.nitroBurnLoop = undefined;
+    this.stopLoopVoice(this.windRushLoop);
+    this.windRushLoop = undefined;
+    this.stopLoopVoice(this.wetSprayLoop);
+    this.wetSprayLoop = undefined;
     this.stopEngineLoops();
     this.lastThrottle = 0;
     this.lastBurbleAt = 0;
+    this.wasBoosting = false;
+    this.lastBovAt = -Infinity;
+    this.lastNitroEmptyAt = -Infinity;
+    this.lastTrafficHonkAt = -Infinity;
+    this.countdownStep = 0;
+    this.lastBeepAt = -Infinity;
     for (const node of [
       this.engineLow,
       this.engineHigh,
@@ -797,17 +1056,65 @@ export class Sound {
     this.screechFilter?.disconnect();
     this.screechGain?.disconnect();
     this.screech = this.screechFilter = this.screechGain = undefined;
+    this.screechLoop = this.startLoopVoice(SCREECH_LOOP, sfx);
+    return this.screechLoop;
+  }
+
+  private startNitroBurnLoop(): EngineLoopVoice | undefined {
+    const engine = this.buses?.engine;
+    if (!engine || !NITRO_BURN_LOOP) return undefined;
+    this.nitroBurnLoop = this.startLoopVoice(NITRO_BURN_LOOP, engine, 2200);
+    return this.nitroBurnLoop;
+  }
+
+  private startWindRushLoop(): EngineLoopVoice | undefined {
+    const sfx = this.buses?.sfx;
+    if (!sfx || !WIND_RUSH_LOOP) return undefined;
+    this.windRushLoop = this.startLoopVoice(WIND_RUSH_LOOP, sfx);
+    return this.windRushLoop;
+  }
+
+  private startWetSprayLoop(): EngineLoopVoice | undefined {
+    const sfx = this.buses?.sfx;
+    if (!sfx || !WET_SPRAY_LOOP) return undefined;
+    this.wetSprayLoop = this.startLoopVoice(WET_SPRAY_LOOP, sfx);
+    return this.wetSprayLoop;
+  }
+
+  private startLoopVoice(
+    clip: LoopClip,
+    bus: AudioNode,
+    lowpassHz?: number,
+  ): EngineLoopVoice | undefined {
+    const context = this.buses?.context;
+    const buffer = this.bank.buffer(clip.url);
+    if (!context || !buffer) return undefined;
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
-    source.loopStart = SCREECH_LOOP.loopStart;
-    source.loopEnd = SCREECH_LOOP.loopEnd;
+    source.loopStart = clip.loopStart;
+    source.loopEnd = clip.loopEnd;
     const gain = context.createGain();
     gain.gain.value = 0;
-    source.connect(gain).connect(sfx);
-    source.start(0, SCREECH_LOOP.loopStart);
-    this.screechLoop = { source, gain };
-    return this.screechLoop;
+    let filter: BiquadFilterNode | undefined;
+    if (lowpassHz !== undefined) {
+      filter = context.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = lowpassHz;
+      source.connect(gain).connect(filter).connect(bus);
+    } else {
+      source.connect(gain).connect(bus);
+    }
+    source.start(0, clip.loopStart);
+    return { source, gain, filter };
+  }
+
+  private stopLoopVoice(voice: EngineLoopVoice | undefined): void {
+    if (!voice) return;
+    voice.source.stop();
+    voice.source.disconnect();
+    voice.gain.disconnect();
+    voice.filter?.disconnect();
   }
 
   private stopEngineLoops(): void {
@@ -902,6 +1209,21 @@ export class Sound {
     source.connect(filter).connect(gain).connect(out);
     source.start(at, Math.random());
     source.stop(at + seconds + 0.02);
+    return filter;
+  }
+
+  private lowpass(
+    fromHz: number,
+    toHz: number,
+    at: number,
+    seconds: number,
+    out: AudioNode,
+  ): BiquadFilterNode {
+    const filter = this.buses!.context.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(fromHz, at);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(120, toHz), at + seconds);
+    filter.connect(out);
     return filter;
   }
 

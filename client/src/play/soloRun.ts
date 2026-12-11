@@ -42,6 +42,7 @@ import { audioEngine } from "../audio/audioEngine.ts";
 import { PANIC_ENTER_SECONDS } from "../audio/musicDirector.ts";
 import { music } from "../audio/musicPlayer.ts";
 import { screechIntensity } from "../audio/sound.ts";
+import { spatialCue } from "../audio/spatial.ts";
 import { cabLook, type CabLook } from "../game/cabLook.ts";
 import { resolveQuickChatWheel } from "../game/quickChatWheel.ts";
 import { loadView, nextView, saveView, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
@@ -68,6 +69,7 @@ import {
   remainingRoute,
 } from "../game/navigation.ts";
 import { NitroGauge } from "../game/nitro.ts";
+import { ComboMeter } from "../game/tipStack.ts";
 import { dropoffLabel, objective } from "../game/objective.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
 import { driftSteerSign, driftStopInput, driftStopped } from "../game/shiftEnd.ts";
@@ -200,6 +202,7 @@ export class SoloRun {
   private readonly sampler = new DriveInputSampler();
   private readonly audio = new GameAudio();
   private readonly nitroGauge = new NitroGauge();
+  private readonly comboAudio = new ComboMeter();
   private readonly drive: CameraDrive = { speed: 0, forward: 0, lateral: 0 };
   private colorblind = loadColorblind();
   private readonly arrow = new GuideArrow(loadGuideArrow(), false, this.colorblind);
@@ -601,6 +604,7 @@ export class SoloRun {
     saveSoloIntroDone(true);
     ready.hud.modal.close();
     ready.hud.dispose();
+    this.comboAudio.reset();
     ready.hud.resetCombo(false);
     ready.world.resetBroken();
     ready.boarding.clear();
@@ -762,12 +766,19 @@ export class SoloRun {
     }
   }
 
+  private shatterCombo(hud: Hud): void {
+    const broke = this.comboAudio.shown(this.time) > 1;
+    this.comboAudio.reset();
+    hud.resetCombo(true);
+    if (broke) this.audio.sound.comboBreak();
+  }
+
   private sendEmote(emote: QuickChatId): void {
     if (this.disposed || this.finished) return;
     if (this.time - this.lastEmoteAt < QUICK_CHAT_COOLDOWN_SECONDS) return;
     this.lastEmoteAt = this.time;
     this.emotes.show(SELF, emote, this.time);
-    this.audio.sound.blip(1.25);
+    this.audio.sound.emote(emote);
   }
 
   private settings(): MenuSettings {
@@ -908,7 +919,7 @@ export class SoloRun {
         this.chatter.hush();
         boarding.alight(SELF, this.time, 0);
         hud.toast("Too slow! Your customer bailed.", "bad");
-        hud.resetCombo(true);
+        this.shatterCombo(hud);
         this.audio.sound.cue("fail");
         return;
       case "tip":
@@ -920,7 +931,8 @@ export class SoloRun {
             airTime: ready.feel.lastAirTime,
           }),
         );
-        this.audio.sound.blip(1 + Math.min(event.combo, 5) * 0.1);
+        this.comboAudio.record(event.combo, this.time);
+        this.audio.sound.tipChime(event.combo);
         buzz(BUZZ_SHORT);
         if (event.reason === "air" || event.reason === "drift") {
           this.chatter.react(event.reason, Boolean(session.fare), this.time, this.frame);
@@ -944,19 +956,21 @@ export class SoloRun {
         return;
       }
       case "itemUsed":
-        this.audio.sound.blip(
-          event.item === "midas"
-            ? 1.4
-            : event.item === "royalEscort"
-              ? 1.5
-              : event.item === "driftStorm"
-                ? 1.7
+        if (event.item === "driftStorm") {
+          this.audio.sound.electricZap();
+        } else {
+          this.audio.sound.blip(
+            event.item === "midas"
+              ? 1.4
+              : event.item === "royalEscort"
+                ? 1.5
                 : event.item === "magnet"
                   ? 1.3
                   : event.item === "oilSlick" || event.item === "rocketSpring"
                     ? 0.9
                     : 0.6,
-        );
+          );
+        }
         if (event.item === "tubeExpress") {
           this.audio.sound.cue("whoosh");
         } else if (event.item === "royalEscort") {
@@ -1050,7 +1064,7 @@ export class SoloRun {
         return;
       case "splash":
         hud.toast("SPLASH! Taxis don't swim.", "bad");
-        hud.resetCombo(true);
+        this.shatterCombo(hud);
         hud.impulseSpeedo(-65);
         this.chatter.react("splash", Boolean(session.fare), this.time, this.frame);
         return;
@@ -1136,6 +1150,19 @@ export class SoloRun {
       }
       case "emote":
         this.emotes.show(event.net, event.emote, this.time);
+        if (event.net !== SELF) {
+          const bot = this.remotePoses.find((remote) => remote.net === event.net);
+          if (bot) {
+            const spatial = spatialCue(
+              bot.x - session.car.x,
+              bot.y - session.car.y,
+              Math.cos(session.car.heading),
+              Math.sin(session.car.heading),
+              65,
+            );
+            if (spatial) this.audio.sound.emote(event.emote, spatial);
+          }
+        }
         return;
       case "shiftOver":
         this.handleShiftOver(event.result);
@@ -1630,6 +1657,7 @@ export class SoloRun {
     );
 
     const nitro = this.nitroGauge.update(car.nitro, car.boosting, dt);
+    if (!paused && nitro.becameReady) this.audio.sound.nitroReady();
 
     this.audio.sound.drive(
       paused
@@ -1640,6 +1668,7 @@ export class SoloRun {
             drifting: car.drifting,
             airborne: car.airborne,
             boosting: car.boosting,
+            wetness: scene.wetness,
             slip: screechIntensity(
               car.vx,
               car.vy,

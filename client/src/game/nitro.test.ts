@@ -7,8 +7,17 @@ const BELOW_IGNITE = NITRO.igniteMin - 0.01;
 
 describe("NitroGauge", () => {
   describe("when the meter reaches the ignite minimum", () => {
-    it("is ready", () => {
-      expect(new NitroGauge().update(NITRO.igniteMin, false, DT).ready).toBe(true);
+    it("is ready without firing becameReady on first frame", () => {
+      const view = new NitroGauge().update(NITRO.igniteMin, false, DT);
+      expect(view.ready).toBe(true);
+      expect(view.becameReady).toBe(false);
+    });
+
+    it("flags becameReady once when crossing from unready back to ready", () => {
+      const gauge = new NitroGauge();
+      expect(gauge.update(BELOW_IGNITE, false, DT).becameReady).toBe(false);
+      expect(gauge.update(NITRO.igniteMin, false, DT).becameReady).toBe(true);
+      expect(gauge.update(NITRO.igniteMin + 0.05, false, DT).becameReady).toBe(false);
     });
   });
 

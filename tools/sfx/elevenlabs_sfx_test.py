@@ -37,12 +37,14 @@ class LevelsMergeAndTrim(unittest.TestCase):
         existing = {
             "clips": {"door-open-1": -13.4, "horn-1": -16.8},
             "screechLoop": {"name": "screech-1", "lufs": -16.0, "loopStart": 0.05, "loopEnd": 2.95},
+            "nitroBurnLoop": {"name": "nitro-burn", "lufs": -16.4, "loopStart": 0.05, "loopEnd": 3.05},
         }
         merged = elevenlabs_sfx.merge_sfx_levels(existing, {"impact-bump-1": -13.2, "horn-1": -15.0})
         self.assertEqual(merged["clips"]["door-open-1"], -13.4)
         self.assertEqual(merged["clips"]["horn-1"], -15.0)
         self.assertEqual(merged["clips"]["impact-bump-1"], -13.2)
         self.assertEqual(merged["screechLoop"]["name"], "screech-1")
+        self.assertEqual(merged["nitroBurnLoop"]["name"], "nitro-burn")
 
     def test_trim_silence_keeps_active_body_with_short_pad(self):
         pad_zero = [0.0] * 4410

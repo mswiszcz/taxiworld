@@ -1,3 +1,4 @@
+import type { QuickChatId } from "@taxiworld/shared";
 import type { HornVariant } from "../game/cabLook.ts";
 import { audioEngine, type AudioEngine } from "./audioEngine.ts";
 import { dbToGain } from "./mix.ts";
@@ -20,6 +21,9 @@ interface LoopLevelEntry {
 interface SfxLevelsFile {
   clips: Record<string, number>;
   screechLoop?: LoopLevelEntry;
+  nitroBurnLoop?: LoopLevelEntry;
+  windRushLoop?: LoopLevelEntry;
+  wetSprayLoop?: LoopLevelEntry;
 }
 
 const LEVELS = sfxLevels as SfxLevelsFile;
@@ -44,6 +48,15 @@ export type SfxId =
   | "tick"
   | "click"
   | "whoosh"
+  | "closeShave"
+  | "turboBov"
+  | "nitroEmpty"
+  | "trafficHonk"
+  | "comboBreak"
+  | "slam"
+  | "poach"
+  | "pinball"
+  | "electricZap"
   | "shiftPop"
   | "exhaustBurble"
   | "horn"
@@ -126,6 +139,15 @@ export const SFX: Record<SfxId, readonly SfxClip[]> = {
   tick: clips("tick"),
   click: clips("click-1", "click-2"),
   whoosh: clips("whoosh-nitro-1", "whoosh-nitro-2", "whoosh-nitro-3"),
+  closeShave: clips("close-shave"),
+  turboBov: clips("turbo-bov"),
+  nitroEmpty: clips("nitro-empty"),
+  trafficHonk: clips("traffic-honk"),
+  comboBreak: clips("combo-break"),
+  slam: clips("heavy-slam"),
+  poach: clips("poach-steal"),
+  pinball: clips("pinball-boing"),
+  electricZap: clips("electric-zap"),
   shiftPop: clips("shift-pop-1", "shift-pop-2"),
   exhaustBurble: clips("exhaust-burble-1"),
   horn: clips("horn-classic"),
@@ -144,7 +166,37 @@ export const HORN_SFX: Record<HornVariant, readonly SfxClip[]> = {
   tuk: clips("horn-tuk"),
 };
 
+export const EMOTE_SFX: Record<QuickChatId, readonly SfxClip[]> = {
+  yoink: clips("emote-yoink"),
+  rip: clips("emote-rip"),
+  laugh: clips("emote-laugh"),
+  fire: clips("emote-fire"),
+  sorry: clips("emote-sorry"),
+  beep: clips("emote-beep"),
+  crown: clips("emote-crown"),
+  tea: clips("emote-tea"),
+  salute: clips("emote-salute"),
+  cool: clips("emote-cool"),
+  mindblown: clips("emote-mindblown"),
+  clown: clips("emote-clown"),
+  heart: clips("emote-heart"),
+  rocket: clips("emote-rocket"),
+  cash: clips("emote-cash"),
+  goat: clips("emote-goat"),
+  mine: clips("emote-mine"),
+  ez: clips("emote-ez"),
+  bruh: clips("emote-bruh"),
+  gg: clips("emote-gg"),
+  oof: clips("emote-oof"),
+  cooked: clips("emote-cooked"),
+  innit: clips("emote-innit"),
+  mvp: clips("emote-mvp"),
+};
+
 export const SCREECH_LOOP: LoopClip | undefined = optionalLoop(LEVELS.screechLoop);
+export const NITRO_BURN_LOOP: LoopClip | undefined = optionalLoop(LEVELS.nitroBurnLoop);
+export const WIND_RUSH_LOOP: LoopClip | undefined = optionalLoop(LEVELS.windRushLoop);
+export const WET_SPRAY_LOOP: LoopClip | undefined = optionalLoop(LEVELS.wetSprayLoop);
 
 export const ENGINE_LOOPS: readonly EngineLoop[] = [
   loop("engine-idle", -21.2, 820, 0.05, 3.01),
@@ -157,8 +209,11 @@ export const SFX_URLS: readonly string[] = [
   ...new Set([
     ...Object.values(SFX).flatMap((entries) => entries.map((entry) => entry.url)),
     ...Object.values(HORN_SFX).flatMap((entries) => entries.map((entry) => entry.url)),
+    ...Object.values(EMOTE_SFX).flatMap((entries) => entries.map((entry) => entry.url)),
     ...ENGINE_LOOPS.map((entry) => entry.url),
-    ...(SCREECH_LOOP ? [SCREECH_LOOP.url] : []),
+    ...[SCREECH_LOOP, NITRO_BURN_LOOP, WIND_RUSH_LOOP, WET_SPRAY_LOOP].flatMap((entry) =>
+      entry ? [entry.url] : [],
+    ),
   ]),
 ];
 

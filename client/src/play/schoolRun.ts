@@ -681,6 +681,7 @@ export class SchoolRun {
             drifting: car.drifting,
             airborne: car.airborne,
             boosting: car.boosting,
+            wetness: scene.wetness,
             slip: screechIntensity(
               car.vx,
               car.vy,
@@ -702,7 +703,9 @@ export class SchoolRun {
             boosting: car.boosting,
           },
     );
-    touch.setNitroReady(this.nitro.update(car.nitro, car.boosting, dt).ready);
+    const nitro = this.nitro.update(car.nitro, car.boosting, dt);
+    if (!session.paused && nitro.becameReady) this.audio.sound.nitroReady();
+    touch.setNitroReady(nitro.ready);
   }
 }
 

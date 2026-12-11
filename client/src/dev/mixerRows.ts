@@ -38,7 +38,10 @@ export interface SaveOutcome {
 
 const SOUND_LABELS: Record<SoundId, string> = {
   engine: "Engine (drive to hear)",
+  nitroBurn: "Nitro burn loop (boost to hear)",
   screech: "Drift screech (drive to hear)",
+  wind: "High-speed wind (drive to hear)",
+  wetSpray: "Wet road spray (wet mood to hear)",
   thud: "Landing thud",
   wall: "Impact: wall",
   bump: "Impact: bump",
@@ -51,6 +54,18 @@ const SOUND_LABELS: Record<SoundId, string> = {
   coin: "Coin",
   trailBonus: "Trail bonus",
   whoosh: "Whoosh / nitro",
+  closeShave: "Close-shave pass",
+  turboBov: "Turbo blow-off valve",
+  nitroEmpty: "Nitro empty sputter",
+  nitroReady: "Nitro ready chirp",
+  driftTier: "Drift tier lock",
+  tipChime: "Style tip chime",
+  comboBreak: "Combo break",
+  poach: "Poach / yoink",
+  pinball: "Pinball bounce",
+  electricZap: "Drift-storm zap",
+  trafficHonk: "Traffic honk",
+  emote: "Quick-chat emote",
   horn: "Horn",
   kaching: "Kaching",
   click: "Click",
@@ -106,7 +121,10 @@ function row<S extends MixSection>(
 function soundPreview(id: SoundId, sound: () => Sound): (() => void) | undefined {
   switch (id) {
     case "engine":
+    case "nitroBurn":
     case "screech":
+    case "wind":
+    case "wetSpray":
       return undefined;
     case "thud":
       return () => sound().thud(1);
@@ -124,6 +142,30 @@ function soundPreview(id: SoundId, sound: () => Sound): (() => void) | undefined
       return () => sound().coin(0);
     case "trailBonus":
       return () => sound().trailBonus();
+    case "closeShave":
+      return () => sound().closeShave();
+    case "turboBov":
+      return () => sound().turboBov();
+    case "nitroEmpty":
+      return () => sound().nitroEmpty();
+    case "nitroReady":
+      return () => sound().nitroReady();
+    case "driftTier":
+      return () => sound().driftTier(2);
+    case "tipChime":
+      return () => sound().tipChime(3);
+    case "comboBreak":
+      return () => sound().comboBreak();
+    case "poach":
+      return () => sound().poach(true);
+    case "pinball":
+      return () => sound().pinball();
+    case "electricZap":
+      return () => sound().electricZap();
+    case "trafficHonk":
+      return () => sound().trafficHonk();
+    case "emote":
+      return () => sound().emote("yoink");
     case "blip":
       return () => sound().blip();
     case "bark":

@@ -101,6 +101,7 @@ import {
 import { inGameplay } from "../game/gameplay.ts";
 import { dropoffFollowUp, fareReadout, passengerLabel, scareToast } from "../game/passengerCopy.ts";
 import { fareQuote } from "../game/presentation.ts";
+import { ComboMeter } from "../game/tipStack.ts";
 import {
   CLOSE_RANGE,
   Navigator,
@@ -339,6 +340,7 @@ export class Match {
   private remotes = new Map<number, RemoteCab>();
   private lastTraffic: ReadonlyMap<number, TrafficPose> = new Map();
   private readonly poachHolds = new Map<number, number>();
+  private readonly comboAudio = new ComboMeter();
   private boarding: Boarding | undefined;
   private seq = 0;
   private tickRate = 0;
@@ -1069,7 +1071,7 @@ export class Match {
         this.wordAtCab(event.net, "pinball", event.net);
         if (mine) {
           this.scene?.camera.kick(0.2, 0.3);
-          this.audio.sound.blip(1.9);
+          this.audio.sound.pinball();
         }
         return;
       }
@@ -1138,7 +1140,7 @@ export class Match {
         const z = this.groundHeight2d(event.toX, event.toY);
         this.scene?.effects.shockwave(event.toX, z, -event.toY, 5);
         this.wordAtCab(event.net, "driftStorm", event.net);
-        if (mine) this.audio.sound.blip(2.1);
+        if (mine) this.audio.sound.electricZap();
         return;
       }
       case "spun":
@@ -1153,7 +1155,7 @@ export class Match {
                   ? "Rocket Spring! Launched!"
                   : "Shockwave! Spun out.";
           hud.toast(message, "bad");
-          hud.resetCombo(true);
+          this.shatterCombo(hud);
           hud.impulseSpeedo(-65);
           this.audio.sound.impact("spin", 1);
           music.spin();
@@ -1264,7 +1266,7 @@ export class Match {
           this.wordAtCab(event.net, "midas", event.net);
           this.audio.sound.blip(1.4);
         } else if (event.item === "driftStorm") {
-          this.audio.sound.blip(1.7);
+          this.audio.sound.electricZap();
         } else if (event.item === "magnet") {
           this.audio.sound.blip(1.3);
         } else if (event.item === "oilSlick" || event.item === "rocketSpring") {
@@ -1280,8 +1282,15 @@ export class Match {
           if (!mine) {
             const at = this.cabPosition(event.net);
             const ownAt = this.predictor?.state;
-            if (at && ownAt && Math.hypot(at[0] - ownAt.x, at[1] - ownAt.y) <= 65) {
-              this.audio.sound.blip(1.1);
+            if (at && ownAt) {
+              const spatial = spatialCue(
+                at[0] - ownAt.x,
+                at[1] - ownAt.y,
+                Math.cos(ownAt.heading),
+                Math.sin(ownAt.heading),
+                65,
+              );
+              if (spatial) this.audio.sound.emote(event.emote, spatial);
             }
           }
         }
@@ -1346,7 +1355,10 @@ export class Match {
           durationMs: 2600,
         });
         const followUp = dropoffFollowUp(event, (index) => this.landmarkName(index));
-        if (followUp.resetCombo) hud.resetCombo(false);
+        if (followUp.resetCombo) {
+          this.comboAudio.reset();
+          hud.resetCombo(false);
+        }
         if (followUp.toast) hud.toast(followUp.toast);
         hud.flyDropoffRewards(
           event.rating,
@@ -1377,7 +1389,7 @@ export class Match {
         return;
       case "fareFailed":
         hud.toast("Too slow! Your customer bailed.", "bad");
-        hud.resetCombo(true);
+        this.shatterCombo(hud);
         this.show?.cue("fail");
         this.stingFareLost();
         return;
@@ -1387,12 +1399,18 @@ export class Match {
         if (event.tip === "nearMiss") {
           const car = this.predictor?.state;
           if (car) {
-            const grazed = nearestGrazedVehicle(
-              car,
-              this.lastTraffic.values(),
-              this.remotes.values(),
-            );
+            const grazedTraffic = nearestGrazedVehicle(car, this.lastTraffic.values(), []);
+            const grazed = grazedTraffic ?? nearestGrazedVehicle(car, [], this.remotes.values());
             this.feel?.closeShave(this.ownCab?.drawnPose(car) ?? car, grazed, this.time);
+            if (grazedTraffic) {
+              const spatial = spatialCue(
+                grazedTraffic.x - car.x,
+                grazedTraffic.y - car.y,
+                Math.cos(car.heading),
+                Math.sin(car.heading),
+              );
+              this.audio.sound.trafficHonk(spatial);
+            }
           }
         } else {
           this.feel?.punch("pickup", 0.45);
@@ -1404,7 +1422,8 @@ export class Match {
               ?.name,
           }),
         );
-        this.audio.sound.blip(1 + Math.min(event.combo, 5) * 0.1);
+        this.comboAudio.record(event.combo, this.time);
+        this.audio.sound.tipChime(event.combo);
         buzz(BUZZ_SHORT);
         if (
           event.tip === "air" ||
@@ -1423,7 +1442,7 @@ export class Match {
         return;
       case "splash":
         hud.toast("SPLASH! Taxis don't swim.", "bad");
-        hud.resetCombo(true);
+        this.shatterCombo(hud);
         hud.impulseSpeedo(-65);
         this.show?.react(
           this.time,
@@ -1703,11 +1722,11 @@ export class Match {
         });
       }
       if (event.victim === this.selfNet) {
-        this.hud?.resetCombo(true);
+        this.shatterCombo(this.hud);
         this.hud?.impulseSpeedo(-65);
         this.stingFareLost();
       }
-      this.audio.sound.blip(notice.tone === "good" ? 1.8 : 0.5);
+      this.audio.sound.poach(notice.tone === "good");
       buzz(BUZZ_LONG);
     }
     if (event.victim === this.selfNet && !event.instant) {
@@ -2123,13 +2142,20 @@ export class Match {
     }
   }
 
+  private shatterCombo(hud: Hud | undefined): void {
+    const broke = this.comboAudio.shown(this.time) > 1;
+    this.comboAudio.reset();
+    hud?.resetCombo(true);
+    if (broke) this.audio.sound.comboBreak();
+  }
+
   private sendEmote(emote: QuickChatId): void {
     if (!this.predictor || this.disposed) return;
     if (this.time - this.lastEmoteAt < QUICK_CHAT_COOLDOWN_SECONDS) return;
     this.lastEmoteAt = this.time;
     this.link?.send({ t: "emote", emote });
     this.emotes.show(this.selfNet, emote, this.time);
-    this.audio.sound.blip(1.25);
+    this.audio.sound.emote(emote);
   }
 
   private settings(): MenuSettings {
@@ -2815,6 +2841,7 @@ export class Match {
       drifting: state?.drifting ?? false,
       airborne: state?.airborne ?? false,
       boosting: state?.boosting ?? false,
+      wetness: this.scene?.wetness ?? 0,
       slip: state
         ? screechIntensity(
             state.vx,
@@ -2916,6 +2943,14 @@ export class Match {
   private showTrafficHit(bump: Bump, own: Pick<Pose, "x" | "y">): void {
     this.scene?.words.hit({ ...bump, kind: "bump" }, this.time);
     this.feel?.bump(bump, own, this.time);
+    const heading = this.predictor?.state.heading ?? 0;
+    const spatial = spatialCue(
+      bump.x - own.x,
+      bump.y - own.y,
+      Math.cos(heading),
+      Math.sin(heading),
+    );
+    this.audio.sound.trafficHonk(spatial);
   }
 
   private wordAtCab(net: number, kind: HitKind, source: number): void {
@@ -3035,6 +3070,7 @@ export class Match {
     const nitro = this.predictor
       ? this.nitroGauge.update(this.predictor.state.nitro, this.predictor.state.boosting, dt)
       : undefined;
+    if (nitro?.becameReady) this.audio.sound.nitroReady();
     const party = this.setup.party;
     const partyRows = party?.board();
     const standing = partyRows && partyRank(partyRows);

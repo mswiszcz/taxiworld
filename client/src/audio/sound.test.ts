@@ -1,7 +1,19 @@
+import { QUICK_CHAT_IDS } from "@taxiworld/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AudioBuses, AudioEngine } from "./audioEngine.ts";
 import { MixStore, mixStore } from "./mix.ts";
-import { ENGINE_LOOPS, HORN_SFX, SCREECH_LOOP, SFX, SfxBank, SFX_URLS } from "./sfx.ts";
+import {
+  EMOTE_SFX,
+  ENGINE_LOOPS,
+  HORN_SFX,
+  NITRO_BURN_LOOP,
+  SCREECH_LOOP,
+  SFX,
+  SfxBank,
+  SFX_URLS,
+  WET_SPRAY_LOOP,
+  WIND_RUSH_LOOP,
+} from "./sfx.ts";
 import { engineMix, screechIntensity, Sound } from "./sound.ts";
 
 class FakeParam {
@@ -564,6 +576,143 @@ describe("Sound", () => {
       for (const source of turboSources) {
         expect((source.outputs[0] as FakeNode).outputs).toContain(buses.sfx);
       }
+    });
+  });
+
+  describe("drive loops: nitro burn, wind rush, and wet spray", () => {
+    it("sustains nitroBurnLoop on the engine bus while boosting and fires turboBov on release", async () => {
+      const { context, buses, sound } = setup();
+      await flush();
+
+      sound.drive({
+        speedRatio: 0.6,
+        throttle: 1,
+        drifting: false,
+        airborne: false,
+        boosting: true,
+      });
+      const burn = context.sources.find((source) => source.buffer?.url === NITRO_BURN_LOOP!.url);
+      expect(burn).toBeDefined();
+      expect(burn!.loop).toBe(true);
+      expect(outputGain(burn!)).toBeGreaterThan(0);
+      const filter = (burn!.outputs[0] as FakeNode).outputs[0] as FakeFilter;
+      expect(filter.outputs).toContain(buses.engine);
+
+      context.currentTime = 2;
+      sound.drive({
+        speedRatio: 0.6,
+        throttle: 1,
+        drifting: false,
+        airborne: false,
+        boosting: false,
+      });
+      expect(outputGain(burn!)).toBe(0);
+      expect(playedUrls(context)).toContain(SFX.turboBov[0]!.url);
+    });
+
+    it("gates windRushLoop by high speed or airborne and wetSprayLoop by road wetness", async () => {
+      const { context, sound } = setup();
+      await flush();
+
+      sound.drive({ speedRatio: 0.3, throttle: 1, drifting: false, airborne: false, wetness: 0 });
+      const wind = context.sources.find((source) => source.buffer?.url === WIND_RUSH_LOOP!.url)!;
+      const spray = context.sources.find((source) => source.buffer?.url === WET_SPRAY_LOOP!.url)!;
+      expect(outputGain(wind)).toBe(0);
+      expect(outputGain(spray)).toBe(0);
+
+      sound.drive({ speedRatio: 0.9, throttle: 1, drifting: false, airborne: false, wetness: 1 });
+      expect(outputGain(wind)).toBeGreaterThan(0);
+      expect(outputGain(spray)).toBeGreaterThan(0);
+
+      sound.drive({ speedRatio: 0.3, throttle: 0, drifting: false, airborne: true, wetness: 1 });
+      expect(outputGain(wind)).toBeGreaterThan(0);
+      expect(outputGain(spray)).toBe(0);
+    });
+  });
+
+  describe("quick-chat emotes and gameplay foley cues", () => {
+    it("maps every QuickChatId to a decoded clip and spatializes remote emotes", async () => {
+      const { context, sound } = setup();
+      await flush();
+
+      for (const id of QUICK_CHAT_IDS) {
+        expect(EMOTE_SFX[id]).toHaveLength(1);
+        expect(SFX_URLS).toContain(EMOTE_SFX[id][0]!.url);
+      }
+
+      sound.emote("gg");
+      expect(playedUrls(context).at(-1)).toBe(EMOTE_SFX.gg[0]!.url);
+
+      sound.emote("goat", { gain: 0.5, pan: 0.6, cutoff: 4200 });
+      const source = context.sources.at(-1)!;
+      expect(source.buffer?.url).toBe(EMOTE_SFX.goat[0]!.url);
+      const filter = source.outputs[0] as FakeFilter;
+      const panner = filter.outputs[0] as FakePanner;
+      expect(panner.pan.value).toBe(0.6);
+    });
+
+    it("plays recorded foley clips for slam, closeShave, poach, pinball, electricZap, comboBreak, and rate-limited cues", async () => {
+      const { context, sound } = setup();
+      await flush();
+
+      sound.cue("slam");
+      sound.closeShave();
+      sound.poach(true);
+      sound.pinball();
+      sound.electricZap();
+      sound.comboBreak();
+      sound.nitroEmpty();
+      sound.nitroEmpty(); // rate-limited within cooldown
+      sound.trafficHonk();
+      sound.trafficHonk(); // rate-limited within cooldown
+
+      const urls = playedUrls(context);
+      for (const id of [
+        "slam",
+        "closeShave",
+        "poach",
+        "pinball",
+        "electricZap",
+        "comboBreak",
+        "nitroEmpty",
+        "trafficHonk",
+      ] as const) {
+        expect(urls).toContain(SFX[id][0]!.url);
+      }
+      expect(urls.filter((url) => url === SFX.nitroEmpty[0]!.url)).toHaveLength(1);
+      expect(urls.filter((url) => url === SFX.trafficHonk[0]!.url)).toHaveLength(1);
+    });
+
+    it("climbs countdown pips across 3-2-1, resets on go, and scales pentatonic tipChimes with combo", () => {
+      const { context, sound } = setup([]);
+
+      sound.cue("beep");
+      const f1 = context.oscillators.at(-2)!.frequency.value;
+      context.currentTime += 0.6;
+      sound.cue("beep");
+      const f2 = context.oscillators.at(-2)!.frequency.value;
+      context.currentTime += 0.6;
+      sound.cue("beep");
+      const f3 = context.oscillators.at(-2)!.frequency.value;
+      expect(f2).toBeGreaterThan(f1);
+      expect(f3).toBeGreaterThan(f2);
+
+      sound.cue("go");
+      context.currentTime += 0.3;
+      sound.cue("beep");
+      expect(context.oscillators.at(-2)!.frequency.value).toBe(f1);
+
+      sound.tipChime(1);
+      const lowTip = context.oscillators.at(-3)!.frequency.value;
+      sound.tipChime(5);
+      const highTip = context.oscillators.at(-3)!.frequency.value;
+      expect(highTip).toBeGreaterThan(lowTip);
+
+      const beforeSynths = context.oscillators.length;
+      sound.driftTier(1);
+      sound.driftTier(2);
+      sound.nitroReady();
+      expect(context.oscillators.length).toBeGreaterThan(beforeSynths);
     });
   });
 });

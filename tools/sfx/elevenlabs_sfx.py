@@ -235,16 +235,17 @@ def merge_sfx_levels(
     built_clips: dict[str, float],
     screech_loop: dict | None = None,
 ) -> dict:
-    """Merge newly built clip levels into sfxLevels.json without discarding unbuilt clips."""
-    merged = {
+    """Merge newly built clip levels into sfxLevels.json without discarding unbuilt clips or loops."""
+    merged: dict = {
         "clips": dict(existing.get("clips", {})),
     }
     merged["clips"].update({name: round(level, 1) for name, level in built_clips.items()})
     merged["clips"] = dict(sorted(merged["clips"].items()))
+    for key, value in sorted(existing.items()):
+        if key != "clips":
+            merged[key] = value
     if screech_loop is not None:
         merged["screechLoop"] = screech_loop
-    elif "screechLoop" in existing:
-        merged["screechLoop"] = existing["screechLoop"]
     return merged
 
 

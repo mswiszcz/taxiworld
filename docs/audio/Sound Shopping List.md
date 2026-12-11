@@ -261,6 +261,18 @@ Workflow (requires `ELEVENLABS_API_KEY` in env or `.env`):
 3. `python3 tools/sfx/elevenlabs_sfx.py voice-design`, audition `sfx-raw/voice-previews/preview-*.mp3`, run `voice-save <1|2|3>`, then `announcer --takes 2`.
 4. `python3 tools/sfx/elevenlabs_sfx.py audition` — open `sfx-raw/audition.html`, record winning filenames in `sfx-raw/picks.json`, then run `python3 tools/sfx/elevenlabs_sfx.py build`.
 
+### Gameplay Foley, Drive Loops & Quick-Chat Emotes Pack (2026-12-11)
+
+36 additional levelled mono clips were auditioned and built into `client/src/audio/sfx/` (metadata in `client/src/audio/sfxLevels.json`, mix entries in `client/src/audio/mix.json`):
+
+- **Continuous drive loops (`Sound.drive`, seamless `0.05–3.05 s`):**
+  - `nitro-burn.mp3` (`nitroBurnLoop`) — sustained afterburner flame loop routed to the `engine` bus while boosting, scaling playback rate and low-pass cutoff with speed; followed by `turbo-bov.mp3` on release.
+  - `wind-rush.mp3` (`windRushLoop`) — high-speed (> 55 % top speed) and airborne wind bed.
+  - `wet-spray.mp3` (`wetSprayLoop`) — wet tarmac tyre spray driven by active mood `wetness`, speed, and drift slip.
+- **Gameplay foley one-shots:** `close-shave.mp3` (stereo-panned near-miss whoosh), `turbo-bov.mp3` (boost release hiss), `nitro-empty.mp3` (empty-tank valve sputter), `traffic-honk.mp3` (rate-limited spatialized traffic honk on hits and near-misses), `combo-break.mp3` (shattered combo sting), `heavy-slam.mp3` (`slam` cue), `poach-steal.mp3` (poach stinger), `pinball-boing.mp3` (pinball bounce), `electric-zap.mp3` (Drift Storm activation & arc hits).
+- **24 Quick-Chat emote clips (`EMOTE_SFX`):** dedicated `emote-<id>.mp3` for every `QuickChatId` (full volume for self, spatialized up to `65 m` for rivals/bots).
+- **WebAudio tonal UI cues:** clean procedural synthesis in `sound.ts` for rising 3-2-1 countdown gantry pips (`beep`) and major-chord `go`, pentatonic stunt `tipChime(combo)`, cyan/gold `driftTier(1 | 2)` lock cues, `nitroReady()` double sparkle chirp, and descending two-step `fail` dip.
+
 ## Rejected packs
 
 - Sonniss "Unique Racing Vehicles" (checked 2026-12-08): mostly a KTM 250 enduro motorbike and stock-car announcers. Only a Ford F150 door and engine takes on gravel fit, with no fixed-RPM loops, car skids, impacts or horns.
