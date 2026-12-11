@@ -26,6 +26,7 @@ import {
   timerName,
   withBots,
   withGps,
+  withLiveEvents,
   withLocked,
   withMap,
   withMood,
@@ -382,6 +383,7 @@ function settingsSection(
         readOnlyRow("Timer", timerName(settings.sharedClock)),
         readOnlyRow("Sky / Mood", moodName(settings.mood)),
         readOnlyRow("Bots", BOT_LABELS[settings.bots]),
+        readOnlyRow("Live events", settings.liveEvents === false ? "Off" : "On"),
         readOnlyRow("GPS", settings.gps ? "On" : "Off"),
         settings.locked && readOnlyRow("Access", "Locked"),
       ),
@@ -440,6 +442,12 @@ function settingsSection(
           label: "Lock room",
           checked: settings.locked,
           change: (on) => withLocked(settings, on),
+        }),
+        checkRow(actions, {
+          focus: "live-events",
+          label: "Live events (VIPs & Museum Heist)",
+          checked: settings.liveEvents !== false,
+          change: (on) => withLiveEvents(settings, on),
         }),
         checkRow(actions, {
           focus: "gps",

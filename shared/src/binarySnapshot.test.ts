@@ -72,7 +72,17 @@ describe("binarySnapshot", () => {
         [2, 120.5],
       ],
       w: [1, -245.67, 138.91],
-      z: [15, 28.4, 1],
+      e: [
+        4,
+        1,
+        15,
+        28.4,
+        [
+          [1, 10.5, -20.25],
+          [2, -30, 40.75],
+        ],
+        [[7, 120.5, -60.25]],
+      ],
       o: [1, 1, 7, 14.3, 1, "Ace Cabbie"],
       s: {
         net: 1,
@@ -90,9 +100,10 @@ describe("binarySnapshot", () => {
           passenger: "group",
           bonus: 40.5,
           stopsLeft: 2,
+          role: "robber",
         },
         queued: [
-          { destination: 3, passenger: "vip", stops: 1 },
+          { destination: 3, passenger: "vip", stops: 1, role: "eventVip" },
           { destination: 9, passenger: "regular", stops: 1 },
         ],
         item: "overdrive",
@@ -125,10 +136,10 @@ describe("binarySnapshot", () => {
     const encoded = encodeBinarySnapshot(rich);
     expect(decodeBinarySnapshot(encoded)).toEqual(rich);
 
-    // Verify null z, finale z ([landmark, remaining, 2]), 4-tuple o, traps h, and null revengeTarget round-trip cleanly.
+    // Verify null e, 4-tuple o, traps h, and null revengeTarget round-trip cleanly.
     const withNulls: SnapshotMessage = {
       ...rich,
-      z: null,
+      e: null,
       o: [0, 0, 2, 5.1],
       h: [
         [7, 12.5, -8.25, 0],
@@ -138,11 +149,77 @@ describe("binarySnapshot", () => {
     };
     expect(decodeBinarySnapshot(encodeBinarySnapshot(withNulls))).toEqual(withNulls);
 
-    const withFinale: SnapshotMessage = {
+    // Verify dual hotPotato liveEvent, sites, briefcase customer flag (20), and briefcase fare role round-trip cleanly.
+    const withHotPotato: SnapshotMessage = {
       ...rich,
-      z: [5, 29.5, 2],
+      u: [
+        [103, 12.5, -24.75, 6, 2, 1, 4],
+        [104, -30.25, 18.5, 6, 2, 1, 20],
+      ],
+      e: [
+        5,
+        1,
+        4,
+        22.3,
+        [],
+        [],
+        [
+          [7, 88.25, -31.5, 4, 125, 0],
+          [8, -12.75, 44.5, 2, 75, 1],
+        ],
+        [4, 2],
+      ],
+      s: {
+        ...rich.s,
+        fare: {
+          ...rich.s.fare!,
+          passenger: "vip",
+          bonus: 75,
+          role: "hotPotato",
+          hotPotatoItem: "briefcase",
+        },
+        queued: [
+          {
+            destination: 6,
+            passenger: "vip",
+            stops: 1,
+            role: "hotPotato",
+            hotPotatoItem: "briefcase",
+          },
+        ],
+      },
     };
-    expect(decodeBinarySnapshot(encodeBinarySnapshot(withFinale))).toEqual(withFinale);
+    expect(decodeBinarySnapshot(encodeBinarySnapshot(withHotPotato))).toEqual(withHotPotato);
+
+    // Verify full 11-element touristFlood liveEvent tuple, tourist customer flag 8, and self.tourists round-trip cleanly.
+    const withTouristFlood: SnapshotMessage = {
+      ...rich,
+      u: [[109, 5.25, -9.5, 1, 0, 1, 8]],
+      e: [
+        6,
+        1,
+        0,
+        29.4,
+        [],
+        [],
+        [],
+        [0, 2, 4],
+        [
+          [11, 20.5, -10.25],
+          [12, -55.75, 32.5],
+        ],
+        [1, 3],
+        [
+          [4, 5],
+          [9, 2],
+        ],
+      ],
+      s: {
+        ...rich.s,
+        tourists: 5,
+      },
+    };
+    expect(decodeBinarySnapshot(encodeBinarySnapshot(withTouristFlood))).toEqual(withTouristFlood);
   });
 
   it("handles non-zero Uint8Array byteOffset and rejects malformed buffers", () => {
@@ -228,7 +305,7 @@ describe("binarySnapshot", () => {
       m: Array.from({ length: 4 }, (_, i) => [i, 0b111111]),
       b: Array.from({ length: 5 }, (_, i) => [i + 1, 500 - i * 40]),
       w: [1, -1234.56, 942.17],
-      z: [4, 22.5, 1],
+      e: [0, 1, 4, 22.5],
       o: [1, 1, 7, 12.1, 1, "CabOne"],
       s: {
         net: 1,

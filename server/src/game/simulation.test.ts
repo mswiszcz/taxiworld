@@ -18,7 +18,7 @@ import {
   QUICK_CHAT_COOLDOWN_SECONDS,
   RUSH_HOUR,
   SPEED_BONUS,
-  SURGE,
+  LIVE_EVENT_CONFIG,
   RECONNECT_GRACE_SECONDS,
   SPLASH_PENALTY_SECONDS,
   TICK_DT,
@@ -1485,29 +1485,31 @@ describe("createCityRuntime", () => {
       });
     });
 
-    it("fires a 3x Mega-Surge in Act 2 and pays 1.5x Rush Hour tips in Act 3", () => {
+    it("fires a London Live Event in Act 2 and pays 1.5x Rush Hour tips in Act 3", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
-      run(sim, SURGE.megaAtSeconds + 1);
-      const surge = sim.activeSurge();
-      expect(surge).toMatchObject({ mega: true });
+      expect(sim.forceLiveEvent("royalWedding")).toBe(true);
+      const liveEvent = sim.activeLiveEvent();
+      expect(liveEvent).toMatchObject({ kind: "royalWedding", phase: "active" });
 
-      regularCustomers(sim);
-      const customer = waitingCustomer(sim, cab.net);
-      customer.position = [...surge!.position];
-      park(cab, [...surge!.position]);
+      const eventCustomer = sim.customers.all.find((c) => c.role === "eventVip")!;
+      expect(eventCustomer).toBeDefined();
+      park(cab, [...eventCustomer.position]);
       sim.step();
-      expect(cab.fare?.megaSurge).toBe(true);
+      expect(cab.fare?.role).toBe("eventVip");
       const fareDistance = cab.fare!.distance;
       cab.fare!.timeLeft = cab.fare!.timeLimit * 0.3;
-      const [megaDrop] = ofKind(deliver(sim, cab), "dropoff");
-      expect(megaDrop).toMatchObject({
-        megaSurge: true,
-        surge: true,
+      const [eventDrop] = ofKind(deliver(sim, cab), "dropoff");
+      expect(eventDrop).toMatchObject({
+        event: "royalWedding",
+        role: "eventVip",
         speedBonus: SPEED_BONUS.normal,
         earned:
           Math.round(
-            baseFare(fareDistance) * SURGE.megaMultiplier * (1 + SPEED_BONUS.normal) * 100,
+            baseFare(fareDistance) *
+              LIVE_EVENT_CONFIG.vipFareMultiplier *
+              (1 + SPEED_BONUS.normal) *
+              100,
           ) / 100,
       });
 
@@ -1883,7 +1885,6 @@ describe("createCityRuntime", () => {
         driftStacks: 0,
         knockedTraffic: new Map(),
         lastDriftSparkAt: new Map(),
-        surge: false,
         dropoffShieldTriggered: false,
         dropoffShieldUntil: 0,
       };

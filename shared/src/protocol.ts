@@ -24,6 +24,16 @@ import {
   type ChaosOrbKind,
   type ChaosOrbPhase,
 } from "./chaosOrb.ts";
+import {
+  HOT_POTATO_ITEMS,
+  LIVE_EVENT_KINDS,
+  LIVE_EVENT_PHASES,
+  type CustomerRole,
+  type FareRole,
+  type HotPotatoItem,
+  type LiveEventKind,
+  type LiveEventPhase,
+} from "./liveEvents.ts";
 import { DAY_KEY_PATTERN } from "./cityEvents.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
 import type { ShiftStats } from "./challenges.ts";
@@ -75,6 +85,7 @@ export const partySettingsSchema = z
     locked: z.boolean(),
     gps: z.boolean(),
     mood: z.enum(PARTY_MOOD_CHOICES).optional(),
+    liveEvents: z.boolean().optional(),
   })
   .refine((settings) => settings.maps.length === settings.rounds, {
     message: "Pick one map per round",
@@ -267,7 +278,8 @@ export interface CustomerView {
   destination: number;
   passenger: PassengerKind;
   stops: number;
-  surge?: boolean;
+  role?: CustomerRole;
+  hotPotatoItem?: HotPotatoItem;
 }
 
 export interface ParcelView {
@@ -303,11 +315,50 @@ export interface CrownView {
   y: number;
 }
 
-export interface SurgeView {
+export interface SirenPickupView {
+  id: number;
+  x: number;
+  y: number;
+}
+
+export interface FugitiveView {
+  net: number;
+  x: number;
+  y: number;
+}
+
+export interface HotPotatoCarrierView {
+  net: number;
+  x: number;
+  y: number;
+  passes: number;
+  jackpot: number;
+  item: HotPotatoItem;
+}
+
+export interface BusPortalView {
+  id: number;
+  x: number;
+  y: number;
+}
+
+export interface TourBusLoadView {
+  net: number;
+  count: number;
+}
+
+export interface LiveEventView {
+  kind: LiveEventKind;
+  phase: LiveEventPhase;
   landmark: number;
   remaining: number;
-  mega?: boolean;
-  finale?: boolean;
+  sites?: number[];
+  sirens?: SirenPickupView[];
+  fugitives?: FugitiveView[];
+  hotPotatoes?: HotPotatoCarrierView[];
+  busPortals?: BusPortalView[];
+  tourHubs?: number[];
+  tourBuses?: TourBusLoadView[];
 }
 
 export interface ChaosOrbView {
@@ -323,6 +374,8 @@ export interface QueuedFareView {
   destination: number;
   passenger: PassengerKind;
   stops: number;
+  role?: FareRole;
+  hotPotatoItem?: HotPotatoItem;
 }
 
 export interface SelfState {
@@ -341,6 +394,8 @@ export interface SelfState {
     passenger: PassengerKind;
     bonus: number;
     stopsLeft: number;
+    role?: FareRole;
+    hotPotatoItem?: HotPotatoItem;
   };
   queued?: QueuedFareView[];
   item: ItemId | null;
@@ -357,6 +412,7 @@ export interface SelfState {
   revengeTarget?: number | null;
   coinBoost?: number;
   bashCooldown?: number;
+  tourists?: number;
   mission: null | {
     id: string;
     text: string;
@@ -376,7 +432,7 @@ export interface Snapshot {
   coins: CoinGroupView[];
   board: BoardEntry[];
   crown: CrownView | null;
-  surge?: SurgeView | null;
+  liveEvent?: LiveEventView | null;
   chaosOrb?: ChaosOrbView | null;
   traps?: TrapView[];
   self: SelfState;
@@ -400,7 +456,11 @@ export type TrafficTuple =
 
 const TRAFFIC_KNOCKED = 1;
 const TRAFFIC_DECK = 2;
-const CUSTOMER_SURGE = 1;
+const CUSTOMER_EVENT_VIP = 1;
+const CUSTOMER_ROBBER = 2;
+const CUSTOMER_HOT_POTATO = 4;
+const CUSTOMER_TOURIST = 8;
+const CUSTOMER_HOT_POTATO_BRIEFCASE = 16;
 export type CustomerTuple =
   | [id: number, x: number, y: number, destination: number]
   | [id: number, x: number, y: number, destination: number, passenger: number, stops: number]
@@ -418,8 +478,84 @@ export type TrapTuple = [id: number, x: number, y: number, kind: number];
 export type CoinTuple = [site: number, mask: number];
 export type BoardTuple = [net: number, money: number];
 export type CrownTuple = [net: number, x: number, y: number];
-export type SurgeTuple =
-  [landmark: number, remaining: number] | [landmark: number, remaining: number, kind: 1 | 2];
+export type SirenTuple = [id: number, x: number, y: number];
+export type FugitiveTuple = [net: number, x: number, y: number];
+export type HotPotatoTuple = [
+  net: number,
+  x: number,
+  y: number,
+  passes: number,
+  jackpot: number,
+  item: number,
+];
+export type BusPortalTuple = [id: number, x: number, y: number];
+export type TourBusLoadTuple = [net: number, count: number];
+export type LiveEventTuple =
+  | [kind: number, phase: number, landmark: number, remaining: number]
+  | [kind: number, phase: number, landmark: number, remaining: number, sirens: SirenTuple[]]
+  | [
+      kind: number,
+      phase: number,
+      landmark: number,
+      remaining: number,
+      sirens: SirenTuple[],
+      fugitives: FugitiveTuple[],
+    ]
+  | [
+      kind: number,
+      phase: number,
+      landmark: number,
+      remaining: number,
+      sirens: SirenTuple[],
+      fugitives: FugitiveTuple[],
+      hotPotatoes: HotPotatoTuple[],
+    ]
+  | [
+      kind: number,
+      phase: number,
+      landmark: number,
+      remaining: number,
+      sirens: SirenTuple[],
+      fugitives: FugitiveTuple[],
+      hotPotatoes: HotPotatoTuple[],
+      sites: number[],
+    ]
+  | [
+      kind: number,
+      phase: number,
+      landmark: number,
+      remaining: number,
+      sirens: SirenTuple[],
+      fugitives: FugitiveTuple[],
+      hotPotatoes: HotPotatoTuple[],
+      sites: number[],
+      busPortals: BusPortalTuple[],
+    ]
+  | [
+      kind: number,
+      phase: number,
+      landmark: number,
+      remaining: number,
+      sirens: SirenTuple[],
+      fugitives: FugitiveTuple[],
+      hotPotatoes: HotPotatoTuple[],
+      sites: number[],
+      busPortals: BusPortalTuple[],
+      tourHubs: number[],
+    ]
+  | [
+      kind: number,
+      phase: number,
+      landmark: number,
+      remaining: number,
+      sirens: SirenTuple[],
+      fugitives: FugitiveTuple[],
+      hotPotatoes: HotPotatoTuple[],
+      sites: number[],
+      busPortals: BusPortalTuple[],
+      tourHubs: number[],
+      tourBuses: TourBusLoadTuple[],
+    ];
 export type ChaosOrbTuple =
   | [kind: number, phase: number, landmark: number, remaining: number]
   | [kind: number, phase: number, landmark: number, remaining: number, claimerNet: number]
@@ -442,7 +578,7 @@ export interface SnapshotMessage {
   m: CoinTuple[];
   b: BoardTuple[];
   w: CrownTuple | null;
-  z?: SurgeTuple | null;
+  e?: LiveEventTuple | null;
   o?: ChaosOrbTuple | null;
   h?: TrapTuple[];
   s: SelfState;
@@ -542,7 +678,17 @@ export function encodeCustomer(customer: CustomerView): CustomerTuple {
     cm(customer.y),
     customer.destination,
   ];
-  const flags = customer.surge ? CUSTOMER_SURGE : 0;
+  const flags =
+    customer.role === "eventVip"
+      ? CUSTOMER_EVENT_VIP
+      : customer.role === "robber"
+        ? CUSTOMER_ROBBER
+        : customer.role === "hotPotato"
+          ? CUSTOMER_HOT_POTATO |
+            (customer.hotPotatoItem === "briefcase" ? CUSTOMER_HOT_POTATO_BRIEFCASE : 0)
+          : customer.role === "tourist"
+            ? CUSTOMER_TOURIST
+            : 0;
   if (flags === 0 && customer.passenger === "regular" && customer.stops === 1) return base;
   const withKind: [number, number, number, number, number, number] = [
     ...base,
@@ -592,14 +738,8 @@ export function encodeSnapshot(snapshot: Snapshot): SnapshotMessage {
     m: snapshot.coins.map(encodeCoins),
     b: snapshot.board.map((entry) => [entry.net, entry.money]),
     w: snapshot.crown && [snapshot.crown.net, cm(snapshot.crown.x), cm(snapshot.crown.y)],
-    ...(snapshot.surge !== undefined && {
-      z:
-        snapshot.surge &&
-        (snapshot.surge.finale
-          ? [snapshot.surge.landmark, Math.round(snapshot.surge.remaining * 10) / 10, 2]
-          : snapshot.surge.mega
-            ? [snapshot.surge.landmark, Math.round(snapshot.surge.remaining * 10) / 10, 1]
-            : [snapshot.surge.landmark, Math.round(snapshot.surge.remaining * 10) / 10]),
+    ...(snapshot.liveEvent !== undefined && {
+      e: encodeLiveEvent(snapshot.liveEvent),
     }),
     ...(snapshot.chaosOrb !== undefined && {
       o: encodeChaosOrb(snapshot.chaosOrb),
@@ -609,6 +749,68 @@ export function encodeSnapshot(snapshot: Snapshot): SnapshotMessage {
     }),
     s: encodeSelf(snapshot.self),
   };
+}
+
+export function encodeLiveEvent(event: LiveEventView | null): LiveEventTuple | null {
+  if (!event) return null;
+  const base: [number, number, number, number] = [
+    LIVE_EVENT_KINDS.indexOf(event.kind),
+    LIVE_EVENT_PHASES.indexOf(event.phase),
+    event.landmark,
+    Math.round(event.remaining * 10) / 10,
+  ];
+  const sirens: SirenTuple[] =
+    event.sirens && event.sirens.length > 0
+      ? event.sirens.map((s) => [s.id, cm(s.x), cm(s.y)])
+      : [];
+  const fugitives: FugitiveTuple[] =
+    event.fugitives && event.fugitives.length > 0
+      ? event.fugitives.map((f) => [f.net, cm(f.x), cm(f.y)])
+      : [];
+  const hotPotatoes: HotPotatoTuple[] =
+    event.hotPotatoes && event.hotPotatoes.length > 0
+      ? event.hotPotatoes.map((hp) => [
+          hp.net,
+          cm(hp.x),
+          cm(hp.y),
+          hp.passes,
+          Math.round(hp.jackpot),
+          Math.max(0, HOT_POTATO_ITEMS.indexOf(hp.item)),
+        ])
+      : [];
+  const sites: number[] = event.sites && event.sites.length > 0 ? [...event.sites] : [];
+  const busPortals: BusPortalTuple[] =
+    event.busPortals && event.busPortals.length > 0
+      ? event.busPortals.map((p) => [p.id, cm(p.x), cm(p.y)])
+      : [];
+  const tourHubs: number[] = event.tourHubs && event.tourHubs.length > 0 ? [...event.tourHubs] : [];
+  const tourBuses: TourBusLoadTuple[] =
+    event.tourBuses && event.tourBuses.length > 0
+      ? event.tourBuses.map((b) => [b.net, b.count])
+      : [];
+
+  if (tourBuses.length > 0) {
+    return [...base, sirens, fugitives, hotPotatoes, sites, busPortals, tourHubs, tourBuses];
+  }
+  if (tourHubs.length > 0) {
+    return [...base, sirens, fugitives, hotPotatoes, sites, busPortals, tourHubs];
+  }
+  if (busPortals.length > 0) {
+    return [...base, sirens, fugitives, hotPotatoes, sites, busPortals];
+  }
+  if (sites.length > 0) {
+    return [...base, sirens, fugitives, hotPotatoes, sites];
+  }
+  if (hotPotatoes.length > 0) {
+    return [...base, sirens, fugitives, hotPotatoes];
+  }
+  if (fugitives.length > 0) {
+    return [...base, sirens, fugitives];
+  }
+  if (sirens.length > 0) {
+    return [...base, sirens];
+  }
+  return base;
 }
 
 function encodeChaosOrb(orb: ChaosOrbView | null): ChaosOrbTuple | null {
@@ -644,7 +846,21 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
       destination,
       passenger: PASSENGER_KINDS[passenger ?? 0] ?? "regular",
       stops: stops ?? 1,
-      ...((flags & CUSTOMER_SURGE) !== 0 && { surge: true }),
+      ...((flags & CUSTOMER_HOT_POTATO) !== 0
+        ? {
+            role: "hotPotato" as const,
+            hotPotatoItem:
+              (flags & CUSTOMER_HOT_POTATO_BRIEFCASE) !== 0
+                ? ("briefcase" as const)
+                : ("minister" as const),
+          }
+        : (flags & CUSTOMER_TOURIST) !== 0
+          ? { role: "tourist" as const }
+          : (flags & CUSTOMER_ROBBER) !== 0
+            ? { role: "robber" as const }
+            : (flags & CUSTOMER_EVENT_VIP) !== 0
+              ? { role: "eventVip" as const }
+              : {}),
     })),
     parcels: message.p.map(([id, x, y, item]) => ({
       id,
@@ -655,13 +871,45 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
     coins: message.m.map(([site, mask]) => ({ site, mask })),
     board: message.b.map(([net, money]) => ({ net, money })),
     crown: message.w && { net: message.w[0], x: message.w[1], y: message.w[2] },
-    surge: message.z
-      ? {
-          landmark: message.z[0],
-          remaining: message.z[1],
-          ...(message.z[2] === 1 ? { mega: true } : message.z[2] === 2 ? { finale: true } : {}),
-        }
-      : null,
+    ...(message.e !== undefined && {
+      liveEvent: message.e
+        ? {
+            kind: LIVE_EVENT_KINDS[message.e[0]] ?? LIVE_EVENT_KINDS[0],
+            phase: LIVE_EVENT_PHASES[message.e[1]] ?? LIVE_EVENT_PHASES[0],
+            landmark: message.e[2],
+            remaining: message.e[3],
+            ...(message.e[4] &&
+              message.e[4].length > 0 && {
+                sirens: message.e[4].map(([id, x, y]) => ({ id, x, y })),
+              }),
+            ...(message.e[5] &&
+              message.e[5].length > 0 && {
+                fugitives: message.e[5].map(([net, x, y]) => ({ net, x, y })),
+              }),
+            ...(message.e[6] &&
+              message.e[6].length > 0 && {
+                hotPotatoes: message.e[6].map(([net, x, y, passes, jackpot, item]) => ({
+                  net,
+                  x,
+                  y,
+                  passes,
+                  jackpot,
+                  item: HOT_POTATO_ITEMS[item ?? 0] ?? "minister",
+                })),
+              }),
+            ...(message.e[7] && message.e[7].length > 0 && { sites: [...message.e[7]] }),
+            ...(message.e[8] &&
+              message.e[8].length > 0 && {
+                busPortals: message.e[8].map(([id, x, y]) => ({ id, x, y })),
+              }),
+            ...(message.e[9] && message.e[9].length > 0 && { tourHubs: [...message.e[9]] }),
+            ...(message.e[10] &&
+              message.e[10].length > 0 && {
+                tourBuses: message.e[10].map(([net, count]) => ({ net, count })),
+              }),
+          }
+        : null,
+    }),
     ...(message.o !== undefined && {
       chaosOrb: message.o
         ? {
@@ -713,8 +961,9 @@ export type GameEvent =
       streakBonus?: number;
       speedBonus?: number;
       rushHour?: boolean;
-      surge?: boolean;
-      megaSurge?: boolean;
+      event?: LiveEventKind;
+      role?: FareRole;
+      reunionBonus?: number;
     }
   | { kind: "wreck"; net: number; amount: number; bonus: number; combo: number }
   | { kind: "driftStack"; net: number; stacks: number; bonus: number }
@@ -734,6 +983,36 @@ export type GameEvent =
       revenge?: number;
     }
   | { kind: "shakedown"; net: number; victim: number; money: number; coins: number }
+  | { kind: "liveEventStarted"; event: LiveEventKind; landmark: number; sites?: number[] }
+  | { kind: "sirenPicked"; net: number; sirenId: number }
+  | { kind: "getawayGadget"; net: number; item: ItemId }
+  | { kind: "busPortalEntered"; net: number; portalId: number }
+  | { kind: "tourScoop"; net: number; count: number; capacity: number }
+  | { kind: "tourSight"; net: number; landmark: number; riders: number; amount: number }
+  | {
+      kind: "tourUnload";
+      net: number;
+      landmark?: number;
+      riders: number;
+      earned: number;
+      auto?: boolean;
+    }
+  | {
+      kind: "tourSteal";
+      net: number;
+      victim: number;
+      stolen: number;
+      total: number;
+      tip: number;
+    }
+  | {
+      kind: "arrest";
+      net: number;
+      victim: number;
+      customerId: number;
+      tip: number;
+      precinct: number;
+    }
   | { kind: "bash"; net: number; target?: number; x: number; y: number; dx: number; dy: number }
   | { kind: "bashClash"; net: number; other: number; x: number; y: number }
   | {
@@ -822,7 +1101,15 @@ export type GameEvent =
       claimerName: string;
     }
   | { kind: "chaosOrbStarted"; orb: ChaosOrbKind; claimerNet: number; duration: number }
-  | { kind: "quakeTremor" };
+  | { kind: "quakeTremor" }
+  | {
+      kind: "hotPotatoPassed";
+      net: number;
+      victim: number;
+      passes: number;
+      jackpot: number;
+      item: HotPotatoItem;
+    };
 
 export interface WelcomeMessage {
   t: "welcome";

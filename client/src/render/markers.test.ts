@@ -404,12 +404,12 @@ describe("DestinationBeacon column", () => {
       expect(column.geometry.getAttribute("color").getY(0)).toBeCloseTo(1);
     });
 
-    it("keeps surge beacons gold regardless of colorblind mode", () => {
-      const surge = new DestinationBeacon(RADIUS, undefined, "surge", false);
-      const column = surge.root.children[0] as Mesh;
+    it("keeps event beacons gold regardless of colorblind mode", () => {
+      const eventBeacon = new DestinationBeacon(RADIUS, undefined, "event", false);
+      const column = eventBeacon.root.children[0] as Mesh;
       expect(column.geometry.getAttribute("color").getX(0)).toBeCloseTo(1);
-      surge.setColorblind(true);
-      surge.setColorblind(false);
+      eventBeacon.setColorblind(true);
+      eventBeacon.setColorblind(false);
       expect(column.geometry.getAttribute("color").getX(0)).toBeCloseTo(1);
     });
   });

@@ -100,6 +100,7 @@ describe("DEFAULT_PARTY_SETTINGS", () => {
       locked: false,
       gps: true,
       mood: RANDOM_MOOD,
+      liveEvents: true,
     });
   });
 });

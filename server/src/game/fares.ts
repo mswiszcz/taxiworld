@@ -2,11 +2,12 @@ import {
   BONUS_POOL,
   DRIFTER,
   GROUP,
+  LIVE_EVENT_CONFIG,
   MENACE,
   PASSENGERS,
-  SURGE,
   TIME_BONUS,
   baseFare,
+  hotPotatoJackpot,
   type FareRating,
 } from "@taxiworld/shared";
 import type { Fare } from "./cab.ts";
@@ -37,14 +38,21 @@ export function openFare(customer: Customer, routeTime: () => number): Fare {
     tips: 0,
     aboardSeconds: 0,
     passenger,
-    bonus: 0,
+    bonus: customer.role === "hotPotato" ? hotPotatoJackpot(customer.hotPotatoPasses ?? 0) : 0,
     later: [...later],
     stops: 1 + later.length,
     driftStacks: 0,
     knockedTraffic: new Map(),
     lastDriftSparkAt: new Map(),
-    surge: Boolean(customer.surge),
-    ...(customer.megaSurge && { megaSurge: true }),
+    ...(customer.role && customer.role !== "tourist" && { role: customer.role }),
+    ...(customer.eventKind && { eventKind: customer.eventKind }),
+    ...(customer.hotPotatoItem && { hotPotatoItem: customer.hotPotatoItem }),
+    ...(customer.role === "hotPotato" && {
+      hotPotatoPasses: customer.hotPotatoPasses ?? 0,
+      ...(customer.hotPotatoLastVictim !== undefined && {
+        hotPotatoLastVictim: customer.hotPotatoLastVictim,
+      }),
+    }),
     dropoffShieldTriggered: false,
     dropoffShieldUntil: -Infinity,
   };
@@ -93,21 +101,25 @@ export function settle(
       ? GROUP.bonusPerStop * fare.stops
       : 0
     : fare.bonus;
-  const surgeMult = fare.surge ? (fare.megaSurge ? SURGE.megaMultiplier : SURGE.fareMultiplier) : 1;
+  const roleMult =
+    fare.role === "eventVip"
+      ? LIVE_EVENT_CONFIG.vipFareMultiplier
+      : fare.role === "robber"
+        ? LIVE_EVENT_CONFIG.robberFareMultiplier
+        : fare.role === "arrested"
+          ? LIVE_EVENT_CONFIG.bookingFareMultiplier
+          : fare.role === "hotPotato"
+            ? LIVE_EVENT_CONFIG.hotPotatoFareMultiplier
+            : PASSENGERS[fare.passenger].fareFactor;
   const pooledBonus = Math.min(
     BONUS_POOL.maxMultiplier,
     1 + Math.max(0, comboMult - 1) + streakBonus + speedBonus + rushBonus,
   );
+  const rawFare = baseFare(fare.distance) * roleMult * perkFactor * pooledBonus;
+  const guardedFare =
+    fare.role === "arrested" ? Math.max(LIVE_EVENT_CONFIG.bookingMinPayout, rawFare) : rawFare;
   return {
-    fareMoney: roundCents(
-      baseFare(fare.distance) *
-        PASSENGERS[fare.passenger].fareFactor *
-        perkFactor *
-        surgeMult *
-        pooledBonus +
-        fare.tips +
-        bonus,
-    ),
+    fareMoney: roundCents(guardedFare + fare.tips + bonus),
     tips: fare.tips,
     bonus,
     timeBonus: TIME_BONUS[rating] * (group ? GROUP.timeBonusFactor : 1),

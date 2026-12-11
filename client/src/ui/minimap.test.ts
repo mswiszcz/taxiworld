@@ -465,7 +465,7 @@ describe("Minimap", () => {
       context.fills.filter((fill) => fill.style === INK && fill.rect === undefined);
 
     it.each(["mini", "standard"] as const)(
-      "hides standard landmarks in %s mode while keeping orbs, customers, destination, and surge events",
+      "hides standard landmarks in %s mode while keeping orbs, customers, destination, and live events",
       (mode) => {
         const contexts = stubDocument();
         const minimap = new Minimap(city(), [], mode);
@@ -474,7 +474,20 @@ describe("Minimap", () => {
           landmarks: [landmark],
           customers: [{ id: 1, x: 70, y: 0, passenger: "regular", destination: 0, stops: 1 }],
           destination: [100, 0],
-          surge: { position: [80, 0], radius: 40 },
+          liveEvent: {
+            position: [80, 0],
+            sites: [
+              [80, 0],
+              [50, 20],
+            ],
+            radius: 40,
+            color: "#ffd60a",
+            sirens: [{ id: 1, x: 75, y: 5 }],
+            fugitives: [{ net: 4, x: 85, y: -5 }],
+            hotPotatoes: [{ net: 5, x: 65, y: 10, passes: 2, jackpot: 75, item: "minister" }],
+            busPortals: [{ id: 1, x: 55, y: -15 }],
+            tourHubs: [[90, -10]],
+          },
           chaosOrb: { position: [90, 0], color: "#ec4899", live: true },
         });
         const visible = contexts[0]!;
@@ -482,7 +495,9 @@ describe("Minimap", () => {
         expect(visible.texts).toEqual([]);
         expect(visible.fills.some((fill) => fill.style === "#ec4899")).toBe(true);
         expect(visible.fills.some((fill) => fill.style === "#22c55e")).toBe(true);
-        expect(visible.fills.some((fill) => fill.style === "rgba(255, 194, 26, 0.16)")).toBe(true);
+        expect(visible.fills.some((fill) => fill.style === "#ffd60a")).toBe(true);
+        expect(visible.fills.some((fill) => fill.style === "#ef4444")).toBe(true);
+        expect(visible.fills.some((fill) => fill.style === "#ff5722")).toBe(true);
         expect(visible.fills.some((fill) => fill.rect !== undefined && fill.style === INK)).toBe(
           true,
         );

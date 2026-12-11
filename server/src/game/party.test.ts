@@ -522,6 +522,7 @@ describe("Party countdown", () => {
         hardCapSeconds: PARTY.hardCapSeconds,
         countdownSeconds: PARTY.countdownSeconds,
         sharedClock: false,
+        liveEvents: true,
       },
     });
     expect(world.startedWith).toEqual(["host", "guest"]);
@@ -582,12 +583,18 @@ describe("Party countdown", () => {
         hardCapSeconds: realSecondsRemaining(90),
         countdownSeconds: PARTY.countdownSeconds,
         sharedClock: true,
+        liveEvents: true,
       });
       expect(host.inbox.last("roundStart")).toMatchObject({ roundSeconds: 90 });
       await settle(PARTY.countdownSeconds * 1000);
       expect(host.inbox.last("partyState")).toMatchObject({
         endsInMs: realSecondsRemaining(90) * 1000,
       });
+    });
+
+    it("forwards liveEvents false when the host disables live events", async () => {
+      const { world } = await startedParty(2, { sharedClock: 180, liveEvents: false });
+      expect(world.options.party?.liveEvents).toBe(false);
     });
   });
 

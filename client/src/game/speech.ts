@@ -664,11 +664,56 @@ export const REACTION_SPEECH: Readonly<
   },
 };
 
+export const HOT_POTATO_SPEECH = {
+  hail: [
+    "HOT POTATO! Don't drop the confetti briefcase!",
+    "Over here! Grab the Hot Bag before they do!",
+    "The Minister needs their Red Briefcase — hurry!",
+  ],
+  board: [
+    "Floor it! Every yoink adds £25 to the jackpot!",
+    "Keep the Hot Bag safe — straight to the drop-off!",
+    "Reunite Minister and Briefcase for a massive 2× payout!",
+  ],
+  passed: [
+    "BOING! +£25 on the Hot Potato jackpot!",
+    "YOINKED! The confetti briefcase is getting hotter!",
+    "Minister on the move — jackpot climbing fast!",
+  ],
+  thanks: [
+    "JACKPOT BANKED! Confetti everywhere!",
+    "Clean getaway with the Hot Bag — brilliant drive!",
+    "Reunited at last — double-jackpot legend!",
+  ],
+} as const;
+
+export const TOURIST_FLOOD_SPEECH = {
+  portal: [
+    "All aboard the sightseeing express — mind the top deck!",
+    "Double-decker unlocked! Scoop up London's tourists!",
+  ],
+  sight: [
+    "Cameras flashing on the top deck — cash in!",
+    "Postcard moment! Every tourist tipped for the view!",
+  ],
+  unload: [
+    "Top deck emptied — five-star London tour!",
+    "Brilliant sightseeing loop, guv — souvenirs for everyone!",
+  ],
+} as const;
+
 export function allSpeechLines(): readonly string[] {
   return [
     ...SPEECH_LINES.hail,
     ...SPEECH_LINES.board,
     ...SPEECH_LINES.thanks,
+    ...HOT_POTATO_SPEECH.hail,
+    ...HOT_POTATO_SPEECH.board,
+    ...HOT_POTATO_SPEECH.passed,
+    ...HOT_POTATO_SPEECH.thanks,
+    ...TOURIST_FLOOD_SPEECH.portal,
+    ...TOURIST_FLOOD_SPEECH.sight,
+    ...TOURIST_FLOOD_SPEECH.unload,
     ...Object.values(LANDMARK_SPEECH).flat(),
     ...Object.values(POWER_SPEECH).flatMap((pool) => [...pool.driver, ...pool.rider]),
     ...Object.values(CHAOS_ORB_SPEECH).flatMap((pool) => [...pool.driver, ...pool.rider]),

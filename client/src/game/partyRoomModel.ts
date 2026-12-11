@@ -113,6 +113,7 @@ export function rulesSummary(settings: PartySettings): string {
     settings.bots === "off" ? "No bots" : settings.bots === "few" ? "Few bots" : "Busy bots";
   const parts = [rounds, clock, summaryMap(settings.maps), bots];
   if (settings.mood && settings.mood !== RANDOM_MOOD) parts.push(moodName(settings.mood));
+  if (settings.liveEvents === false) parts.push("Events off");
   if (!settings.gps) parts.push("GPS off");
   if (settings.locked) parts.push("Locked");
   return parts.join(" · ");
@@ -165,6 +166,10 @@ export function withGps(settings: PartySettings, gps: boolean): PartySettings {
 
 export function withMood(settings: PartySettings, mood: PartyMoodChoice): PartySettings {
   return { ...settings, mood };
+}
+
+export function withLiveEvents(settings: PartySettings, liveEvents: boolean): PartySettings {
+  return { ...settings, liveEvents };
 }
 
 export function moodName(choice: PartyMoodChoice | undefined): string {

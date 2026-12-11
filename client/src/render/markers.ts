@@ -398,7 +398,7 @@ export class GuideArrow {
 
 const COLUMN_RENDER_ORDER = GROUND_LAYERS.route + 1;
 
-export type BeaconTheme = "dropoff" | "surge";
+export type BeaconTheme = "dropoff" | "event";
 
 export class DestinationBeacon {
   readonly root = new Group();
@@ -444,7 +444,7 @@ export class DestinationBeacon {
     const solid = new Mesh(solidGeometry, swaying.material);
     this.owned.push(glowing.material, columnMat, atlas, swaying.material, solidGeometry);
 
-    if (theme === "surge") {
+    if (theme === "event") {
       this.root.add(column, glow);
     } else {
       this.root.add(column, glow, solid);
@@ -453,13 +453,13 @@ export class DestinationBeacon {
   }
 
   private usesGold(): boolean {
-    return this.theme === "surge" || this.colorblind;
+    return this.theme === "event" || this.colorblind;
   }
 
   setColorblind(colorblind: boolean): void {
     if (this.colorblind === colorblind) return;
     this.colorblind = colorblind;
-    if (this.theme === "surge") return;
+    if (this.theme === "event") return;
     this.column.geometry.dispose();
     this.column.geometry = beaconColumnGeometry(
       this.radius,

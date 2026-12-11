@@ -2,12 +2,16 @@ import {
   blockadeSpan,
   isBlockade,
   isShutEvent,
+  type BusPortalView,
   type CityData,
   type CityEvent,
   type CustomerView,
+  type FugitiveView,
+  type HotPotatoCarrierView,
   ITEM_COLORS,
   type ItemId,
   type ParcelView,
+  type SirenPickupView,
   type Vec2,
 } from "@taxiworld/shared";
 import {
@@ -99,7 +103,19 @@ export interface MinimapState {
   routed: boolean;
   cabs: readonly MinimapCab[];
   landmarks: readonly LandmarkMark[];
-  surge?: { position: Vec2; radius: number } | undefined;
+  liveEvent?:
+    | {
+        position: Vec2;
+        sites?: readonly Vec2[];
+        radius: number;
+        color: string;
+        sirens?: readonly SirenPickupView[];
+        fugitives?: readonly FugitiveView[];
+        hotPotatoes?: readonly HotPotatoCarrierView[];
+        busPortals?: readonly BusPortalView[];
+        tourHubs?: readonly Vec2[];
+      }
+    | undefined;
   chaosOrb?: { position: Vec2; color: string; live: boolean } | undefined;
   revengeNet?: number | undefined;
   routeOpacity?: number;
@@ -292,12 +308,66 @@ export class Minimap {
     if (this.current !== "mini" && this.current !== "standard") {
       this.landmarks(frame, state.landmarks, css, !follow);
     }
-    if (state.surge) {
-      this.surgeZone(
-        toMap(state.surge.position),
-        (state.surge.radius / frame.metresPerPixel) * depthScale(frame, state.surge.position),
-        state.time ?? 0,
-      );
+    if (state.liveEvent) {
+      const ev = state.liveEvent;
+      const sites = ev.sites && ev.sites.length > 0 ? ev.sites : [ev.position];
+      for (const site of sites) {
+        this.liveEventZone(
+          toMap(site),
+          (ev.radius / frame.metresPerPixel) * depthScale(frame, site),
+          ev.color,
+          state.time ?? 0,
+        );
+      }
+      if (ev.tourHubs) {
+        for (const hub of ev.tourHubs) {
+          this.tourHubMarker(toMap(hub), state.time ?? 0);
+        }
+      }
+      if (ev.busPortals) {
+        for (const portal of ev.busPortals) {
+          this.busPortalMarker(toMap([portal.x, portal.y]), state.time ?? 0);
+        }
+      }
+      if (ev.sirens) {
+        for (const siren of ev.sirens) {
+          this.sirenMarker(toMap([siren.x, siren.y]), state.time ?? 0);
+        }
+      }
+      if (ev.fugitives) {
+        const list =
+          follow && ev.fugitives.length > 3
+            ? (() => {
+                const inside: FugitiveView[] = [];
+                const outside: { f: FugitiveView; dist: number }[] = [];
+                for (const f of ev.fugitives) {
+                  if (insideDisc(frame, toMap([f.x, f.y]), EDGE_MARGIN)) {
+                    inside.push(f);
+                  } else {
+                    outside.push({
+                      f,
+                      dist: Math.hypot(f.x - state.position[0], f.y - state.position[1]),
+                    });
+                  }
+                }
+                outside.sort((a, b) => a.dist - b.dist);
+                return [...inside, ...outside.slice(0, 3).map((e) => e.f)];
+              })()
+            : ev.fugitives;
+        for (const fugitive of list) {
+          this.fugitiveMarker(toMap([fugitive.x, fugitive.y]), state.time ?? 0);
+        }
+      }
+      if (ev.hotPotatoes) {
+        for (const hp of ev.hotPotatoes) {
+          this.hotPotatoMarker(
+            toMap([hp.x, hp.y]),
+            hp.passes,
+            hp.item === "briefcase" ? "#f59e0b" : "#ff5722",
+            state.time ?? 0,
+          );
+        }
+      }
     }
     if (state.chaosOrb) {
       this.chaosOrbMarker(
@@ -330,7 +400,16 @@ export class Minimap {
         PASSENGER_HEX[customer.passenger],
         this.colorblind,
       );
-      const outlineColor = customer.surge ? GOLD : INK;
+      const outlineColor =
+        customer.role === "robber"
+          ? "#ef4444"
+          : customer.role === "hotPotato"
+            ? "#ff5722"
+            : customer.role === "tourist"
+              ? "#06b6d4"
+              : customer.role === "eventVip"
+                ? GOLD
+                : INK;
       if (this.colorblind) {
         this.shapedMarker(
           point,
@@ -840,21 +919,120 @@ export class Minimap {
     context.restore();
   }
 
-  private surgeZone(point: Vec2, radius: number, time: number): void {
+  private liveEventZone(point: Vec2, radius: number, color: string, time: number): void {
     const { context } = this;
     const pulse = 1 + Math.sin(time * 4) * 0.08;
     const r = Math.max(8, radius * pulse);
     context.save();
     context.beginPath();
     context.arc(point[0], point[1], r, 0, Math.PI * 2);
-    context.fillStyle = "rgba(255, 194, 26, 0.16)";
+    context.globalAlpha = 0.16;
+    context.fillStyle = color;
     context.fill();
+    context.globalAlpha = 1;
     context.lineWidth = 2.5;
     context.setLineDash([5, 4]);
-    context.strokeStyle = GOLD;
+    context.strokeStyle = color;
     context.stroke();
     context.setLineDash([]);
     context.restore();
+  }
+
+  private sirenMarker(point: Vec2, time: number): void {
+    const flip = Math.floor(time * 8) % 2 === 0;
+    const fill = flip ? "#2563eb" : "#ef4444";
+    const pulse = 1 + Math.sin(time * 7) * 0.14;
+    const size = 5.5 * pulse;
+    this.marker(point, this.markerScale, (context) => {
+      context.save();
+      context.beginPath();
+      context.arc(0, 0, size, 0, Math.PI * 2);
+      context.fillStyle = fill;
+      context.fill();
+      context.lineWidth = 2;
+      context.strokeStyle = "#ffffff";
+      context.stroke();
+      context.restore();
+    });
+  }
+
+  private fugitiveMarker(point: Vec2, time: number): void {
+    const flash = Math.floor(time * 8) % 2 === 0;
+    const pulse = 1 + Math.sin(time * 8) * 0.2;
+    this.marker(point, this.markerScale, (context) => {
+      context.save();
+      context.beginPath();
+      context.arc(0, 0, 9.5 * pulse, 0, Math.PI * 2);
+      context.strokeStyle = flash ? "#ef4444" : GOLD;
+      context.lineWidth = 2.2;
+      context.stroke();
+      context.beginPath();
+      context.arc(0, 0, 5.5, 0, Math.PI * 2);
+      context.fillStyle = "#ef4444";
+      context.fill();
+      context.lineWidth = 2;
+      context.strokeStyle = GOLD;
+      context.stroke();
+      context.restore();
+    });
+  }
+
+  private hotPotatoMarker(point: Vec2, passes: number, color: string, time: number): void {
+    const rate = 6 + passes * 1.2;
+    const flash = Math.floor(time * rate) % 2 === 0;
+    const pulse = 1 + Math.sin(time * rate) * 0.24;
+    this.marker(point, this.markerScale, (context) => {
+      context.save();
+      context.beginPath();
+      context.arc(0, 0, 10.5 * pulse, 0, Math.PI * 2);
+      context.strokeStyle = flash ? color : GOLD;
+      context.lineWidth = 2.5;
+      context.stroke();
+      context.beginPath();
+      context.arc(0, 0, 6, 0, Math.PI * 2);
+      context.fillStyle = color;
+      context.fill();
+      context.lineWidth = 2;
+      context.strokeStyle = "#ffffff";
+      context.stroke();
+      context.restore();
+    });
+  }
+
+  private busPortalMarker(point: Vec2, time: number): void {
+    const pulse = 1 + Math.sin(time * 6) * 0.14;
+    const size = 6.5 * pulse;
+    this.marker(point, this.markerScale, (context) => {
+      context.save();
+      context.fillStyle = "#ef4444";
+      context.strokeStyle = "#ffffff";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.rect(-size, -size * 0.72, size * 2, size * 1.44);
+      context.fill();
+      context.stroke();
+      context.restore();
+    });
+  }
+
+  private tourHubMarker(point: Vec2, time: number): void {
+    const pulse = 1 + Math.sin(time * 4.5) * 0.16;
+    this.marker(point, this.markerScale, (context) => {
+      context.save();
+      context.beginPath();
+      context.arc(0, 0, 11 * pulse, 0, Math.PI * 2);
+      context.strokeStyle = GOLD;
+      context.lineWidth = 2.6;
+      context.stroke();
+      context.beginPath();
+      context.arc(0, 0, 6.5, 0, Math.PI * 2);
+      context.fillStyle = "#ef4444";
+      context.fill();
+      context.lineWidth = 2;
+      context.strokeStyle = GOLD;
+      context.stroke();
+      context.restore();
+    });
   }
 
   private chaosOrbMarker(point: Vec2, color: string, live: boolean, time: number): void {

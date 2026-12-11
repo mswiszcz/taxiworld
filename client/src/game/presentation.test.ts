@@ -161,11 +161,49 @@ describe("dropoffBreakdown", () => {
     });
   });
 
-  describe("with surge and combo multipliers", () => {
-    it("carries surge and comboMult onto the breakdown", () => {
-      const breakdown = dropoffBreakdown(dropoff({ earned: 24, surge: true, comboMult: 1.3 }));
-      expect(breakdown.surge).toBe(true);
+  describe("with live event and combo multipliers", () => {
+    it("carries event, role, and comboMult onto the breakdown", () => {
+      const breakdown = dropoffBreakdown(
+        dropoff({ earned: 90, event: "museumHeist", role: "arrested", comboMult: 1.3 }),
+      );
+      expect(breakdown.event).toBe("museumHeist");
+      expect(breakdown.role).toBe("arrested");
       expect(breakdown.comboMult).toBe(1.3);
+    });
+
+    it("labels the hotPotato jackpot row even for a vip passenger", () => {
+      const breakdown = dropoffBreakdown(
+        dropoff({
+          earned: 180,
+          passenger: "vip",
+          bonus: 100,
+          event: "hotPotato",
+          role: "hotPotato",
+        }),
+      );
+      expect(breakdown.rows).toEqual([
+        { label: "Fare", amount: 80, unit: "money" },
+        { label: "Hot Potato Jackpot", amount: 100, unit: "money" },
+      ]);
+    });
+
+    it("splits Reunion Bonus out from Hot Potato Jackpot when both targets are delivered together", () => {
+      const breakdown = dropoffBreakdown(
+        dropoff({
+          earned: 410,
+          passenger: "vip",
+          bonus: 250,
+          reunionBonus: 150,
+          event: "hotPotato",
+          role: "hotPotato",
+        }),
+      );
+      expect(breakdown.reunionBonus).toBe(150);
+      expect(breakdown.rows).toEqual([
+        { label: "Fare", amount: 160, unit: "money" },
+        { label: "Hot Potato Jackpot", amount: 100, unit: "money" },
+        { label: "Reunion Bonus", amount: 150, unit: "money" },
+      ]);
     });
   });
 });

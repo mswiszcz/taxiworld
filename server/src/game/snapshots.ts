@@ -5,6 +5,7 @@ import {
   encodeCar,
   encodeCoins,
   encodeCustomer,
+  encodeLiveEvent,
   encodeParcel,
   encodeSelf,
   encodeTraffic,
@@ -16,10 +17,10 @@ import {
   type CrownTuple,
   type CustomerTuple,
   type GameEvent,
+  type LiveEventTuple,
   type ParcelTuple,
   type PassengerKind,
   type SnapshotMessage,
-  type SurgeTuple,
   type TrafficTuple,
   type TrapTuple,
 } from "@taxiworld/shared";
@@ -31,6 +32,7 @@ interface CustomerEntry {
   x: number;
   y: number;
   passenger: PassengerKind;
+  event: boolean;
   tuple: CustomerTuple;
 }
 
@@ -69,6 +71,8 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
     event.kind === "joined" ||
     event.kind === "left" ||
     event.kind === "propBroken" ||
+    event.kind === "liveEventStarted" ||
+    event.kind === "hotPotatoPassed" ||
     event.kind === "chaosOrbSpawned" ||
     event.kind === "chaosOrbClaimed" ||
     event.kind === "chaosOrbStarted" ||
@@ -77,10 +81,22 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
     return true;
   }
   if (event.net === viewer.net) return true;
-  if (event.kind === "shiftOver" || event.kind === "wreck" || event.kind === "driftStack")
+  if (
+    event.kind === "shiftOver" ||
+    event.kind === "wreck" ||
+    event.kind === "driftStack" ||
+    event.kind === "getawayGadget" ||
+    event.kind === "tourScoop" ||
+    event.kind === "tourSight"
+  )
     return false;
+  if (event.kind === "tourSteal" && event.victim === viewer.net) return true;
+  if (event.kind === "tourSteal" && withinInterest(viewer, simulation.cab(event.victim)))
+    return true;
   if (event.kind === "poach" && event.victim === viewer.net) return true;
   if (event.kind === "poach" && withinInterest(viewer, simulation.cab(event.victim))) return true;
+  if (event.kind === "arrest" && event.victim === viewer.net) return true;
+  if (event.kind === "arrest" && withinInterest(viewer, simulation.cab(event.victim))) return true;
   if (event.kind === "shakedown" && event.victim === viewer.net) return true;
   if (event.kind === "shakedown" && withinInterest(viewer, simulation.cab(event.victim)))
     return true;
@@ -105,7 +121,7 @@ export class SnapshotFrame {
   private readonly coins = new SpatialGrid<CoinEntry>(INTEREST_RADIUS);
   private readonly board: BoardTuple[];
   private readonly crown: CrownTuple | null;
-  private readonly surge: SurgeTuple | null;
+  private readonly liveEvent: LiveEventTuple | null;
   private readonly chaosOrb: ChaosOrbTuple | null;
 
   constructor(private readonly simulation: Simulation) {
@@ -123,6 +139,7 @@ export class SnapshotFrame {
         x: customer.position[0],
         y: customer.position[1],
         passenger: customer.passenger,
+        event: customer.role !== undefined,
         tuple: encodeCustomer(simulation.customers.view(customer)),
       };
       this.customers.insert(entry.x, entry.y, entry);
@@ -146,12 +163,7 @@ export class SnapshotFrame {
       Math.round(crown.car.x * 100) / 100,
       Math.round(crown.car.y * 100) / 100,
     ];
-    const surge = simulation.activeSurge();
-    this.surge = surge && [
-      surge.landmark,
-      Math.round(surge.remaining * 10) / 10,
-      ...(surge.finale ? ([2] as const) : surge.mega ? ([1] as const) : ([] as const)),
-    ];
+    this.liveEvent = encodeLiveEvent(simulation.activeLiveEvent());
     const chaosOrb = simulation.activeChaosOrb();
     this.chaosOrb = chaosOrb
       ? chaosOrb.claimerNet !== undefined && chaosOrb.claimerName !== undefined
@@ -219,7 +231,7 @@ export class SnapshotFrame {
       m: coins,
       b: this.board,
       w: this.crown,
-      z: this.surge,
+      e: this.liveEvent,
       o: this.chaosOrb,
       ...(traps.length > 0 && { h: traps }),
       s: encodeSelf(this.simulation.selfState(cab)),

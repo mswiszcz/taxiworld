@@ -8,6 +8,9 @@ export interface TagState {
   bot: boolean;
   crown: boolean;
   revenge?: boolean;
+  hotPotatoJackpot?: number;
+  hotPotatoBadge?: string;
+  tourBusCount?: number;
   bashPrompt?: string;
   bashWarning?: boolean;
   tier: CabTier;
@@ -45,7 +48,10 @@ export class NameTags {
   }
 
   private tagFor(state: TagState): Tag {
-    const key = `${state.name}|${state.bot}|${state.crown}|${Boolean(state.revenge)}|${state.bashPrompt ?? ""}|${Boolean(state.bashWarning)}|${state.tier}`;
+    const hotLabel =
+      state.hotPotatoBadge ??
+      (state.hotPotatoJackpot !== undefined ? `🔥 £${state.hotPotatoJackpot}` : "");
+    const key = `${state.name}|${state.bot}|${state.crown}|${Boolean(state.revenge)}|${hotLabel}|${state.tourBusCount ?? ""}|${state.bashPrompt ?? ""}|${Boolean(state.bashWarning)}|${state.tier}`;
     let tag = this.tags.get(state.net);
     if (!tag) {
       const element = this.spare.pop() ?? this.root.appendChild(el("div", { class: "name-tag" }));
@@ -55,11 +61,15 @@ export class NameTags {
     }
     if (tag.key !== key) {
       tag.key = key;
-      tag.element.className = `name-tag tier-${state.tier}${state.revenge ? " is-revenge" : ""}${state.bashPrompt ? " is-bash-lock" : ""}${state.bashWarning ? " is-bash-threat" : ""}`;
+      tag.element.className = `name-tag tier-${state.tier}${state.revenge ? " is-revenge" : ""}${hotLabel ? " is-hot-potato" : ""}${state.tourBusCount ? " is-tour-bus" : ""}${state.bashPrompt ? " is-bash-lock" : ""}${state.bashWarning ? " is-bash-threat" : ""}`;
       tag.element.replaceChildren(
         ...(state.crown ? [crownIcon("name-tag-crown")] : []),
         el("span", { class: "name-tag-name" }, state.name),
         ...(state.bot ? [el("span", { class: "name-tag-bot" }, "BOT")] : []),
+        ...(hotLabel ? [el("span", { class: "name-tag-hot-potato" }, hotLabel)] : []),
+        ...(state.tourBusCount
+          ? [el("span", { class: "name-tag-tour-bus" }, `🚌 ${state.tourBusCount}/6`)]
+          : []),
         ...(state.revenge ? [el("span", { class: "name-tag-revenge" }, "REVENGE +£25")] : []),
         ...(state.bashPrompt ? [el("span", { class: "name-tag-bash" }, state.bashPrompt)] : []),
         ...(state.bashWarning ? [el("span", { class: "name-tag-threat" }, "! BASH !")] : []),

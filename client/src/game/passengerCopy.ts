@@ -1,10 +1,30 @@
-import { PASSENGERS, type PassengerKind, type QueuedFareView } from "@taxiworld/shared";
+import {
+  PASSENGERS,
+  type CustomerRole,
+  type FareRole,
+  type HotPotatoItem,
+  type PassengerKind,
+  type QueuedFareView,
+} from "@taxiworld/shared";
 
 export function knownPassenger(passenger: PassengerKind): PassengerKind {
   return Object.hasOwn(PASSENGERS, passenger) ? passenger : "regular";
 }
 
-export function passengerLabel(passenger: PassengerKind): string {
+export function passengerLabel(
+  passenger: PassengerKind,
+  role?: FareRole | CustomerRole,
+  hotPotatoItem?: HotPotatoItem,
+): string {
+  if (role === "hotPotato") {
+    if (hotPotatoItem === "briefcase") return "Red Briefcase";
+    if (hotPotatoItem === "minister") return "The Minister";
+    return "Hot Potato";
+  }
+  if (role === "tourist") return "Tourist";
+  if (role === "robber") return "Getaway";
+  if (role === "arrested") return "Suspect";
+  if (role === "eventVip") return "Event VIP";
   const kind = knownPassenger(passenger);
   return kind === "regular" ? "" : PASSENGERS[kind].label;
 }
@@ -40,7 +60,7 @@ function queueSummary(
 ): string {
   const count = queued.length;
   const next = queued[0]!;
-  const label = passengerLabel(next.passenger);
+  const label = passengerLabel(next.passenger, next.role, next.hotPotatoItem);
   const place = landmarkName?.(next.destination);
   const tag = label ? `${label} ` : "";
   return place
@@ -49,29 +69,54 @@ function queueSummary(
 }
 
 export function fareReadout(
-  fare: { passenger: PassengerKind; bonus: number; stopsLeft: number },
+  fare: {
+    passenger: PassengerKind;
+    bonus: number;
+    stopsLeft: number;
+    role?: FareRole;
+    hotPotatoItem?: HotPotatoItem;
+  },
   money: (amount: number) => string,
   queued?: readonly QueuedFareView[],
   landmarkName?: (index: number) => string | undefined,
 ): string | undefined {
   const kind = knownPassenger(fare.passenger);
   let base: string | undefined;
-  switch (kind) {
-    case "regular":
-      base = undefined;
-      break;
-    case "menace":
-      base = fare.bonus > 0 ? `Wrecking +${money(fare.bonus)}` : PASSENGERS.menace.pitch;
-      break;
-    case "drifter":
-      base = fare.bonus > 0 ? `Drift bonus +${money(fare.bonus)}` : PASSENGERS.drifter.pitch;
-      break;
-    case "group":
-      base = groupReadout(fare.stopsLeft);
-      break;
-    default:
-      base = PASSENGERS[kind].pitch;
-      break;
+  if (fare.role === "hotPotato") {
+    const hasBoth = Boolean(queued?.some((q) => q.role === "hotPotato"));
+    if (hasBoth) {
+      base = `🔥🔥 MINISTER + BRIEFCASE · REUNION 2× JACKPOT!`;
+    } else if (fare.hotPotatoItem === "briefcase") {
+      base = `💼 RED BRIEFCASE · ${money(fare.bonus)} jackpot`;
+    } else if (fare.hotPotatoItem === "minister") {
+      base = `🎩 THE MINISTER · ${money(fare.bonus)} jackpot`;
+    } else {
+      base = `HOT POTATO · ${money(fare.bonus)} jackpot`;
+    }
+  } else if (fare.role === "robber") {
+    base = "3.5× Getaway · Outrun the cops!";
+  } else if (fare.role === "arrested") {
+    base = "Locked in · Haul to precinct!";
+  } else if (fare.role === "eventVip") {
+    base = "3× Event VIP";
+  } else {
+    switch (kind) {
+      case "regular":
+        base = undefined;
+        break;
+      case "menace":
+        base = fare.bonus > 0 ? `Wrecking +${money(fare.bonus)}` : PASSENGERS.menace.pitch;
+        break;
+      case "drifter":
+        base = fare.bonus > 0 ? `Drift bonus +${money(fare.bonus)}` : PASSENGERS.drifter.pitch;
+        break;
+      case "group":
+        base = groupReadout(fare.stopsLeft);
+        break;
+      default:
+        base = PASSENGERS[kind].pitch;
+        break;
+    }
   }
   if (!queued || queued.length === 0) return base;
   const suffix = queueSummary(queued, landmarkName);

@@ -24,6 +24,7 @@ import {
   timerName,
   withBots,
   withGps,
+  withLiveEvents,
   withLocked,
   withMap,
   withRounds,
@@ -272,8 +273,8 @@ describe("when a game is in progress", () => {
 });
 
 describe("party presets and summary", () => {
-  it("applies presets while keeping locked and gps flags", () => {
-    const base = settings({ locked: true, gps: false });
+  it("applies presets while keeping locked, gps, and liveEvents flags", () => {
+    const base = settings({ locked: true, gps: false, liveEvents: false });
     const cup = applyPartyPreset(base, "cup");
     expect(cup).toEqual({
       rounds: 3,
@@ -282,8 +283,10 @@ describe("party presets and summary", () => {
       sharedClock: 180,
       locked: true,
       gps: false,
+      liveEvents: false,
     });
     expect(activePartyPreset(cup)).toBe("cup");
+    expect(withLiveEvents(cup, true).liveEvents).toBe(true);
   });
 
   it("matches quick and chaos presets and falls back to custom", () => {
@@ -305,8 +308,9 @@ describe("party presets and summary", () => {
         sharedClock: null,
         locked: true,
         gps: false,
+        liveEvents: false,
       }),
-    ).toBe("2 rounds · Personal clocks · Mixed maps · No bots · GPS off · Locked");
+    ).toBe("2 rounds · Personal clocks · Mixed maps · No bots · Events off · GPS off · Locked");
     expect(
       rulesSummary({
         rounds: 1,

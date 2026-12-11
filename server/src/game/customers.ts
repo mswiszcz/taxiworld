@@ -5,11 +5,15 @@ import {
   GROUP,
   INTEREST_RADIUS,
   PICKUP_RADIUS,
-  SURGE,
+  pickHeistEscapeLandmark,
+  pickHotPotatoDestination,
   pickPassenger,
   type CityData,
+  type CustomerRole,
   type CustomerView,
+  type HotPotatoItem,
   type Landmark,
+  type LiveEventKind,
   type PassengerKind,
   type Vec2,
   type ViewpointApproach,
@@ -43,8 +47,13 @@ export interface Customer {
   carried: CarriedFare | null;
   passenger: PassengerKind;
   later: Leg[];
-  surge?: boolean;
-  megaSurge?: boolean;
+  role?: CustomerRole;
+  eventKind?: LiveEventKind;
+  hotPotatoItem?: HotPotatoItem;
+  hotPotatoPasses?: number;
+  hotPotatoLastVictim?: number;
+  spilledFrom?: number;
+  spilledUntil?: number;
 }
 
 export interface Watcher {
@@ -82,8 +91,13 @@ export interface Release {
   reservedUntil: number;
   passenger: PassengerKind;
   later: Leg[];
-  surge?: boolean;
-  megaSurge?: boolean;
+  role?: CustomerRole;
+  eventKind?: LiveEventKind;
+  hotPotatoItem?: HotPotatoItem;
+  hotPotatoPasses?: number;
+  hotPotatoLastVictim?: number;
+  spilledFrom?: number;
+  spilledUntil?: number;
 }
 
 export const CAB_CLEARANCE = 30;
@@ -207,11 +221,14 @@ export class CustomerPool {
     return this.hotspotStops.length;
   }
 
+  get stopPositions(): Vec2[] {
+    return this.stops.map((stop) => stop.position);
+  }
+
   replenish(
     target: number,
     watchers: readonly Watcher[],
     now: number,
-    surgeCenter: Vec2 | null = null,
     allowed?: readonly PassengerKind[],
     corridorPickup: CorridorPickupZone | null = null,
     preferredDestinations?: (
@@ -221,14 +238,9 @@ export class CustomerPool {
     if (this.stops.length === 0) return;
     const occupied = new Set(this.waiting.map((customer) => customer.stop));
     while (this.waiting.length < target) {
-      const { stop, destination } = this.chooseStop(
-        watchers,
-        occupied,
-        surgeCenter,
-        corridorPickup,
-      );
+      const { stop, destination } = this.chooseStop(watchers, occupied, corridorPickup);
       occupied.add(stop);
-      this.spawnAt(stop, now, destination, surgeCenter, allowed, watchers, preferredDestinations);
+      this.spawnAt(stop, now, destination, allowed, watchers, preferredDestinations);
     }
   }
 
@@ -247,7 +259,7 @@ export class CustomerPool {
       const [x, y] = customer.position;
       const seen = watchers.some(([wx, wy]) => Math.hypot(wx - x, wy - y) <= unseenBeyond);
       const held = customer.reservedFor !== null && now < customer.reservedUntil;
-      if (customer.carried || held || seen) i++;
+      if (customer.carried || customer.role || held || seen) i++;
       else this.waiting.splice(i, 1);
     }
   }
@@ -259,8 +271,9 @@ export class CustomerPool {
     net: number,
     now: number,
     allowed?: readonly PassengerKind[],
+    options?: { eventOnly?: boolean; excludeRobbers?: boolean },
   ): boolean {
-    return this.nearestIndex(x, y, radius, net, now, allowed) !== -1;
+    return this.nearestIndex(x, y, radius, net, now, allowed, options) !== -1;
   }
 
   takeNearest(
@@ -270,72 +283,202 @@ export class CustomerPool {
     net: number,
     now: number,
     allowed?: readonly PassengerKind[],
+    options?: { eventOnly?: boolean; excludeRobbers?: boolean },
   ): Customer | null {
-    const index = this.nearestIndex(x, y, radius, net, now, allowed);
+    const index = this.nearestIndex(x, y, radius, net, now, allowed, options);
     return index === -1 ? null : this.waiting.splice(index, 1)[0]!;
   }
 
-  takeBestInRange(
+  spawnEventCluster(options: {
+    center: Vec2;
+    landmarkIndex: number;
+    radius: number;
+    count: number;
+    role: CustomerRole;
+    eventKind: LiveEventKind;
+    now: number;
+    durationSeconds: number;
+    forcedDestination?: { landmark: Landmark; index: number; position: Vec2 };
+    hotPotatoItem?: HotPotatoItem;
+  }): Customer[] {
+    const {
+      center,
+      landmarkIndex,
+      radius,
+      count,
+      role,
+      eventKind,
+      now,
+      durationSeconds,
+      forcedDestination,
+      hotPotatoItem,
+    } = options;
+    const nearStops = this.stops
+      .filter((stop) => distance(stop.position, center) <= radius)
+      .sort((a, b) => distance(a.position, center) - distance(b.position, center));
+    const fallbackStops =
+      nearStops.length > 0
+        ? nearStops
+        : [...this.stops].sort(
+            (a, b) => distance(a.position, center) - distance(b.position, center),
+          );
+    const occupied = new Set(this.waiting.map((c) => c.stop));
+    const free = fallbackStops.filter((stop) => !occupied.has(stop));
+    const pool = free.length >= count ? free : fallbackStops;
+    const spawned: Customer[] = [];
+    for (let i = 0; i < count; i++) {
+      const stop = pool[i % Math.max(1, pool.length)] ?? null;
+      const position: Vec2 = stop
+        ? [stop.position[0], stop.position[1]]
+        : [
+            center[0] + Math.cos((i * Math.PI * 2) / count) * 6,
+            center[1] + Math.sin((i * Math.PI * 2) / count) * 6,
+          ];
+      let destination: Landmark | undefined;
+      let destinationIndex = -1;
+      let fareDistance = 0;
+      if (forcedDestination) {
+        destination = forcedDestination.landmark;
+        destinationIndex = forcedDestination.index;
+        fareDistance = distance(position, forcedDestination.position);
+      } else if (role === "tourist") {
+        destination = this.landmarks[landmarkIndex] ?? this.landmarks[0];
+        destinationIndex = this.landmarks[landmarkIndex] ? landmarkIndex : 0;
+        fareDistance = 0;
+      } else if (role === "robber") {
+        const escape = pickHeistEscapeLandmark(
+          { data: { landmarks: [...this.landmarks] }, dropoffs: this.dropoffs },
+          position,
+          landmarkIndex,
+          this.random,
+        );
+        if (escape) {
+          destination = this.landmarks[escape.landmark]!;
+          destinationIndex = escape.landmark;
+          fareDistance = escape.distance;
+        }
+      } else if (role === "hotPotato") {
+        const longTrip = pickHotPotatoDestination(
+          { data: { landmarks: [...this.landmarks] }, dropoffs: this.dropoffs },
+          position,
+          landmarkIndex,
+          this.random,
+        );
+        if (longTrip) {
+          destination = this.landmarks[longTrip.landmark]!;
+          destinationIndex = longTrip.landmark;
+          fareDistance = longTrip.distance;
+        }
+      }
+      if (!destination && stop && stop.destinations.length > 0) {
+        const picked = this.pick(stop.destinations);
+        destination = picked.landmark;
+        destinationIndex = picked.index;
+        fareDistance = picked.distance;
+      }
+      if (!destination) {
+        const alt = this.landmarks.findIndex(
+          (_l, idx) => idx !== landmarkIndex && this.dropoffs[idx],
+        );
+        if (alt === -1) continue;
+        destination = this.landmarks[alt]!;
+        destinationIndex = alt;
+        fareDistance = distance(position, this.dropoffs[alt]!);
+      }
+      const customer: Customer = {
+        id: this.nextId++,
+        position,
+        stop,
+        destination,
+        destinationIndex,
+        distance: fareDistance,
+        reservedFor: null,
+        reservedUntil: 0,
+        expiresAt: now + durationSeconds,
+        carried: null,
+        passenger: role === "tourist" ? "regular" : "vip",
+        later: [],
+        role,
+        eventKind,
+        ...(hotPotatoItem && { hotPotatoItem }),
+      };
+      this.waiting.push(customer);
+      spawned.push(customer);
+    }
+    return spawned;
+  }
+
+  countEventRoleNear(role: CustomerRole, center: Vec2, radius: number): number {
+    let count = 0;
+    for (const customer of this.waiting) {
+      if (customer.role === role && distance(customer.position, center) <= radius) count++;
+    }
+    return count;
+  }
+
+  takeNearestTourist(
     x: number,
     y: number,
     radius: number,
-    net: number,
-    now: number,
-    allowed?: readonly PassengerKind[],
+    cabNet?: number,
+    now = 0,
   ): Customer | null {
-    let bestIndex = -1;
-    let bestRank = 3;
-    let bestDist = Infinity;
+    let nearest = -1;
+    let best = radius;
     this.waiting.forEach((customer, index) => {
-      if (reservedForOther(customer, net, now)) return;
-      if (!isAllowed(customer.passenger, allowed)) return;
-      const dist = distance(customer.position, [x, y]);
-      if (dist > radius) return;
-      const rank = customer.passenger === "vip" ? 0 : customer.surge ? 1 : 2;
-      if (rank < bestRank || (rank === bestRank && dist < bestDist)) {
-        bestRank = rank;
-        bestDist = dist;
-        bestIndex = index;
+      if (customer.role !== "tourist") return;
+      if (
+        cabNet !== undefined &&
+        customer.spilledFrom === cabNet &&
+        now < (customer.spilledUntil ?? 0)
+      ) {
+        return;
+      }
+      const dist = Math.hypot(customer.position[0] - x, customer.position[1] - y);
+      if (dist <= best) {
+        best = dist;
+        nearest = index;
       }
     });
-    return bestIndex === -1 ? null : this.waiting.splice(bestIndex, 1)[0]!;
+    return nearest === -1 ? null : this.waiting.splice(nearest, 1)[0]!;
   }
 
-  spawnVipAt(
+  spawnTouristAt(
     position: Vec2,
-    reservedFor: number,
     now: number,
-    reserveSeconds: number,
+    durationSeconds: number,
+    spilledFrom?: number,
   ): Customer | null {
-    const all: Destination[] = [];
-    this.landmarks.forEach((landmark, index) => {
-      const dropoff = this.dropoffs[index];
-      if (!dropoff) return;
-      all.push({ landmark, index, distance: distance(position, dropoff) });
-    });
-    if (all.length === 0) return null;
-    const far = all.filter((dest) => dest.distance >= CUSTOMERS.minFareDistance);
-    const chosen =
-      far.length > 0
-        ? this.pick(far)
-        : all.reduce((best, dest) => (dest.distance > best.distance ? dest : best));
+    const landmark = this.landmarks[0];
+    if (!landmark) return null;
     const customer: Customer = {
       id: this.nextId++,
       position: [position[0], position[1]],
       stop: null,
-      destination: chosen.landmark,
-      destinationIndex: chosen.index,
-      distance: chosen.distance,
-      reservedFor,
-      reservedUntil: now + reserveSeconds,
-      expiresAt: now + CUSTOMERS.lifetimeMax,
+      destination: landmark,
+      destinationIndex: 0,
+      distance: 0,
+      reservedFor: null,
+      reservedUntil: 0,
+      expiresAt: now + durationSeconds,
       carried: null,
-      passenger: "vip",
+      passenger: "regular",
       later: [],
-      surge: true,
+      role: "tourist",
+      eventKind: "touristFlood",
+      ...(spilledFrom !== undefined && { spilledFrom, spilledUntil: now + 2.5 }),
     };
     this.waiting.push(customer);
     return customer;
+  }
+
+  clearEventCustomers(): void {
+    for (let i = this.waiting.length - 1; i >= 0; i--) {
+      const customer = this.waiting[i]!;
+      if (customer.role && !customer.carried) {
+        this.waiting.splice(i, 1);
+      }
+    }
   }
 
   nearestAvailable(
@@ -363,8 +506,13 @@ export class CustomerPool {
       carried: release.carried,
       passenger: release.passenger,
       later: release.later,
-      ...(release.surge && { surge: true }),
-      ...(release.megaSurge && { megaSurge: true }),
+      ...(release.role && { role: release.role }),
+      ...(release.eventKind && { eventKind: release.eventKind }),
+      ...(release.hotPotatoItem && { hotPotatoItem: release.hotPotatoItem }),
+      ...(release.hotPotatoPasses !== undefined && { hotPotatoPasses: release.hotPotatoPasses }),
+      ...(release.hotPotatoLastVictim !== undefined && {
+        hotPotatoLastVictim: release.hotPotatoLastVictim,
+      }),
     };
     this.waiting.push(customer);
     return customer;
@@ -394,7 +542,8 @@ export class CustomerPool {
       destination: customer.destinationIndex,
       passenger: customer.passenger,
       stops: 1 + customer.later.length,
-      ...(customer.surge && { surge: true }),
+      ...(customer.role && { role: customer.role }),
+      ...(customer.hotPotatoItem && { hotPotatoItem: customer.hotPotatoItem }),
     };
   }
 
@@ -405,15 +554,19 @@ export class CustomerPool {
     net: number,
     now: number,
     allowed?: readonly PassengerKind[],
+    options?: { eventOnly?: boolean; excludeRobbers?: boolean },
   ): number {
     let nearest = -1;
     let best = radius;
     this.waiting.forEach((customer, index) => {
+      if (customer.role === "tourist") return;
       if (reservedForOther(customer, net, now)) return;
-      if (!isAllowed(customer.passenger, allowed)) return;
-      const distance = Math.hypot(customer.position[0] - x, customer.position[1] - y);
-      if (distance <= best) {
-        best = distance;
+      if (options?.eventOnly && !customer.role) return;
+      if (options?.excludeRobbers && customer.role === "robber") return;
+      if (!customer.role && !isAllowed(customer.passenger, allowed)) return;
+      const dist = Math.hypot(customer.position[0] - x, customer.position[1] - y);
+      if (dist <= best) {
+        best = dist;
         nearest = index;
       }
     });
@@ -424,7 +577,8 @@ export class CustomerPool {
     for (let i = this.waiting.length - 1; i >= 0; i--) {
       const customer = this.waiting[i]!;
       if (customer.carried || now < customer.expiresAt || now < customer.reservedUntil) continue;
-      if (watchers.some((watcher) => inSight(customer.position, watcher))) continue;
+      if (!customer.role && watchers.some((watcher) => inSight(customer.position, watcher)))
+        continue;
       this.waiting.splice(i, 1);
     }
   }
@@ -433,6 +587,7 @@ export class CustomerPool {
     this.surroundInView(seeker, watchers, now);
     const around = this.waiting.filter(
       (customer) =>
+        customer.role !== "tourist" &&
         isAllowed(customer.passenger, seeker.allowedPassengers) &&
         inBand(customer.position, seeker.position),
     );
@@ -452,7 +607,7 @@ export class CustomerPool {
       const index = this.pick(open.filter((candidate) => counts[candidate] === fewest));
       const stops = bySector[index]!;
       const stop = stops.splice(Math.floor(this.random() * stops.length), 1)[0]!;
-      this.spawnAt(stop, now, undefined, null, seeker.allowedPassengers, watchers);
+      this.spawnAt(stop, now, undefined, seeker.allowedPassengers, watchers);
       counts[index]!++;
       missing--;
     }
@@ -465,13 +620,14 @@ export class CustomerPool {
     ) {
       const stop = this.nearestToHeading(seeker, watchers);
       if (!stop) return;
-      this.spawnAt(stop, now, undefined, null, seeker.allowedPassengers, watchers);
+      this.spawnAt(stop, now, undefined, seeker.allowedPassengers, watchers);
     }
   }
 
   private interestedInView(seeker: Watcher, now: number): number {
     return this.waiting.filter(
       (customer) =>
+        customer.role !== "tourist" &&
         !customer.carried &&
         !reservedForOther(customer, seeker.net, now) &&
         isAllowed(customer.passenger, seeker.allowedPassengers) &&
@@ -502,21 +658,9 @@ export class CustomerPool {
   private chooseStop(
     watchers: readonly Watcher[],
     occupied: ReadonlySet<Stop | null>,
-    surgeCenter: Vec2 | null = null,
     corridorPickup: CorridorPickupZone | null = null,
   ): { stop: Stop; destination?: Destination } {
     const roll = this.random();
-    if (surgeCenter && roll < SURGE.spawnShare) {
-      const surgeStops = this.stops.filter(
-        (stop) => distance(stop.position, surgeCenter) <= SURGE.radius,
-      );
-      if (surgeStops.length > 0) {
-        const unseenSurge = surgeStops.filter(unseen(watchers));
-        const pool = unseenSurge.length > 0 ? unseenSurge : surgeStops;
-        const free = pool.filter((stop) => !occupied.has(stop));
-        return { stop: this.pick(free.length > 0 ? free : pool) };
-      }
-    }
     if (corridorPickup && this.random() < CORRIDOR.pickupShare) {
       const corridorStops = this.stops.filter((stop) => {
         if (corridorPickup.kind === "hubs") {
@@ -560,7 +704,6 @@ export class CustomerPool {
     stop: Stop,
     now: number,
     destination?: Destination,
-    surgeCenter: Vec2 | null = null,
     allowed?: readonly PassengerKind[],
     watchers?: readonly Watcher[],
     preferredDestinations?: (
@@ -598,7 +741,6 @@ export class CustomerPool {
       rolled = "vip";
     }
     const later = rolled === "group" ? this.laterLegs(index) : [];
-    const inSurge = surgeCenter ? distance(stop.position, surgeCenter) <= SURGE.radius : false;
     const customer: Customer = {
       id: this.nextId++,
       position: [stop.position[0], stop.position[1]],
@@ -612,7 +754,6 @@ export class CustomerPool {
       carried: null,
       passenger: rolled === "group" && later.length === 0 ? "regular" : rolled,
       later,
-      ...(inSurge && { surge: true }),
     };
     this.waiting.push(customer);
   }

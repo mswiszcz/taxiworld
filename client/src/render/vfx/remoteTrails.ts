@@ -203,7 +203,7 @@ export class RemoteTrails {
 
   private refresh(state: RemoteState, cab: RemoteSource, boost: boolean): void {
     state.car = cab.car;
-    state.bus = cab.effects.includes("juggernaut");
+    state.bus = cab.effects.includes("juggernaut") || cab.effects.includes("tourBus");
     state.scale = 1;
     state.x = cab.x;
     state.y = cab.y;

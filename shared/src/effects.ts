@@ -21,6 +21,8 @@ export const EFFECT_KINDS = [
   "lowGrav",
   "superBumper",
   "oily",
+  "policeSiren",
+  "tourBus",
 ] as const;
 export type EffectKind = (typeof EFFECT_KINDS)[number];
 
@@ -62,6 +64,15 @@ export const HYPER_GRIP_ACCEL_FACTOR = 1.75;
 export const HYPER_GRIP_FACTOR = 1.45;
 export const HYPER_NITRO_REGEN_FACTOR = 3;
 export const LOW_GRAV_FACTOR = 0.42;
+export const POLICE_SIREN_MASS_FACTOR = 1.5;
+export const POLICE_SIREN_SPEED_FACTOR = 1.08;
+export const POLICE_SIREN_ACCEL_FACTOR = 1.15;
+export const POLICE_SIREN_NITRO_REGEN_FACTOR = 1.5;
+export const POLICE_SIREN_FLING_SPEED = 24;
+export const TOUR_BUS_MASS_FACTOR = 2.5;
+export const TOUR_BUS_SPEED_FACTOR = 1.05;
+export const TOUR_BUS_ACCEL_FACTOR = 1.1;
+export const TOUR_BUS_FLING_SPEED = 24;
 
 export function hasEffect(effects: readonly ActiveEffect[], kind: EffectKind): boolean {
   return effects.some((effect) => effect.kind === kind && effect.remaining > 0);
@@ -132,6 +143,20 @@ export function applyEffects(
   }
   if (hasEffect(effects, "lowGrav")) {
     driven = { ...driven, gravityFactor: LOW_GRAV_FACTOR };
+  }
+  if (hasEffect(effects, "policeSiren")) {
+    modified.mass *= POLICE_SIREN_MASS_FACTOR;
+    modified.maxSpeed *= POLICE_SIREN_SPEED_FACTOR;
+    modified.acceleration *= POLICE_SIREN_ACCEL_FACTOR;
+    driven = {
+      ...driven,
+      nitroRegenFactor: Math.max(driven.nitroRegenFactor ?? 1, POLICE_SIREN_NITRO_REGEN_FACTOR),
+    };
+  }
+  if (hasEffect(effects, "tourBus")) {
+    modified.mass *= TOUR_BUS_MASS_FACTOR;
+    modified.maxSpeed *= TOUR_BUS_SPEED_FACTOR;
+    modified.acceleration *= TOUR_BUS_ACCEL_FACTOR;
   }
   if (hasEffect(effects, "tubeExpress")) {
     driven = { ...driven, tubeExpress: true };

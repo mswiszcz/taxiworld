@@ -128,6 +128,30 @@ export function shakedownNotice(
   return undefined;
 }
 
+export interface ArrestFacts {
+  net: number;
+  victim: number;
+  tip: number;
+}
+
+export function arrestNotice(
+  event: ArrestFacts,
+  selfNet: number,
+  nameOf: (net: number) => string,
+  precinctName: string,
+): PoachNotice | undefined {
+  if (event.net === selfNet) {
+    return {
+      lines: ["🚔 BUSTED!", `+${formatMoney(event.tip)}`, `Haul to ${precinctName}!`],
+      tone: "good",
+    };
+  }
+  if (event.victim === selfNet) {
+    return { lines: [`🚔 BUSTED by ${nameOf(event.net)}!`], tone: "bad" };
+  }
+  return undefined;
+}
+
 export function shortAttribution(full: string): string {
   const [first, ...rest] = full.split(";");
   return rest.length > 0 ? `${first!.trim()} · more credits in the pause menu` : full;

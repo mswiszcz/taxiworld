@@ -34,14 +34,16 @@ import type { PartyMode, RoundResult } from "./simulation.ts";
 
 const GRACE_MS = RECONNECT_GRACE_SECONDS * 1000;
 
-export function partyRoundMode({ sharedClock }: PartySettings): PartyMode {
+export function partyRoundMode({ sharedClock, liveEvents }: PartySettings): PartyMode {
   const countdownSeconds = PARTY.countdownSeconds;
+  const events = liveEvents !== false;
   if (sharedClock === null) {
     return {
       roundSeconds: PARTY.roundSeconds,
       hardCapSeconds: PARTY.hardCapSeconds,
       countdownSeconds,
       sharedClock: false,
+      liveEvents: events,
     };
   }
   return {
@@ -49,6 +51,7 @@ export function partyRoundMode({ sharedClock }: PartySettings): PartyMode {
     hardCapSeconds: realSecondsRemaining(sharedClock),
     countdownSeconds,
     sharedClock: true,
+    liveEvents: events,
   };
 }
 

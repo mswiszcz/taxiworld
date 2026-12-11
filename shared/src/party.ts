@@ -95,6 +95,7 @@ export interface PartySettings {
   locked: boolean;
   gps: boolean;
   mood?: PartyMoodChoice;
+  liveEvents?: boolean;
 }
 
 export const DEFAULT_PARTY_SETTINGS: PartySettings = {
@@ -105,6 +106,7 @@ export const DEFAULT_PARTY_SETTINGS: PartySettings = {
   locked: false,
   gps: true,
   mood: RANDOM_MOOD,
+  liveEvents: true,
 };
 
 function pickIndex(random: () => number, length: number): number {

@@ -2,7 +2,9 @@ import {
   PASSENGERS,
   baseFare,
   type FareRating,
+  type FareRole,
   type GameEvent,
+  type LiveEventKind,
   type PassengerKind,
   type Vec2,
 } from "@taxiworld/shared";
@@ -44,7 +46,9 @@ export interface DropoffBreakdown {
   rows: BreakdownRow[];
   total: number;
   comboMult?: number;
-  surge?: boolean;
+  event?: LiveEventKind;
+  role?: FareRole;
+  reunionBonus?: number;
 }
 
 export type DropoffResult = Omit<Extract<GameEvent, { kind: "dropoff" }>, "kind" | "net">;
@@ -57,24 +61,34 @@ export function dropoffBreakdown({
   tips,
   bonus,
   comboMult,
-  surge,
+  event,
+  role,
+  reunionBonus,
 }: DropoffResult): DropoffBreakdown {
   const tipped = Math.min(Math.max(0, tips), earned);
-  const kindLabel = bonusLabel(passenger);
+  const kindLabel = role === "hotPotato" ? "Hot Potato Jackpot" : bonusLabel(passenger);
   const kindBonus = kindLabel === undefined ? 0 : Math.min(Math.max(0, bonus), earned - tipped);
+  const reunion =
+    role === "hotPotato" && reunionBonus && reunionBonus > 0
+      ? Math.min(reunionBonus, kindBonus)
+      : 0;
+  const baseKindBonus = Math.max(0, kindBonus - reunion);
   const rows: BreakdownRow[] = [
     { label: "Fare", amount: earned - tipped - kindBonus, unit: "money" },
   ];
   if (tipped > 0) rows.push({ label: "Style tips", amount: tipped, unit: "money" });
-  if (kindBonus > 0 && kindLabel !== undefined)
-    rows.push({ label: kindLabel, amount: kindBonus, unit: "money" });
+  if (baseKindBonus > 0 && kindLabel !== undefined)
+    rows.push({ label: kindLabel, amount: baseKindBonus, unit: "money" });
+  if (reunion > 0) rows.push({ label: "Reunion Bonus", amount: reunion, unit: "money" });
   if (timeBonus > 0) rows.push({ label: "Time bonus", amount: timeBonus, unit: "seconds" });
   return {
     rating,
     rows,
     total: earned,
     ...(comboMult !== undefined && comboMult > 1 ? { comboMult } : {}),
-    ...(surge ? { surge: true } : {}),
+    ...(event ? { event } : {}),
+    ...(role ? { role } : {}),
+    ...(reunion > 0 ? { reunionBonus: reunion } : {}),
   };
 }
 

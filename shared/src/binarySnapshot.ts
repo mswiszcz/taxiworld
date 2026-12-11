@@ -1,18 +1,24 @@
 import { CAB_TIERS, ITEM_IDS, type CabTier, type ItemId } from "./constants.ts";
 import { EFFECT_KINDS, type ActiveEffect } from "./effects.ts";
+import { FARE_ROLES, type FareRole, type HotPotatoItem } from "./liveEvents.ts";
 import { PASSENGER_KINDS } from "./passengers.ts";
 import type {
   BoardTuple,
+  BusPortalTuple,
   CarTuple,
   ChaosOrbTuple,
   CoinTuple,
   CrownTuple,
   CustomerTuple,
+  FugitiveTuple,
+  HotPotatoTuple,
+  LiveEventTuple,
   ParcelTuple,
   QueuedFareView,
   SelfState,
+  SirenTuple,
   SnapshotMessage,
-  SurgeTuple,
+  TourBusLoadTuple,
   TrafficTuple,
   TrapTuple,
 } from "./protocol.ts";
@@ -21,8 +27,8 @@ export const BINARY_SNAPSHOT_TAG = 0x53;
 export const BINARY_SNAPSHOT_VERSION = 1;
 
 const SECTION_CROWN = 1;
-const SECTION_SURGE_DEFINED = 2;
-const SECTION_SURGE_VALUE = 4;
+const SECTION_LIVE_EVENT_DEFINED = 2;
+const SECTION_LIVE_EVENT_VALUE = 4;
 const SECTION_ORB_DEFINED = 8;
 const SECTION_ORB_VALUE = 16;
 const SECTION_TRAPS = 32;
@@ -30,6 +36,13 @@ const SECTION_TRAPS = 32;
 const TRAFFIC_EXTENDED = 0x80;
 const ORB_CLAIMER_NET = 1;
 const ORB_CLAIMER_NAME = 2;
+const EVENT_HAS_SIRENS = 1;
+const EVENT_HAS_FUGITIVES = 2;
+const EVENT_HAS_HOT_POTATOES = 4;
+const EVENT_HAS_SITES = 8;
+const EVENT_HAS_BUS_PORTALS = 16;
+const EVENT_HAS_TOUR_HUBS = 32;
+const EVENT_HAS_TOUR_BUSES = 64;
 
 const SELF_ON_SHIFT = 1;
 const SELF_BOOSTING = 2;
@@ -42,6 +55,27 @@ const SELF_REVENGE_VALUE = 128;
 const SELF_HAS_COIN_BOOST = 256;
 const SELF_HAS_QUEUE = 512;
 const SELF_HAS_BASH_COOLDOWN = 1024;
+const SELF_HAS_TOURISTS = 2048;
+
+const FARE_ROLE_HOT_POTATO_BRIEFCASE = FARE_ROLES.length + 1;
+
+function encodeFareRoleByte(role?: FareRole, hotPotatoItem?: HotPotatoItem): number {
+  if (!role) return 0;
+  if (role === "hotPotato" && hotPotatoItem === "briefcase") {
+    return FARE_ROLE_HOT_POTATO_BRIEFCASE;
+  }
+  return FARE_ROLES.indexOf(role) + 1;
+}
+
+function decodeFareRoleByte(byte: number): { role?: FareRole; hotPotatoItem?: HotPotatoItem } {
+  if (byte === 0) return {};
+  if (byte === FARE_ROLE_HOT_POTATO_BRIEFCASE) {
+    return { role: "hotPotato", hotPotatoItem: "briefcase" };
+  }
+  const role = FARE_ROLES[byte - 1];
+  if (!role) return {};
+  return role === "hotPotato" ? { role, hotPotatoItem: "minister" } : { role };
+}
 
 const TIER_NAMES: readonly CabTier[] = CAB_TIERS.map((entry) => entry.tier);
 const textEncoder = new TextEncoder();
@@ -187,8 +221,8 @@ const writer = new BinaryWriter();
 export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<ArrayBuffer> {
   const sectionFlags =
     (message.w !== null ? SECTION_CROWN : 0) |
-    (message.z !== undefined ? SECTION_SURGE_DEFINED : 0) |
-    (message.z ? SECTION_SURGE_VALUE : 0) |
+    (message.e !== undefined ? SECTION_LIVE_EVENT_DEFINED : 0) |
+    (message.e ? SECTION_LIVE_EVENT_VALUE : 0) |
     (message.o !== undefined ? SECTION_ORB_DEFINED : 0) |
     (message.o ? SECTION_ORB_VALUE : 0) |
     (message.h !== undefined ? SECTION_TRAPS : 0);
@@ -269,10 +303,78 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
     writer.i32(message.w[2] * 100);
   }
 
-  if (message.z) {
-    writer.i32(message.z[0]);
-    writer.i32(message.z[1] * 10);
-    writer.u8(message.z[2] ?? 0);
+  if (message.e) {
+    const ev = message.e;
+    writer.u8(ev[0]);
+    writer.u8(ev[1]);
+    writer.i32(ev[2]);
+    writer.i32(ev[3] * 10);
+    const sirens = ev[4];
+    const fugitives = ev[5];
+    const hotPotatoes = ev[6];
+    const sites = ev[7];
+    const busPortals = ev[8];
+    const tourHubs = ev[9];
+    const tourBuses = ev[10];
+    const subFlags =
+      (sirens !== undefined ? EVENT_HAS_SIRENS : 0) |
+      (fugitives !== undefined ? EVENT_HAS_FUGITIVES : 0) |
+      (hotPotatoes !== undefined ? EVENT_HAS_HOT_POTATOES : 0) |
+      (sites !== undefined ? EVENT_HAS_SITES : 0) |
+      (busPortals !== undefined ? EVENT_HAS_BUS_PORTALS : 0) |
+      (tourHubs !== undefined ? EVENT_HAS_TOUR_HUBS : 0) |
+      (tourBuses !== undefined ? EVENT_HAS_TOUR_BUSES : 0);
+    writer.u8(subFlags);
+    if (sirens !== undefined) {
+      writer.u8(sirens.length);
+      for (const [id, x, y] of sirens) {
+        writer.u32(id);
+        writer.i32(x * 100);
+        writer.i32(y * 100);
+      }
+    }
+    if (fugitives !== undefined) {
+      writer.u8(fugitives.length);
+      for (const [net, x, y] of fugitives) {
+        writer.u32(net);
+        writer.i32(x * 100);
+        writer.i32(y * 100);
+      }
+    }
+    if (hotPotatoes !== undefined) {
+      writer.u8(hotPotatoes.length);
+      for (const [net, x, y, passes, jackpot, item] of hotPotatoes) {
+        writer.u32(net);
+        writer.i32(x * 100);
+        writer.i32(y * 100);
+        writer.u8(passes);
+        writer.u16(jackpot);
+        writer.u8(item);
+      }
+    }
+    if (sites !== undefined) {
+      writer.u8(sites.length);
+      for (const idx of sites) writer.i32(idx);
+    }
+    if (busPortals !== undefined) {
+      writer.u8(busPortals.length);
+      for (const [id, x, y] of busPortals) {
+        writer.u32(id);
+        writer.i32(x * 100);
+        writer.i32(y * 100);
+      }
+    }
+    if (tourHubs !== undefined) {
+      writer.u8(tourHubs.length);
+      for (const idx of tourHubs) writer.i32(idx);
+    }
+    if (tourBuses !== undefined) {
+      writer.u8(tourBuses.length);
+      for (const [net, count] of tourBuses) {
+        writer.u32(net);
+        writer.u8(count);
+      }
+    }
   }
 
   if (message.o) {
@@ -310,7 +412,8 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
     (s.revengeTarget !== null && s.revengeTarget !== undefined ? SELF_REVENGE_VALUE : 0) |
     (s.coinBoost !== undefined ? SELF_HAS_COIN_BOOST : 0) |
     (s.queued && s.queued.length > 0 ? SELF_HAS_QUEUE : 0) |
-    (s.bashCooldown !== undefined && s.bashCooldown > 0 ? SELF_HAS_BASH_COOLDOWN : 0);
+    (s.bashCooldown !== undefined && s.bashCooldown > 0 ? SELF_HAS_BASH_COOLDOWN : 0) |
+    (s.tourists !== undefined && s.tourists > 0 ? SELF_HAS_TOURISTS : 0);
 
   writer.u32(s.net);
   writer.i32(s.timeLeft * 100);
@@ -333,6 +436,7 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
   if (s.bashCooldown !== undefined && s.bashCooldown > 0) {
     writer.u16(Math.round(s.bashCooldown * 100));
   }
+  if (s.tourists !== undefined && s.tourists > 0) writer.u8(s.tourists);
 
   writer.u8(s.effects.length);
   for (const effect of s.effects) {
@@ -349,6 +453,7 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
     writer.u8(Math.max(0, PASSENGER_KINDS.indexOf(s.fare.passenger)));
     writer.i32(s.fare.bonus * 100);
     writer.u8(s.fare.stopsLeft);
+    writer.u8(encodeFareRoleByte(s.fare.role, s.fare.hotPotatoItem));
   }
 
   if (s.queued && s.queued.length > 0) {
@@ -357,6 +462,7 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
       writer.i32(entry.destination);
       writer.u8(Math.max(0, PASSENGER_KINDS.indexOf(entry.passenger)));
       writer.u8(entry.stops);
+      writer.u8(encodeFareRoleByte(entry.role, entry.hotPotatoItem));
     }
   }
 
@@ -458,15 +564,132 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
       ? [reader.u32(), reader.i32() / 100, reader.i32() / 100]
       : null;
 
-  let z: SurgeTuple | null | undefined;
-  if ((sectionFlags & SECTION_SURGE_DEFINED) !== 0) {
-    if ((sectionFlags & SECTION_SURGE_VALUE) !== 0) {
+  let e: LiveEventTuple | null | undefined;
+  if ((sectionFlags & SECTION_LIVE_EVENT_DEFINED) !== 0) {
+    if ((sectionFlags & SECTION_LIVE_EVENT_VALUE) !== 0) {
+      const kind = reader.u8();
+      const phase = reader.u8();
       const landmark = reader.i32();
       const remaining = reader.i32() / 10;
-      const kind = reader.u8();
-      z = kind === 1 || kind === 2 ? [landmark, remaining, kind] : [landmark, remaining];
+      const subFlags = reader.u8();
+      let sirens: SirenTuple[] | undefined;
+      let fugitives: FugitiveTuple[] | undefined;
+      let hotPotatoes: HotPotatoTuple[] | undefined;
+      let sites: number[] | undefined;
+      let busPortals: BusPortalTuple[] | undefined;
+      let tourHubs: number[] | undefined;
+      let tourBuses: TourBusLoadTuple[] | undefined;
+      if ((subFlags & EVENT_HAS_SIRENS) !== 0) {
+        const count = reader.u8();
+        sirens = [];
+        for (let i = 0; i < count; i++) {
+          sirens.push([reader.u32(), reader.i32() / 100, reader.i32() / 100]);
+        }
+      }
+      if ((subFlags & EVENT_HAS_FUGITIVES) !== 0) {
+        const count = reader.u8();
+        fugitives = [];
+        for (let i = 0; i < count; i++) {
+          fugitives.push([reader.u32(), reader.i32() / 100, reader.i32() / 100]);
+        }
+      }
+      if ((subFlags & EVENT_HAS_HOT_POTATOES) !== 0) {
+        const count = reader.u8();
+        hotPotatoes = [];
+        for (let i = 0; i < count; i++) {
+          hotPotatoes.push([
+            reader.u32(),
+            reader.i32() / 100,
+            reader.i32() / 100,
+            reader.u8(),
+            reader.u16(),
+            reader.u8(),
+          ]);
+        }
+      }
+      if ((subFlags & EVENT_HAS_SITES) !== 0) {
+        const count = reader.u8();
+        sites = [];
+        for (let i = 0; i < count; i++) sites.push(reader.i32());
+      }
+      if ((subFlags & EVENT_HAS_BUS_PORTALS) !== 0) {
+        const count = reader.u8();
+        busPortals = [];
+        for (let i = 0; i < count; i++) {
+          busPortals.push([reader.u32(), reader.i32() / 100, reader.i32() / 100]);
+        }
+      }
+      if ((subFlags & EVENT_HAS_TOUR_HUBS) !== 0) {
+        const count = reader.u8();
+        tourHubs = [];
+        for (let i = 0; i < count; i++) tourHubs.push(reader.i32());
+      }
+      if ((subFlags & EVENT_HAS_TOUR_BUSES) !== 0) {
+        const count = reader.u8();
+        tourBuses = [];
+        for (let i = 0; i < count; i++) tourBuses.push([reader.u32(), reader.u8()]);
+      }
+      if (tourBuses !== undefined) {
+        e = [
+          kind,
+          phase,
+          landmark,
+          remaining,
+          sirens ?? [],
+          fugitives ?? [],
+          hotPotatoes ?? [],
+          sites ?? [],
+          busPortals ?? [],
+          tourHubs ?? [],
+          tourBuses,
+        ];
+      } else if (tourHubs !== undefined) {
+        e = [
+          kind,
+          phase,
+          landmark,
+          remaining,
+          sirens ?? [],
+          fugitives ?? [],
+          hotPotatoes ?? [],
+          sites ?? [],
+          busPortals ?? [],
+          tourHubs,
+        ];
+      } else if (busPortals !== undefined) {
+        e = [
+          kind,
+          phase,
+          landmark,
+          remaining,
+          sirens ?? [],
+          fugitives ?? [],
+          hotPotatoes ?? [],
+          sites ?? [],
+          busPortals,
+        ];
+      } else if (sites !== undefined) {
+        e = [
+          kind,
+          phase,
+          landmark,
+          remaining,
+          sirens ?? [],
+          fugitives ?? [],
+          hotPotatoes ?? [],
+          sites,
+        ];
+      } else if (hotPotatoes !== undefined) {
+        e = [kind, phase, landmark, remaining, sirens ?? [], fugitives ?? [], hotPotatoes];
+      } else if (fugitives !== undefined) {
+        e = [kind, phase, landmark, remaining, sirens ?? [], fugitives];
+      } else if (sirens !== undefined) {
+        e = [kind, phase, landmark, remaining, sirens];
+      } else {
+        e = [kind, phase, landmark, remaining];
+      }
     } else {
-      z = null;
+      e = null;
     }
   }
 
@@ -524,6 +747,7 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
       : undefined;
   const coinBoost = (selfFlags & SELF_HAS_COIN_BOOST) !== 0 ? reader.u16() : undefined;
   const bashCooldown = (selfFlags & SELF_HAS_BASH_COOLDOWN) !== 0 ? reader.u16() / 100 : undefined;
+  const tourists = (selfFlags & SELF_HAS_TOURISTS) !== 0 ? reader.u8() : undefined;
 
   const effectCount = reader.u8();
   const effects: ActiveEffect[] = [];
@@ -536,16 +760,29 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
 
   const fare: SelfState["fare"] =
     (selfFlags & SELF_HAS_FARE) !== 0
-      ? {
-          customerId: reader.u32(),
-          destination: reader.i32(),
-          timeLeft: reader.i32() / 100,
-          timeLimit: reader.i32() / 100,
-          tips: reader.i32() / 100,
-          passenger: PASSENGER_KINDS[reader.u8()] ?? "regular",
-          bonus: reader.i32() / 100,
-          stopsLeft: reader.u8(),
-        }
+      ? (() => {
+          const customerId = reader.u32();
+          const destination = reader.i32();
+          const fTimeLeft = reader.i32() / 100;
+          const fTimeLimit = reader.i32() / 100;
+          const tips = reader.i32() / 100;
+          const passenger = PASSENGER_KINDS[reader.u8()] ?? "regular";
+          const bonus = reader.i32() / 100;
+          const stopsLeft = reader.u8();
+          const roleInfo = decodeFareRoleByte(reader.u8());
+          return {
+            customerId,
+            destination,
+            timeLeft: fTimeLeft,
+            timeLimit: fTimeLimit,
+            tips,
+            passenger,
+            bonus,
+            stopsLeft,
+            ...(roleInfo.role !== undefined && { role: roleInfo.role }),
+            ...(roleInfo.hotPotatoItem !== undefined && { hotPotatoItem: roleInfo.hotPotatoItem }),
+          };
+        })()
       : null;
 
   let queued: QueuedFareView[] | undefined;
@@ -553,10 +790,16 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
     const queueCount = reader.u8();
     queued = [];
     for (let i = 0; i < queueCount; i++) {
+      const destination = reader.i32();
+      const passenger = PASSENGER_KINDS[reader.u8()] ?? "regular";
+      const stops = reader.u8();
+      const roleInfo = decodeFareRoleByte(reader.u8());
       queued.push({
-        destination: reader.i32(),
-        passenger: PASSENGER_KINDS[reader.u8()] ?? "regular",
-        stops: reader.u8(),
+        destination,
+        passenger,
+        stops,
+        ...(roleInfo.role !== undefined && { role: roleInfo.role }),
+        ...(roleInfo.hotPotatoItem !== undefined && { hotPotatoItem: roleInfo.hotPotatoItem }),
       });
     }
   }
@@ -596,6 +839,7 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
     ...(revengeTarget !== undefined && { revengeTarget }),
     ...(coinBoost !== undefined && { coinBoost }),
     ...(bashCooldown !== undefined && { bashCooldown }),
+    ...(tourists !== undefined && { tourists }),
     mission,
   };
 
@@ -609,7 +853,7 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
     m,
     b,
     w,
-    ...(z !== undefined && { z }),
+    ...(e !== undefined && { e }),
     ...(o !== undefined && { o }),
     ...(h !== undefined && { h }),
     s,

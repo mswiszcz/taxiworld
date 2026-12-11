@@ -15,14 +15,18 @@ import {
   ITEM_COLORS,
   forwardSpeedOf,
   type Area,
+  type BusPortalView,
   type CabTier,
   type CarId,
   type CityEvent,
   type CollisionWorld,
   type CustomerView,
   type EffectKind,
+  type FugitiveView,
+  type HotPotatoCarrierView,
   type ParcelView,
   type Road,
+  type SirenPickupView,
   type TrapView,
   type Vec2,
 } from "@taxiworld/shared";
@@ -208,10 +212,17 @@ export interface WorldViewFrame {
   traffic: ReadonlyMap<number, TrafficPose>;
   customers: readonly CustomerView[];
   carrying: boolean;
+  canBoardEvent?: boolean;
   hiddenCustomers: ReadonlySet<number>;
   jumpers: readonly Jumper[];
   parcels: readonly ParcelView[];
   traps?: readonly TrapView[];
+  sirens?: readonly SirenPickupView[];
+  fugitives?: readonly FugitiveView[];
+  hotPotatoes?: readonly HotPotatoCarrierView[];
+  busPortals?: readonly BusPortalView[];
+  tourHubs?: readonly Vec2[];
+  isTourBus?: boolean;
 }
 
 const SPIN_RATE = 14;
@@ -631,6 +642,9 @@ export class WorldView {
     this.drawCrowd(frame);
     this.drawParcels(frame);
     this.drawTraps(frame);
+    this.drawSirens(frame);
+    this.drawBusPortals(frame);
+    this.drawTourHubs(frame);
 
     for (const layer of this.layers) layer.end();
     for (const batch of this.cabBatches.values()) for (const layer of batch.layers) layer.end();
@@ -707,7 +721,7 @@ export class WorldView {
 
   private drawCab(cab: CabPose, frame: WorldViewFrame, own: boolean): void {
     const yaw = cab.heading + this.spinAngle(cab.effects, frame.time);
-    const juggernaut = cab.effects.includes("juggernaut");
+    const juggernaut = cab.effects.includes("juggernaut") || cab.effects.includes("tourBus");
     const scaleMode: ScaleMode = cab.effects.includes("kaiju")
       ? "kaiju"
       : cab.effects.includes("rc")
@@ -801,6 +815,71 @@ export class WorldView {
       }
     }
     this.powers.drawCab(cab, yaw, morph, frame.time, frame.dt);
+    if (cab.effects.includes("policeSiren")) {
+      const strobe = Math.floor(frame.time * 10) % 2 === 0 ? "#ef4444" : "#2563eb";
+      const pulse = 1 + Math.sin(frame.time * 8 + cab.net) * 0.1;
+      this.parcelRings.push(cab.x, cab.z + 2.35, -cab.y, 0, 0.35 * pulse, strobe);
+      this.parcelRings.push(
+        cab.x,
+        this.ground.height(cab.x, cab.y) + 0.16,
+        -cab.y,
+        0,
+        1.25 * pulse,
+        strobe,
+      );
+    }
+    if (frame.fugitives?.some((fugitive) => fugitive.net === cab.net)) {
+      const wantedColor = Math.floor(frame.time * 8) % 2 === 0 ? "#ef4444" : "#ffd60a";
+      const pulse = 1 + Math.sin(frame.time * 10 + cab.net) * 0.14;
+      this.parcelRings.push(
+        cab.x,
+        this.ground.height(cab.x, cab.y) + 0.22,
+        -cab.y,
+        0,
+        1.35 * pulse,
+        wantedColor,
+      );
+      this.parcelRings.push(cab.x, cab.z + 2.5, -cab.y, 0, 0.42 * pulse, wantedColor);
+    }
+    const hotMatches = frame.hotPotatoes?.filter((hp) => hp.net === cab.net) ?? [];
+    if (hotMatches.length > 0) {
+      const maxPasses = Math.max(...hotMatches.map((hp) => hp.passes));
+      const doubleLoad = hotMatches.length >= 2;
+      const speed = 7 + maxPasses * 1.4 + (doubleLoad ? 3 : 0);
+      const primary = doubleLoad || hotMatches[0]!.item === "minister" ? "#ff5722" : "#f59e0b";
+      const flame = Math.floor(frame.time * speed) % 2 === 0 ? primary : "#ffd60a";
+      const pulse = 1 + Math.sin(frame.time * speed) * 0.16;
+      const groundZ = this.ground.height(cab.x, cab.y);
+      this.parcelRings.push(
+        cab.x,
+        groundZ + 0.22,
+        -cab.y,
+        0,
+        (doubleLoad ? 1.7 : 1.45) * pulse,
+        primary,
+      );
+      this.parcelRings.push(
+        cab.x,
+        groundZ + 0.28,
+        -cab.y,
+        0,
+        (doubleLoad ? 1.3 : 1.1) * pulse,
+        flame,
+      );
+      this.parcelRings.push(
+        cab.x,
+        cab.z + 2.55 + morph.tagLift,
+        -cab.y,
+        0,
+        (doubleLoad ? 0.65 : 0.48) * pulse,
+        doubleLoad ? "#ffffff" : flame,
+      );
+    }
+    if (cab.effects.includes("tourBus")) {
+      const pulse = 1 + Math.sin(frame.time * 5 + cab.net) * 0.08;
+      const groundZ = this.ground.height(cab.x, cab.y);
+      this.parcelRings.push(cab.x, groundZ + 0.16, -cab.y, 0, 2.0 * pulse, "#ef4444");
+    }
     if (cab.tier === "royal") {
       const pulse = 1 + Math.sin(frame.time * 5 + cab.net) * 0.12;
       this.glows.push(cab.x, cab.z + 0.08, -cab.y, 0, pulse);
@@ -1092,7 +1171,9 @@ export class WorldView {
     this.wheelTurns.keep(near);
     const matrix = this.trafficMatrix;
     if (own) {
-      const bus = own.morph?.busVisible ?? own.effects.includes("juggernaut");
+      const bus =
+        own.morph?.busVisible ??
+        (own.effects.includes("juggernaut") || own.effects.includes("tourBus"));
       const base = bus ? this.busFootprint() : CAB_FOOTPRINT;
       const scale = own.morph?.scaleXZ ?? 1;
       this.cabPlacement.x = own.x;
@@ -1184,7 +1265,22 @@ export class WorldView {
       if (frame.hiddenCustomers.has(waiting.id)) continue;
       const spots = this.kerbSpots(waiting);
       const [kerbX, kerbY] = spots[0]!;
-      const tint = PASSENGER_HEX[waiting.passenger];
+      const isRobber = waiting.role === "robber";
+      const isHotPotato = waiting.role === "hotPotato";
+      const isEventVip = waiting.role === "eventVip";
+      const isTourist = waiting.role === "tourist";
+      const tint = isRobber
+        ? "#ef4444"
+        : isHotPotato
+          ? waiting.hotPotatoItem === "briefcase"
+            ? "#f59e0b"
+            : "#ff5722"
+          : isTourist
+            ? "#06b6d4"
+            : isEventVip
+              ? "#ffd60a"
+              : PASSENGER_HEX[waiting.passenger];
+      const coatTint = isRobber ? "#1f2937" : tint;
       const bob = Math.sin(frame.time * 3 + kerbX) * 0.25;
       const still = cab ?? { x: kerbX, y: kerbY, vx: 0, vy: 0, heading: 0 };
       this.customerReactions.react(
@@ -1206,11 +1302,15 @@ export class WorldView {
             : PASSENGER_FACE[waiting.passenger];
       const facing = cue.facesCab || (this.cheerHold && cab) ? cab : undefined;
       const { x, y, z } = riderIds(waiting.id, waiting.stops).map((id, member) =>
-        this.drawWaiting(id, spots[member] ?? spots[0]!, tint, mood, face, facing, frame.time),
+        this.drawWaiting(id, spots[member] ?? spots[0]!, coatTint, mood, face, facing, frame.time),
       )[0]!;
-      if (cue.ring) this.customerRings.push(x, z + 0.18, -y, 0, 1, tint);
-      if (cue.marker) {
-        const emblem = emblemFor(waiting.passenger);
+      const showEventCue = isTourist || Boolean(waiting.role && frame.canBoardEvent);
+      if (cue.ring || showEventCue) {
+        this.customerRings.push(x, z + 0.18, -y, 0, isTourist && frame.isTourBus ? 1.25 : 1, tint);
+      }
+      if (cue.marker || showEventCue) {
+        const emblem =
+          isRobber || isHotPotato || isTourist ? undefined : emblemFor(waiting.passenger);
         if (emblem) {
           this.drawEmblem(emblem, frame, x, y, z + TYPE_MARKER_HEIGHT + bob, 1);
         } else {
@@ -1647,6 +1747,43 @@ export class WorldView {
 
   private drawTraps(frame: WorldViewFrame): void {
     this.powers.drawTraps(frame.traps, frame.time);
+  }
+
+  private drawSirens(frame: WorldViewFrame): void {
+    if (!frame.sirens || frame.sirens.length === 0) return;
+    for (const siren of frame.sirens) {
+      const z = this.ground.height(siren.x, siren.y);
+      const flip = Math.floor(frame.time * 8 + siren.id) % 2 === 0;
+      const primary = flip ? "#2563eb" : "#ef4444";
+      const secondary = flip ? "#ef4444" : "#2563eb";
+      const pulse = 1 + Math.sin(frame.time * 6 + siren.id) * 0.14;
+      const bob = Math.sin(frame.time * 3 + siren.id) * 0.25;
+      this.parcelRings.push(siren.x, z + 0.18, -siren.y, 0, 1.35 * pulse, primary);
+      this.parcelRings.push(siren.x, z + 1.35 + bob, -siren.y, 0, 0.55 * pulse, secondary);
+    }
+  }
+
+  private drawBusPortals(frame: WorldViewFrame): void {
+    if (!frame.busPortals || frame.busPortals.length === 0) return;
+    for (const portal of frame.busPortals) {
+      const z = this.ground.height(portal.x, portal.y);
+      const pulse = 1 + Math.sin(frame.time * 5 + portal.id) * 0.12;
+      const rise = ((frame.time * 1.4 + portal.id * 0.3) % 1) * 3.2;
+      this.parcelRings.push(portal.x, z + 0.2, -portal.y, 0, 1.7 * pulse, "#ef4444");
+      this.parcelRings.push(portal.x, z + 0.35 + rise, -portal.y, 0, 1.35 * pulse, "#ffd60a");
+      this.parcelRings.push(portal.x, z + 3.4, -portal.y, 0, 1.15 * pulse, "#ffffff");
+    }
+  }
+
+  private drawTourHubs(frame: WorldViewFrame): void {
+    if (!frame.isTourBus || !frame.tourHubs || frame.tourHubs.length === 0) return;
+    for (let i = 0; i < frame.tourHubs.length; i++) {
+      const [hx, hy] = frame.tourHubs[i]!;
+      const z = this.ground.height(hx, hy);
+      const pulse = 1 + Math.sin(frame.time * 4 + i) * 0.1;
+      this.parcelRings.push(hx, z + 0.22, -hy, 0, 2.8 * pulse, "#ef4444");
+      this.parcelRings.push(hx, z + 0.32, -hy, 0, 2.1 * pulse, "#ffd60a");
+    }
   }
 
   private drawEmblem(

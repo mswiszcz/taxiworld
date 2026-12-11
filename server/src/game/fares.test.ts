@@ -1,10 +1,11 @@
 import {
   DRIFTER,
   GROUP,
+  LIVE_EVENT_CONFIG,
   MENACE,
-  SURGE,
   TIME_BONUS,
   baseFare,
+  hotPotatoJackpot,
   type Landmark,
   type PassengerKind,
 } from "@taxiworld/shared";
@@ -152,18 +153,44 @@ describe("settle", () => {
     });
   });
 
-  it("multiplies the base fare by comboMult and surge", () => {
-    const regular = fare("regular", { surge: true });
-    expect(settle(regular, "speedy", 1.5).fareMoney).toBe(
-      roundCents(base * SURGE.fareMultiplier * 1.5),
+  it("pays 3x for eventVip, 3.5x for robber, and 3x with booking floor for arrested fares", () => {
+    const eventVip = fare("vip", { role: "eventVip", eventKind: "royalWedding" });
+    expect(settle(eventVip, "speedy", 1.5).fareMoney).toBe(
+      roundCents(base * LIVE_EVENT_CONFIG.vipFareMultiplier * 1.5),
     );
-  });
 
-  it("pools streak, speed, and rush bonuses up to the cap and pays mega surge", () => {
-    const mega = fare("regular", { surge: true, megaSurge: true });
+    const robber = fare("vip", { role: "robber", eventKind: "museumHeist" });
     expect(
-      settle(mega, "speedy", 2.5, { streakBonus: 0.6, speedBonus: 0.3, rushBonus: 0.5 }).fareMoney,
-    ).toBe(roundCents(base * SURGE.megaMultiplier * 3.5));
+      settle(robber, "speedy", 2.5, { streakBonus: 0.6, speedBonus: 0.3, rushBonus: 0.5 })
+        .fareMoney,
+    ).toBe(roundCents(base * LIVE_EVENT_CONFIG.robberFareMultiplier * 3.5));
+
+    const shortArrested = fare("vip", { distance: 100 });
+    shortArrested.role = "arrested";
+    shortArrested.eventKind = "museumHeist";
+    expect(settle(shortArrested, "normal").fareMoney).toBe(LIVE_EVENT_CONFIG.bookingMinPayout);
+
+    const freshHotPotato = fare("vip", { role: "hotPotato", eventKind: "hotPotato" });
+    expect(freshHotPotato.bonus).toBe(hotPotatoJackpot(0));
+    expect(settle(freshHotPotato, "normal")).toMatchObject({
+      fareMoney: roundCents(base * LIVE_EVENT_CONFIG.hotPotatoFareMultiplier + hotPotatoJackpot(0)),
+      bonus: hotPotatoJackpot(0),
+    });
+
+    const escalatedHotPotato = fare("vip", {
+      role: "hotPotato",
+      eventKind: "hotPotato",
+      hotPotatoPasses: 3,
+      hotPotatoLastVictim: 9,
+    });
+    expect(escalatedHotPotato.hotPotatoPasses).toBe(3);
+    expect(escalatedHotPotato.hotPotatoLastVictim).toBe(9);
+    expect(settle(escalatedHotPotato, "speedy", 1.5)).toMatchObject({
+      fareMoney: roundCents(
+        base * LIVE_EVENT_CONFIG.hotPotatoFareMultiplier * 1.5 + hotPotatoJackpot(3),
+      ),
+      bonus: hotPotatoJackpot(3),
+    });
   });
 
   it("multiplies fare pay by perkFactor for cab perks like VIP Magnet", () => {

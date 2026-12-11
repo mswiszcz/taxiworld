@@ -484,30 +484,34 @@ describe("bots", () => {
         ...waitingCustomer(sim),
         id: 901,
         position: [300, -300] as Vec2,
-        surge: false,
       };
-      const surgeCustomer = {
+      const eventCustomer = {
         ...waitingCustomer(sim),
         id: 902,
         position: [400, 400] as Vec2,
-        surge: true,
+        role: "eventVip" as const,
       };
       park(bot, [-400, -400], Math.PI / 2);
-      const surgeDecision = surgePilot.decide(
+      const eventDecision = surgePilot.decide(
         bot,
         {
           now: 6,
           graph,
           dropoffs,
-          customers: [normalCustomer, surgeCustomer],
-          surge: { position: [400, 400], radius: 120 },
+          customers: [normalCustomer, eventCustomer],
+          liveEvent: {
+            kind: "royalWedding",
+            position: [400, 400],
+            radius: 120,
+            grabRobbers: false,
+          },
           cabs: () => [bot],
           takePlanSlot: () => true,
         },
         1 / 30,
       );
       // Route to [400, 400] starts north (angle ~ 0), whereas [300, -300] turns east (steer < 0)
-      expect(Math.abs(surgeDecision.input.steer)).toBeLessThan(0.1);
+      expect(Math.abs(eventDecision.input.steer)).toBeLessThan(0.1);
     });
   });
 

@@ -59,7 +59,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     ],
     board: [{ net: 3, money: 123.45 }],
     crown: { net: 3, x: 12.34, y: -56.78 },
-    surge: null,
+    liveEvent: null,
     self: {
       net: 3,
       timeLeft: 44.5,
@@ -245,39 +245,151 @@ describe("snapshot encoding", () => {
     expect(decoded.self.effects).toEqual(original.self.effects);
   });
 
-  it("round-trips an active surge zone and surge customer", () => {
-    const surgeCustomer = {
+  it("round-trips an active liveEvent with sirens, fugitives, and event/robber customers", () => {
+    const vipCustomer = {
       id: 42,
       x: 10,
       y: 20,
       destination: 1,
-      passenger: "regular" as const,
+      passenger: "vip" as const,
       stops: 1,
-      surge: true,
+      role: "eventVip" as const,
+    };
+    const robberCustomer = {
+      id: 43,
+      x: -5,
+      y: 12.5,
+      destination: 2,
+      passenger: "vip" as const,
+      stops: 1,
+      role: "robber" as const,
     };
     const original = snapshot({
-      surge: { landmark: 3, remaining: 31.4 },
-      customers: [surgeCustomer],
-    });
-    expect(decodeSnapshot(encodeSnapshot(original))).toEqual(original);
-  });
-
-  it("round-trips a mega surge zone", () => {
-    const original = snapshot({
-      surge: { landmark: 2, remaining: 24.5, mega: true },
+      liveEvent: {
+        kind: "museumHeist",
+        phase: "active",
+        landmark: 3,
+        remaining: 31.4,
+        sirens: [
+          { id: 1, x: 15.25, y: -8.5 },
+          { id: 2, x: -20, y: 40.75 },
+        ],
+        fugitives: [{ net: 7, x: 100.5, y: -50.25 }],
+      },
+      customers: [vipCustomer, robberCustomer],
+      self: {
+        ...snapshot().self,
+        fare: { ...snapshot().self.fare!, role: "arrested" },
+        queued: [{ destination: 1, passenger: "regular", stops: 1, role: "eventVip" }],
+      },
     });
     const encoded = encodeSnapshot(original);
-    expect(encoded.z).toEqual([2, 24.5, 1]);
+    expect(decodeSnapshot(JSON.parse(JSON.stringify(encoded)))).toEqual(original);
+  });
+
+  it("round-trips a telegraph VIP gathering liveEvent", () => {
+    const original = snapshot({
+      liveEvent: { kind: "royalWedding", phase: "telegraph", landmark: 2, remaining: 7.5 },
+    });
+    const encoded = encodeSnapshot(original);
+    expect(encoded.e).toEqual([0, 0, 2, 7.5]);
     expect(decodeSnapshot(encoded)).toEqual(original);
   });
 
-  it("round-trips a rush finale surge zone", () => {
+  it("round-trips an active hotPotato liveEvent with dual carriers, sites, and briefcase customer", () => {
+    const ministerCustomer = {
+      id: 44,
+      x: 15.25,
+      y: -30.5,
+      destination: 4,
+      passenger: "vip" as const,
+      stops: 1,
+      role: "hotPotato" as const,
+      hotPotatoItem: "minister" as const,
+    };
+    const briefcaseCustomer = {
+      id: 45,
+      x: -40.5,
+      y: 22.25,
+      destination: 4,
+      passenger: "vip" as const,
+      stops: 1,
+      role: "hotPotato" as const,
+      hotPotatoItem: "briefcase" as const,
+    };
     const original = snapshot({
-      surge: { landmark: 4, remaining: 29.8, finale: true },
+      liveEvent: {
+        kind: "hotPotato",
+        phase: "active",
+        landmark: 1,
+        remaining: 26.5,
+        sites: [1, 3],
+        hotPotatoes: [
+          { net: 7, x: 100.25, y: -42.75, passes: 3, jackpot: 100, item: "minister" },
+          { net: 9, x: -18.5, y: 64.25, passes: 1, jackpot: 50, item: "briefcase" },
+        ],
+      },
+      customers: [ministerCustomer, briefcaseCustomer],
+      self: {
+        ...snapshot().self,
+        fare: {
+          ...snapshot().self.fare!,
+          passenger: "vip",
+          bonus: 50,
+          role: "hotPotato",
+          hotPotatoItem: "briefcase",
+        },
+      },
     });
     const encoded = encodeSnapshot(original);
-    expect(encoded.z).toEqual([4, 29.8, 2]);
-    expect(decodeSnapshot(encoded)).toEqual(original);
+    expect(encoded.e).toEqual([
+      5,
+      1,
+      1,
+      26.5,
+      [],
+      [],
+      [
+        [7, 100.25, -42.75, 3, 100, 0],
+        [9, -18.5, 64.25, 1, 50, 1],
+      ],
+      [1, 3],
+    ]);
+    expect(decodeSnapshot(JSON.parse(JSON.stringify(encoded)))).toEqual(original);
+  });
+
+  it("round-trips a touristFlood liveEvent with portals, hubs, loaded tour buses, and kerb tourists", () => {
+    const touristCustomer = {
+      id: 71,
+      x: 8.5,
+      y: 12.25,
+      destination: 2,
+      passenger: "regular" as const,
+      stops: 1,
+      role: "tourist" as const,
+    };
+    const original = snapshot({
+      liveEvent: {
+        kind: "touristFlood",
+        phase: "active",
+        landmark: 0,
+        remaining: 31.2,
+        sites: [0, 2, 4],
+        busPortals: [
+          { id: 1, x: 25.5, y: -14.25 },
+          { id: 2, x: -80.25, y: 40.5 },
+        ],
+        tourHubs: [1, 3],
+        tourBuses: [{ net: 4, count: 5 }],
+      },
+      customers: [touristCustomer],
+      self: {
+        ...snapshot().self,
+        tourists: 4,
+      },
+    });
+    const encoded = encodeSnapshot(original);
+    expect(decodeSnapshot(JSON.parse(JSON.stringify(encoded)))).toEqual(original);
   });
 });
 
@@ -481,6 +593,12 @@ describe("partySettings", () => {
 
   it("rejects more maps than rounds", () => {
     expect(parse({ maps: ["random", "random", "london"] }).success).toBe(false);
+  });
+
+  it("accepts optional liveEvents boolean and rejects non-booleans", () => {
+    expect(parse({ liveEvents: true }).success).toBe(true);
+    expect(parse({ liveEvents: false }).success).toBe(true);
+    expect(parse({ liveEvents: "yes" }).success).toBe(false);
   });
 });
 

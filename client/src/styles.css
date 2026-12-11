@@ -734,10 +734,34 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
   text-transform: uppercase;
 }
 
-.callout-badge-surge {
+.callout-badge-event {
   -webkit-text-stroke: 0;
-  background: rgba(255, 194, 26, 0.94);
+  background: rgba(255, 214, 10, 0.94);
   color: var(--outline);
+  font-weight: 800;
+  text-shadow: none;
+}
+
+.callout-badge-heist {
+  -webkit-text-stroke: 0;
+  background: linear-gradient(90deg, #ef4444, #f59e0b);
+  color: #ffffff;
+  font-weight: 800;
+  text-shadow: none;
+}
+
+.callout-badge-police {
+  -webkit-text-stroke: 0;
+  background: linear-gradient(90deg, #2563eb, #1d4ed8);
+  color: #ffffff;
+  font-weight: 800;
+  text-shadow: none;
+}
+
+.callout-badge-hot-potato {
+  -webkit-text-stroke: 0;
+  background: linear-gradient(90deg, #ff5722, #ffd60a);
+  color: #1b1200;
   font-weight: 800;
   text-shadow: none;
 }
@@ -4544,8 +4568,8 @@ dialog:not([open]) {
   transform: translateX(-50%);
 }
 
-.hud-surge {
-  background: rgba(255, 194, 26, 0.94);
+.hud-event {
+  background: rgba(255, 214, 10, 0.94);
   border: 2px solid var(--outline);
   border-radius: 999px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
@@ -4556,11 +4580,25 @@ dialog:not([open]) {
   white-space: nowrap;
 }
 
-.hud-surge.is-mega {
-  background: linear-gradient(90deg, #ffd60a, #ff7a1a);
+.hud-event.is-heist {
+  background: linear-gradient(90deg, #b91c1c, #1d4ed8);
+  color: #ffffff;
+  font-size: 14px;
+  box-shadow: 0 4px 18px rgba(239, 68, 68, 0.55);
+}
+
+.hud-event.is-hot-potato {
+  background: linear-gradient(90deg, #ff5722, #f59e0b);
   color: #1b1200;
   font-size: 14px;
-  box-shadow: 0 4px 18px rgba(255, 194, 26, 0.65);
+  box-shadow: 0 4px 18px rgba(255, 87, 34, 0.6);
+}
+
+.hud-event.is-tourist-flood {
+  background: linear-gradient(90deg, #dc2626, #ef4444);
+  color: #ffffff;
+  font-size: 14px;
+  box-shadow: 0 4px 18px rgba(220, 38, 38, 0.6);
 }
 
 .hud-chaos {
@@ -5472,6 +5510,24 @@ html.colorblind .name-tag.is-revenge {
   color: #fff;
   font: 700 10px var(--body);
   letter-spacing: 0.05em;
+  padding: 0 5px;
+}
+
+.name-tag-hot-potato {
+  background: linear-gradient(90deg, #ff5722, #ffd60a);
+  border-radius: 4px;
+  color: #1b1200;
+  font: 800 10px var(--body);
+  letter-spacing: 0.04em;
+  padding: 0 5px;
+}
+
+.name-tag-tour-bus {
+  background: linear-gradient(90deg, #dc2626, #ffd60a);
+  border-radius: 4px;
+  color: #1b1200;
+  font: 800 10px var(--body);
+  letter-spacing: 0.04em;
   padding: 0 5px;
 }
 

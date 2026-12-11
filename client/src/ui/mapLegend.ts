@@ -90,7 +90,7 @@ function legendEntries(colorblind: boolean): LegendEntry[] {
       draw: (svg) => disc(svg, 4.5, palette.customerLegend),
     },
     {
-      label: "Surge zone",
+      label: "Live event",
       draw: (svg) => {
         svg.append(
           svgEl("circle", {

@@ -1,11 +1,11 @@
 import {
   BASH,
+  BONUS_POOL,
   CAB_PERKS,
   CARS,
   CAR_IDS,
   CHAOS_ORB_CONFIG,
   COINS,
-  CORRIDOR,
   cabBuild,
   encodeBuild,
   encodePersona,
@@ -17,12 +17,16 @@ import {
   DROPOFF_RADIUS,
   DRIFT_STOP_SPEED,
   FINAL_COUNTDOWN_SECONDS,
+  GETAWAY_GADGETS,
   HEAVY_TRAFFIC_FLING_SPEED,
+  HOT_POTATO_ITEMS,
   IDLE_INPUT,
   INTEREST_RADIUS,
   DRIFTER,
   ITEMS,
   LANDMARK_VIEWPOINTS,
+  LIVE_EVENTS,
+  LIVE_EVENT_CONFIG,
   MENACE,
   MISSIONS,
   NEXT_SHIFT_SECONDS,
@@ -35,6 +39,7 @@ import {
   PINBALL_EFFECT,
   POACH,
   PODIUM_EMOTE_COOLDOWN_SECONDS,
+  POLICE_SIREN_FLING_SPEED,
   PROP_RESPAWN_SECONDS,
   PUBLIC_ROUND,
   QUICK_CHAT_COOLDOWN_SECONDS,
@@ -48,10 +53,10 @@ import {
   SPLASH_PENALTY_SECONDS,
   STOP_ZONE,
   STOPPED_SPEED,
-  SURGE,
   TICK_DT,
   TICK_RATE,
   TIPS,
+  TOUR_BUS_FLING_SPEED,
   TRAFFIC_BODY,
   TRAFFIC_CONTACT_BODY,
   TRAFFIC_MAX_CARS,
@@ -85,16 +90,20 @@ import {
   hotShiftEarnedMedals,
   hotShiftMedalCoins,
   hotShiftNewlyEarnedMedals,
+  hotPotatoJackpot,
+  hotPotatoReunionBonus,
   isBlockade,
   levelDataId,
   mainStreetSpawns,
   mulberry32,
   pathLength,
   pickFareDestination,
+  pickHotPotatoDestination,
   pickMission,
   randomName,
   randomPersona,
   resolveParcelSpots,
+  resolvePolicePrecinct,
   resolveSweptCarPair,
   samplePathAt,
   selectBashTarget,
@@ -123,11 +132,16 @@ import {
   type DriftBoostTier,
   type EscortSource,
   type FareRating,
+  type FugitiveView,
   type GameEvent,
+  type HotPotatoCarrierView,
+  type HotPotatoItem,
   type HotShiftShiftSummary,
   type InputMessage,
   type ItemId,
   type LicenceGrade,
+  type LiveEventKind,
+  type LiveEventView,
   type PassengerKind,
   type PodiumEntry,
   type QuickChatId,
@@ -139,6 +153,7 @@ import {
   type SweptCarContact,
   type SweptCarPose,
   type TipKind,
+  type TourBusLoadView,
   type TrafficCar,
   type TrapKind,
   type TrapView,
@@ -187,6 +202,10 @@ import {
 import {
   canBePoached,
   canPoach,
+  carriesArrested,
+  carriesHotPotato,
+  carriesRobber,
+  carriesTourists,
   carriesVip,
   chooseTakedown,
   hasDropoffShield,
@@ -194,11 +213,15 @@ import {
   isBoostAttacking,
   isDropoffShielded,
   isImmune,
+  isPoliceCab,
+  isTourBus,
   poachableFare,
   ramImpactAt,
   ramPoaches,
   ramShakedowns,
   rammer,
+  type RamImpact,
+  type TakedownChoice,
 } from "./poaching.ts";
 import { PoseHistory } from "./poseHistory.ts";
 import { Standings, cabTier, dropOneTier, licenceGrade, streakBonus } from "./rank.ts";
@@ -211,7 +234,7 @@ import {
   selectClusterCenters,
 } from "./spawns.ts";
 import { ShortcutTracker } from "./shortcuts.ts";
-import { SurgeDirector, type ActiveSurge } from "./surge.ts";
+import { LiveEventDirector, type LiveEventStepOutcome } from "./liveEvents.ts";
 import { COMBO_WINDOW_SECONDS, TipTracker, fareComboMultiplier, type TipAward } from "./tips.ts";
 import { SpatialGrid } from "./spatialGrid.ts";
 
@@ -310,6 +333,7 @@ export interface PartyMode {
   hardCapSeconds: number;
   countdownSeconds: number;
   sharedClock: boolean;
+  liveEvents?: boolean;
 }
 
 export interface HotShiftMode {
@@ -433,7 +457,7 @@ export class Simulation implements ItemContext {
   readonly standings = new Standings();
   readonly traffic: Traffic;
   readonly world: CollisionWorld;
-  private readonly surge: SurgeDirector;
+  private readonly liveEvent: LiveEventDirector;
   private readonly corridor: CorridorDirector;
   private readonly rivalDirector = new RivalDirector();
   private readonly chaosOrb: ChaosOrbDirector;
@@ -502,22 +526,25 @@ export class Simulation implements ItemContext {
     this.items = new ItemSystem(this);
     this.world = new CollisionWorld(data);
     this.traffic = new Traffic(options.city.network, TRAFFIC_MAX_CARS, this.random, this.world);
+    const liveEventsEnabled = options.party ? options.party.liveEvents === true : !options.hotShift;
+    const liveEventStartSeconds = options.party
+      ? Math.min(
+          LIVE_EVENT_CONFIG.startAtSeconds,
+          Math.max(12, Math.round(options.party.roundSeconds / 3)),
+        )
+      : LIVE_EVENT_CONFIG.startAtSeconds;
+    this.liveEvent = new LiveEventDirector(
+      options.city,
+      liveEventsEnabled,
+      this.random,
+      liveEventStartSeconds,
+    );
+    const useWaveOrbSchedule =
+      !options.party || (options.party.liveEvents === true && options.party.roundSeconds >= 180);
     this.corridor = new CorridorDirector(
       options.city,
       !options.party && !options.hotShift,
       this.random,
-    );
-    this.surge = new SurgeDirector(
-      options.city,
-      !options.party,
-      this.random,
-      this.corridor.enabled
-        ? {
-            finaleAtSeconds: CORRIDOR.finaleAtSeconds,
-            finaleDurationSeconds: RUSH_HOUR.seconds,
-            pickLandmark: (kind) => this.corridor.surgeLandmarkFor(kind),
-          }
-        : {},
     );
     this.packCenters = this.corridor.enabled
       ? selectClusterCenters(
@@ -528,6 +555,9 @@ export class Simulation implements ItemContext {
       : [];
     this.chaosOrb = new ChaosOrbDirector({ ...options.city, data }, this.random, {
       botsCanClaim: this.chaosOrbBots,
+      scheduleSeconds: useWaveOrbSchedule
+        ? [CHAOS_ORB_CONFIG.firstSpawnAtSeconds, CHAOS_ORB_CONFIG.secondSpawnAtSeconds]
+        : undefined,
     });
     this.balanceBots();
     this.refill();
@@ -549,8 +579,120 @@ export class Simulation implements ItemContext {
     return cab.onShift && cab.timeLeft <= RUSH_HOUR.seconds;
   }
 
-  activeSurge(): ActiveSurge | null {
-    return this.surge.active(this.now);
+  activeLiveEvent(): LiveEventView | null {
+    return this.liveEvent.view(this.now, {
+      fugitives: this.fugitiveViews(),
+      hotPotatoes: this.hotPotatoCarrierViews(),
+      tourBuses: this.tourBusLoadViews(),
+      activePoliceCount: this.activePoliceCount(),
+    });
+  }
+
+  forceLiveEvent(kind: LiveEventKind): boolean {
+    const outcome = this.liveEvent.forceStart(
+      kind,
+      this.now,
+      this.customers.stopPositions,
+      this.activeCabCount(),
+    );
+    if (!outcome) return false;
+    this.onLiveEventTransition(outcome);
+    return true;
+  }
+
+  private activeCabCount(): number {
+    let active = 0;
+    for (const cab of this.byNet.values()) {
+      if (cab.onShift && !cab.parked) active++;
+    }
+    return Math.max(1, active > 0 ? active : this.byNet.size);
+  }
+
+  private activePoliceCount(): number {
+    let count = 0;
+    for (const cab of this.byNet.values()) {
+      if (cab.onShift && !cab.parked && isPoliceCab(cab)) count++;
+    }
+    return count;
+  }
+
+  private botPoliceCount(): number {
+    let count = 0;
+    for (const cab of this.byNet.values()) {
+      if (cab.profile.bot && cab.onShift && !cab.parked && isPoliceCab(cab)) count++;
+    }
+    return count;
+  }
+
+  private botRobberCount(): number {
+    let count = 0;
+    for (const cab of this.byNet.values()) {
+      if (cab.profile.bot && cab.onShift && !cab.parked && carriesRobber(cab)) count++;
+    }
+    return count;
+  }
+
+  private hasActiveTourBuses(): boolean {
+    for (const cab of this.byNet.values()) {
+      if (cab.onShift && !cab.parked && isTourBus(cab)) return true;
+    }
+    return false;
+  }
+
+  private hasActiveEventChase(): boolean {
+    if (this.hasActiveFugitives()) return true;
+    if (this.hotPotatoCarrierViews().length > 0) return true;
+    if (this.hasActiveTourBuses()) return true;
+    return this.customers.all.some((c) => c.role === "hotPotato" && c.carried !== null);
+  }
+
+  private hasActiveFugitives(): boolean {
+    for (const cab of this.byNet.values()) {
+      if (cab.onShift && !cab.parked && carriesRobber(cab)) return true;
+    }
+    return false;
+  }
+
+  private fugitiveViews(): FugitiveView[] {
+    const out: FugitiveView[] = [];
+    for (const cab of this.byNet.values()) {
+      if (cab.onShift && !cab.parked && carriesRobber(cab)) {
+        out.push({ net: cab.net, x: cab.car.x, y: cab.car.y });
+      }
+    }
+    return out;
+  }
+
+  private hotPotatoCarrierViews(): HotPotatoCarrierView[] {
+    const out: HotPotatoCarrierView[] = [];
+    for (const cab of this.byNet.values()) {
+      if (!cab.onShift || cab.parked) continue;
+      const pushIfHot = (fare: Fare | null) => {
+        if (!fare || fare.role !== "hotPotato") return;
+        const passes = fare.hotPotatoPasses ?? 0;
+        out.push({
+          net: cab.net,
+          x: cab.car.x,
+          y: cab.car.y,
+          passes,
+          jackpot: hotPotatoJackpot(passes),
+          item: fare.hotPotatoItem ?? "minister",
+        });
+      };
+      pushIfHot(cab.fare);
+      for (const queued of cab.fareQueue) pushIfHot(queued);
+    }
+    return out;
+  }
+
+  private tourBusLoadViews(): TourBusLoadView[] {
+    const out: TourBusLoadView[] = [];
+    for (const cab of this.byNet.values()) {
+      if (cab.onShift && !cab.parked && isTourBus(cab) && cab.tourists > 0) {
+        out.push({ net: cab.net, count: cab.tourists });
+      }
+    }
+    return out;
   }
 
   activeChaosOrb(): ChaosOrbView | null {
@@ -641,6 +783,8 @@ export class Simulation implements ItemContext {
       coinBoostShifts: profile.coinBoostShifts ?? 0,
       rep: profile.rep ?? 0,
       hotShiftMedals: new Set(profile.hotShiftMedals ?? []),
+      tourists: 0,
+      tourSights: new Map(),
     };
     this.byId.set(profile.id, cab);
     this.byNet.set(cab.net, cab);
@@ -787,6 +931,8 @@ export class Simulation implements ItemContext {
         cab.bashTargetNet = null;
         cab.vaultSlam = false;
         cab.tubeExpress = null;
+        cab.tourists = 0;
+        cab.tourSights.clear();
         this.traps = [];
         this.midasDrops = [];
         this.wingShoves.clear();
@@ -852,7 +998,8 @@ export class Simulation implements ItemContext {
       this.pairPhases.clear();
       this.cabMotion.clear();
       this.poseHistory.clear();
-      this.surge.reset(this.now);
+      this.liveEvent.reset(this.now);
+      this.customers.clearEventCustomers();
       this.corridor.reset(this.now);
       this.rivalDirector.reset();
       this.chaosOrb.reset(this.now);
@@ -879,6 +1026,8 @@ export class Simulation implements ItemContext {
   startRound(humans: readonly string[]): number {
     if (!this.options.party) throw new Error("party mode: off");
     if (this.round) throw new Error("party mode: round already started");
+    this.liveEvent.reset(this.now);
+    this.customers.clearEventCustomers();
     this.chaosOrb.reset(this.now);
     this.resetChaosWorld();
     this.traps = [];
@@ -914,12 +1063,21 @@ export class Simulation implements ItemContext {
   step(): GameEvent[] {
     this.tick++;
     this.now += TICK_DT;
-    this.surge.step(this.now);
-    const chaosOutcome = this.chaosOrb.step(this.now);
-    if (chaosOutcome) this.onChaosOrbTransition(chaosOutcome);
-    this.stepEarthquake();
     this.planSlots = BOT_PLANS_PER_TICK;
     this.startDueRound();
+    if (!this.held) {
+      const chaosOutcome = this.chaosOrb.step(this.now);
+      if (chaosOutcome) this.onChaosOrbTransition(chaosOutcome);
+      const eventOutcome = this.liveEvent.step(
+        this.now,
+        this.chaosOrb.isBusy(),
+        this.customers.stopPositions,
+        this.hasActiveEventChase(),
+        this.activeCabCount(),
+      );
+      if (eventOutcome) this.onLiveEventTransition(eventOutcome);
+      this.stepEarthquake();
+    }
     if (this.corridor.enabled && this.humans > 0) this.relocateIdleBots();
     this.pilotBots();
     for (const cab of this.byNet.values()) this.useRequestedItem(cab);
@@ -931,7 +1089,9 @@ export class Simulation implements ItemContext {
     for (const cab of this.byNet.values()) {
       if (
         this.solid(cab) &&
-        (hasEffect(cab.effects, "royalEscort") || hasEffect(cab.effects, "sirenPlow"))
+        (hasEffect(cab.effects, "royalEscort") ||
+          hasEffect(cab.effects, "sirenPlow") ||
+          hasEffect(cab.effects, "policeSiren"))
       ) {
         escorts.push({ x: cab.car.x, y: cab.car.y, heading: cab.car.heading });
       }
@@ -950,6 +1110,10 @@ export class Simulation implements ItemContext {
       this.observeTips(cab, collided);
     }
     this.collectParcels();
+    this.collectSirens();
+    this.collectBusPortals();
+    this.scoopTourists();
+    this.stepTourBusSights();
     this.collectChaosOrb();
     this.collectCoins();
     this.stepMidasDrops();
@@ -1067,8 +1231,34 @@ export class Simulation implements ItemContext {
     if (cab.fare) {
       return this.options.city.dropoffs[cab.fare.destinationIndex] ?? cab.fare.destination.position;
     }
-    const activeSurge = this.surge.active(this.now);
-    if (activeSurge) return activeSurge.position;
+    if (isTourBus(cab) && cab.tourists > 0) {
+      const hubs = this.liveEvent.tourHubs();
+      if (hubs.length > 0) {
+        let bestHub = hubs[0]!.position;
+        let bestDist = Math.hypot(bestHub[0] - cab.car.x, bestHub[1] - cab.car.y);
+        for (const hub of hubs) {
+          const d = Math.hypot(hub.position[0] - cab.car.x, hub.position[1] - cab.car.y);
+          if (d < bestDist) {
+            bestDist = d;
+            bestHub = hub.position;
+          }
+        }
+        return bestHub;
+      }
+    }
+    const activeEvent = this.liveEvent.activeState();
+    if (activeEvent && activeEvent.phase === "active") {
+      let bestSite = activeEvent.position;
+      let bestDist = Math.hypot(bestSite[0] - cab.car.x, bestSite[1] - cab.car.y);
+      for (const site of activeEvent.sites) {
+        const d = Math.hypot(site.position[0] - cab.car.x, site.position[1] - cab.car.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestSite = site.position;
+        }
+      }
+      return bestSite;
+    }
     let best: Vec2 | undefined;
     let bestDist = Infinity;
     let bestVip = false;
@@ -1169,9 +1359,11 @@ export class Simulation implements ItemContext {
       parked: cab.parked,
       airborne: car.airborne,
       vip:
-        cab.fare?.passenger === "vip" ||
+        carriesVip(cab) ||
+        carriesRobber(cab) ||
+        carriesHotPotato(cab) ||
         Boolean(cab.fare?.golden) ||
-        cab.fareQueue.some((fare) => fare.passenger === "vip" || Boolean(fare.golden)),
+        cab.fareQueue.some((fare) => Boolean(fare.golden)),
       immune: isImmune(cab, this.now),
       boosting: isBoostAttacking(cab, this.now),
       tier: cabTier(cab.streak),
@@ -1198,12 +1390,16 @@ export class Simulation implements ItemContext {
         passenger: cab.fare.passenger,
         bonus: cab.fare.bonus,
         stopsLeft: cab.fare.later.length,
+        ...(cab.fare.role && { role: cab.fare.role }),
+        ...(cab.fare.hotPotatoItem && { hotPotatoItem: cab.fare.hotPotatoItem }),
       },
       ...(cab.fareQueue.length > 0 && {
         queued: cab.fareQueue.map((queued) => ({
           destination: queued.destinationIndex,
           passenger: queued.passenger,
           stops: seatsForFare(queued),
+          ...(queued.role && { role: queued.role }),
+          ...(queued.hotPotatoItem && { hotPotatoItem: queued.hotPotatoItem }),
         })),
       }),
       item: cab.item,
@@ -1226,6 +1422,7 @@ export class Simulation implements ItemContext {
         );
         return bashCooldown > 0 ? { bashCooldown } : {};
       })(),
+      ...(cab.tourists > 0 && { tourists: cab.tourists }),
       mission: cab.mission && {
         id: cab.mission.goal.id,
         text: cab.mission.goal.text,
@@ -1283,6 +1480,8 @@ export class Simulation implements ItemContext {
     const round = this.round;
     if (!round || round.started || this.tick < round.go) return;
     round.started = true;
+    this.liveEvent.reset(this.now);
+    this.chaosOrb.reset(this.now);
     const seconds = this.options.party!.roundSeconds;
     for (const cab of this.byNet.values()) {
       if (cab.profile.bot || round.isListed(cab.profile.id)) {
@@ -1370,6 +1569,8 @@ export class Simulation implements ItemContext {
       boostAttackUntil: -Infinity,
       revengeTarget: null,
       revengeUntil: -Infinity,
+      tourists: 0,
+      tourSights: new Map(),
     });
     cab.tips.resetCombo();
   }
@@ -1479,13 +1680,41 @@ export class Simulation implements ItemContext {
   }
 
   private botWorld(): BotWorld {
-    const surge = this.surge.active(this.now);
+    const activeEvent = this.liveEvent.activeState();
+    const hotPotatoNets = this.hotPotatoCarrierViews().map((hp) => hp.net);
+    const canBotGrabRobber =
+      this.liveEvent.botsCanGrabRobbers(this.now) &&
+      this.botRobberCount() < this.liveEvent.botRobberCap();
+    const category = activeEvent ? LIVE_EVENTS[activeEvent.kind].category : null;
     return {
       now: this.now,
       graph: this.options.city.graph,
       dropoffs: this.options.city.dropoffs,
       customers: this.customers.all,
-      surge: surge && !surge.finale ? { position: surge.position, radius: SURGE.radius } : null,
+      liveEvent:
+        activeEvent && activeEvent.phase === "active"
+          ? {
+              kind: activeEvent.kind,
+              position: activeEvent.position,
+              sites: activeEvent.sites.map((site) => site.position),
+              radius:
+                category === "heist"
+                  ? LIVE_EVENT_CONFIG.robberRadius
+                  : category === "touristFlood"
+                    ? LIVE_EVENT_CONFIG.touristRadius
+                    : LIVE_EVENT_CONFIG.vipRadius,
+              grabEventVips: this.liveEvent.botsCanGrabEventVips(this.now),
+              grabRobbers: canBotGrabRobber,
+              grabHotPotato: this.liveEvent.botsCanGrabHotPotato(this.now),
+              grabTourists: this.liveEvent.botsCanGrabTourists(this.now),
+              hotPotatoNet: hotPotatoNets[0] ?? null,
+              hotPotatoNets,
+              busPortals: this.liveEvent
+                .busPortals(this.now)
+                .map((portal): Vec2 => [portal.x, portal.y]),
+              tourHubs: this.liveEvent.tourHubs().map((hub) => hub.position),
+            }
+          : null,
       chaosOrb: this.chaosOrbBots ? this.chaosOrb.raceTarget(this.now) : null,
       crownNet: this.standings.crown?.net ?? null,
       corridorHubs: this.corridor.activeHubPositions(this.now),
@@ -2165,18 +2394,14 @@ export class Simulation implements ItemContext {
         if (takedown) {
           const attackerPre = takedown.attacker === a ? aPre : bPre;
           const victimPre = takedown.victim === a ? aPre : bPre;
-          if (!this.interceptRoyalEscort(takedown.victim, takedown.attacker)) {
-            const bashing = isBashing(takedown.attacker, this.now);
-            if (takedown.kind === "poach") this.poach(takedown.attacker, takedown.victim, "ram");
-            else this.shakedown(takedown.attacker, takedown.victim);
-            this.applyPlowThrough(
-              takedown.attacker,
-              takedown.victim,
-              attackerPre,
-              victimPre,
-              bashing,
-            );
-          }
+          this.executeTakedown(
+            takedown.attacker,
+            takedown.victim,
+            takedown.kind,
+            takedown.impact,
+            attackerPre,
+            victimPre,
+          );
         } else {
           const { attacker, victim } = rammer(a, b, this.now);
           const [aPoseAt, bPoseAt, attackerPre, victimPre, nx, ny] =
@@ -2305,7 +2530,7 @@ export class Simulation implements ItemContext {
           this.now - b.lastPoachedAt >= POACH.shakedownCooldownSeconds;
         if (!poachable && !shakeable) continue;
 
-        let chosen: { attacker: Cab; victim: Cab; kind: "poach" | "shakedown" } | null = null;
+        let chosen: TakedownChoice | null = null;
         let clashContact: { nx: number; ny: number } | null = null;
         const bSegs = modifiedCabs.has(b.net) ? [this.stationarySegment(b)] : this.motionOf(b);
         const slackHit = this.earliestSegmentContact(
@@ -2382,7 +2607,7 @@ export class Simulation implements ItemContext {
                 ? "shakedown"
                 : null;
             if (kind) {
-              chosen = { attacker: a, victim: b, kind };
+              chosen = { attacker: a, victim: b, kind, impact };
               break;
             }
           }
@@ -2399,14 +2624,16 @@ export class Simulation implements ItemContext {
         resolvedPairs.add(pair);
         collisions.get(a.net)!.add(`cab:${b.net}`);
         collisions.get(b.net)!.add(`cab:${a.net}`);
-        if (!this.interceptRoyalEscort(chosen.victim, chosen.attacker)) {
-          const bashing = isBashing(chosen.attacker, this.now);
-          const attackerPre = { vx: chosen.attacker.car.vx, vy: chosen.attacker.car.vy };
-          const victimPre = { vx: chosen.victim.car.vx, vy: chosen.victim.car.vy };
-          if (chosen.kind === "poach") this.poach(chosen.attacker, chosen.victim, "ram");
-          else this.shakedown(chosen.attacker, chosen.victim);
-          this.applyPlowThrough(chosen.attacker, chosen.victim, attackerPre, victimPre, bashing);
-        }
+        const attackerPre = { vx: chosen.attacker.car.vx, vy: chosen.attacker.car.vy };
+        const victimPre = { vx: chosen.victim.car.vx, vy: chosen.victim.car.vy };
+        this.executeTakedown(
+          chosen.attacker,
+          chosen.victim,
+          chosen.kind,
+          chosen.impact,
+          attackerPre,
+          victimPre,
+        );
       }
     }
 
@@ -2448,8 +2675,17 @@ export class Simulation implements ItemContext {
           this.paySmashTip(a, ITEMS.superBumper.smashTip);
           return;
         }
-        if (hasEffect(a.effects, "sirenPlow")) {
-          this.traffic.flingOutward(trafficCar, x, y, SIREN_PLOW_FLING_SPEED);
+        if (
+          hasEffect(a.effects, "sirenPlow") ||
+          hasEffect(a.effects, "policeSiren") ||
+          hasEffect(a.effects, "tourBus")
+        ) {
+          const fling = hasEffect(a.effects, "sirenPlow")
+            ? SIREN_PLOW_FLING_SPEED
+            : hasEffect(a.effects, "policeSiren")
+              ? POLICE_SIREN_FLING_SPEED
+              : TOUR_BUS_FLING_SPEED;
+          this.traffic.flingOutward(trafficCar, x, y, fling);
           a.car.vx = vx;
           a.car.vy = vy;
           this.paySmashTip(a, ITEMS.juggernaut.smashTip);
@@ -2478,6 +2714,44 @@ export class Simulation implements ItemContext {
       });
     }
     return collisions;
+  }
+
+  private executeTakedown(
+    attacker: Cab,
+    victim: Cab,
+    kind: "poach" | "shakedown",
+    impact: RamImpact,
+    attackerPre: { vx: number; vy: number },
+    victimPre: { vx: number; vy: number },
+  ): void {
+    const isCrown = this.standings.crown === victim;
+    const target = kind === "poach" ? poachableFare(victim, isCrown) : null;
+    const policeOnRobber = isPoliceCab(attacker) && target?.role === "robber";
+    if (policeOnRobber && (carriesArrested(attacker) || emptySeats(attacker) <= 0)) {
+      if (ramShakedowns(attacker, victim, impact, this.now)) {
+        if (!this.interceptRoyalEscort(victim, attacker)) {
+          const bashing = isBashing(attacker, this.now);
+          this.shakedown(attacker, victim);
+          this.applyPlowThrough(attacker, victim, attackerPre, victimPre, bashing);
+        }
+      }
+      return;
+    }
+    if (this.interceptRoyalEscort(victim, attacker)) return;
+    const bashing = isBashing(attacker, this.now);
+    if (kind === "poach") {
+      if (policeOnRobber) this.arrestRobber(attacker, victim);
+      else this.poach(attacker, victim, "ram");
+    } else if (carriesTourists(victim)) {
+      if (isTourBus(attacker) && attacker.tourists < LIVE_EVENT_CONFIG.tourBusCapacity) {
+        this.stealTourists(attacker, victim);
+      } else {
+        this.shakedownTourBus(attacker, victim);
+      }
+    } else {
+      this.shakedown(attacker, victim);
+    }
+    this.applyPlowThrough(attacker, victim, attackerPre, victimPre, bashing);
   }
 
   private pairKey(a: number, b: number): number {
@@ -2566,7 +2840,11 @@ export class Simulation implements ItemContext {
     const side =
       (victim.car.x - attacker.car.x) * px + (victim.car.y - attacker.car.y) * py >= 0 ? 1 : -1;
     const retain = bash ? BASH.victimSpeedRetain : POACH.victimSpeedRetain;
-    const shove = bash ? BASH.victimLateralShove : POACH.victimLateralShove;
+    const shove = bash
+      ? BASH.victimLateralShove
+      : carriesHotPotato(attacker)
+        ? LIVE_EVENT_CONFIG.hotPotatoCarrierShove
+        : POACH.victimLateralShove;
     let vx = victimPre.vx * retain + px * side * shove;
     let vy = victimPre.vy * retain + py * side * shove;
     const vSpeed = Math.hypot(vx, vy);
@@ -2753,9 +3031,13 @@ export class Simulation implements ItemContext {
   }
 
   private shakedown(attacker: Cab, victim: Cab): void {
+    const carrierBoost = carriesHotPotato(attacker);
+    const baseMoney = carrierBoost
+      ? LIVE_EVENT_CONFIG.hotPotatoCarrierShakedownMoney
+      : POACH.shakedownMoney;
     const midas = hasEffect(attacker.effects, "midas");
     const bonusMoney = midas ? ITEMS.midas.shakedownMoney : 0;
-    attacker.money = roundCents(attacker.money + POACH.shakedownMoney + bonusMoney);
+    attacker.money = roundCents(attacker.money + baseMoney + bonusMoney);
     this.earnCoins(attacker, POACH.shakedownCoins);
     if (midas) {
       this.events.push({
@@ -2766,6 +3048,84 @@ export class Simulation implements ItemContext {
         money: bonusMoney,
       });
     }
+    if (carrierBoost) attacker.car.nitro = 1;
+    else this.refillNitro(attacker);
+    victim.lastPoachedAt = this.now;
+    attacker.lastPoachAt = this.now;
+    victim.revengeTarget = attacker.net;
+    victim.revengeUntil = this.now + POACH.revengeWindowSeconds;
+    this.events.push({
+      kind: "shakedown",
+      net: attacker.net,
+      victim: victim.net,
+      money: baseMoney + bonusMoney,
+      coins: POACH.shakedownCoins,
+    });
+    this.emitBotEmote(attacker, (this.tick + attacker.net) % 2 === 0 ? "yoink" : "laugh", 0.75);
+    this.emitBotEmote(victim, (this.tick + victim.net) % 2 === 0 ? "beep" : "rip", 0.8);
+  }
+
+  private stealTourists(attacker: Cab, victim: Cab): void {
+    const stolen = Math.min(
+      LIVE_EVENT_CONFIG.tourStealMax,
+      victim.tourists,
+      LIVE_EVENT_CONFIG.tourBusCapacity - attacker.tourists,
+    );
+    if (stolen <= 0) {
+      this.shakedown(attacker, victim);
+      return;
+    }
+    victim.tourists -= stolen;
+    attacker.tourists += stolen;
+    victim.tips.resetCombo();
+    victim.lastPoachedAt = this.now;
+    attacker.lastPoachAt = this.now;
+    const award = attacker.tips.pay("poach", this.now);
+    const tip = award.amount;
+    attacker.money = roundCents(attacker.money + tip);
+    attacker.stats.poaches++;
+    this.refillNitro(attacker);
+    this.rewardTip(attacker, award);
+    this.events.push({
+      kind: "tourSteal",
+      net: attacker.net,
+      victim: victim.net,
+      stolen,
+      total: attacker.tourists,
+      tip,
+    });
+    this.emitBotEmote(attacker, "yoink", 0.85);
+    this.emitBotEmote(victim, "beep", 0.9);
+  }
+
+  private shakedownTourBus(attacker: Cab, victim: Cab): void {
+    const baseMoney = LIVE_EVENT_CONFIG.tourBusShakedownMoney;
+    const midas = hasEffect(attacker.effects, "midas");
+    const bonusMoney = midas ? ITEMS.midas.shakedownMoney : 0;
+    attacker.money = roundCents(attacker.money + baseMoney + bonusMoney);
+    this.earnCoins(attacker, POACH.shakedownCoins);
+    if (midas) {
+      this.events.push({
+        kind: "midasCash",
+        net: attacker.net,
+        x: victim.car.x,
+        y: victim.car.y,
+        money: bonusMoney,
+      });
+    }
+    if (victim.tourists > 0) {
+      victim.tourists--;
+      const dx = attacker.car.x - victim.car.x;
+      const dy = attacker.car.y - victim.car.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const dropPos: Vec2 = [
+        victim.car.x - (dy / len) * POACH.jumpOutDistance,
+        victim.car.y + (dx / len) * POACH.jumpOutDistance,
+      ];
+      const active = this.liveEvent.activeState();
+      const ttl = active ? Math.max(12, active.phaseEndsAt - this.now) : 15;
+      this.customers.spawnTouristAt(dropPos, this.now, ttl, victim.net);
+    }
     this.refillNitro(attacker);
     victim.lastPoachedAt = this.now;
     attacker.lastPoachAt = this.now;
@@ -2775,29 +3135,45 @@ export class Simulation implements ItemContext {
       kind: "shakedown",
       net: attacker.net,
       victim: victim.net,
-      money: POACH.shakedownMoney + bonusMoney,
+      money: baseMoney + bonusMoney,
       coins: POACH.shakedownCoins,
     });
-    this.emitBotEmote(attacker, (this.tick + attacker.net) % 2 === 0 ? "yoink" : "laugh", 0.75);
-    this.emitBotEmote(victim, (this.tick + victim.net) % 2 === 0 ? "beep" : "rip", 0.8);
+    this.emitBotEmote(attacker, "yoink", 0.8);
+    this.emitBotEmote(victim, "beep", 0.85);
   }
 
   private poach(attacker: Cab, victim: Cab, cause: "ram"): void {
     const isCrown = this.standings.crown === victim;
     const fare = this.takePoachedFare(victim, isCrown);
     if (!fare) return;
+    const isHotPotato = fare.role === "hotPotato";
     const revenge =
-      attacker.revengeTarget === victim.net && this.now <= attacker.revengeUntil
+      !isHotPotato && attacker.revengeTarget === victim.net && this.now <= attacker.revengeUntil
         ? POACH.revengeBounty
         : 0;
     if (revenge > 0) attacker.revengeTarget = null;
-    victim.revengeTarget = attacker.net;
-    victim.revengeUntil = this.now + POACH.revengeWindowSeconds;
+    if (!isHotPotato) {
+      victim.revengeTarget = attacker.net;
+      victim.revengeUntil = this.now + POACH.revengeWindowSeconds;
+    }
+    const escalatesHotPotato = isHotPotato && attacker.net !== fare.hotPotatoLastVictim;
+    const nextHotPotatoPasses = isHotPotato
+      ? Math.min(
+          LIVE_EVENT_CONFIG.hotPotatoMaxPasses,
+          (fare.hotPotatoPasses ?? 0) + (escalatesHotPotato ? 1 : 0),
+        )
+      : undefined;
+    const nextHotPotatoJackpot =
+      nextHotPotatoPasses !== undefined ? hotPotatoJackpot(nextHotPotatoPasses) : undefined;
+    const nextTimeLeft = isHotPotato
+      ? Math.min(fare.timeLimit, fare.timeLeft + LIVE_EVENT_CONFIG.hotPotatoPassTimeTopUp)
+      : fare.timeLeft;
     const instant =
       cause === "ram" &&
       attacker.timeLeft > CLOCK_EPSILON &&
       seatsForFare(fare) <= emptySeats(attacker);
-    const queued = instant && attacker.fare !== null;
+    const priorityBoard = instant && (fare.role === "robber" || isHotPotato);
+    const queued = instant && !priorityBoard && attacker.fare !== null;
     let customerId: number;
     if (instant) {
       const boarded: Fare = {
@@ -2806,23 +3182,34 @@ export class Simulation implements ItemContext {
         destinationIndex: fare.destinationIndex,
         distance: fare.distance,
         timeLimit: fare.timeLimit,
-        timeLeft: fare.timeLeft,
+        timeLeft: nextTimeLeft,
         tips: 0,
         aboardSeconds: 0,
         passenger: fare.passenger,
-        bonus: 0,
+        bonus: nextHotPotatoJackpot !== undefined ? nextHotPotatoJackpot : 0,
         later: [...fare.later],
         stops: fare.stops,
         driftStacks: 0,
         knockedTraffic: new Map(),
         lastDriftSparkAt: new Map(),
-        surge: fare.surge,
-        ...(fare.megaSurge && { megaSurge: true }),
+        ...(fare.role && { role: fare.role }),
+        ...(fare.eventKind && { eventKind: fare.eventKind }),
+        ...(fare.hotPotatoItem && { hotPotatoItem: fare.hotPotatoItem }),
+        ...(nextHotPotatoPasses !== undefined && {
+          hotPotatoPasses: nextHotPotatoPasses,
+          hotPotatoLastVictim: victim.net,
+        }),
         dropoffShieldTriggered: false,
         dropoffShieldUntil: -Infinity,
       };
-      if (queued) attacker.fareQueue.push(boarded);
-      else attacker.fare = boarded;
+      if (priorityBoard) {
+        if (attacker.fare) attacker.fareQueue.unshift(attacker.fare);
+        attacker.fare = boarded;
+      } else if (queued) {
+        attacker.fareQueue.push(boarded);
+      } else {
+        attacker.fare = boarded;
+      }
       customerId = fare.customerId;
     } else {
       const dx = attacker.car.x - victim.car.x;
@@ -2832,18 +3219,27 @@ export class Simulation implements ItemContext {
         victim.car.x + (dx / length) * POACH.jumpOutDistance,
         victim.car.y + (dy / length) * POACH.jumpOutDistance,
       ];
+      const releasedRole =
+        fare.role === "eventVip" || fare.role === "robber" || fare.role === "hotPotato"
+          ? fare.role
+          : undefined;
       const customer = this.customers.release({
         destination: fare.destination,
         destinationIndex: fare.destinationIndex,
         distance: fare.distance,
         passenger: fare.passenger,
         later: fare.later,
-        carried: { timeLimit: fare.timeLimit, timeLeft: fare.timeLeft },
+        carried: { timeLimit: fare.timeLimit, timeLeft: nextTimeLeft },
         position,
         reservedFor: attacker.net,
         reservedUntil: this.now + POACH.prioritySeconds,
-        surge: fare.surge,
-        ...(fare.megaSurge && { megaSurge: true }),
+        ...(releasedRole && { role: releasedRole }),
+        ...(fare.eventKind && { eventKind: fare.eventKind }),
+        ...(fare.hotPotatoItem && { hotPotatoItem: fare.hotPotatoItem }),
+        ...(nextHotPotatoPasses !== undefined && {
+          hotPotatoPasses: nextHotPotatoPasses,
+          hotPotatoLastVictim: victim.net,
+        }),
       });
       customerId = customer.id;
     }
@@ -2867,11 +3263,91 @@ export class Simulation implements ItemContext {
       ...(queued && { queued: true }),
       ...(revenge > 0 && { revenge }),
     });
+    if (nextHotPotatoPasses !== undefined && nextHotPotatoJackpot !== undefined) {
+      this.events.push({
+        kind: "hotPotatoPassed",
+        net: attacker.net,
+        victim: victim.net,
+        passes: nextHotPotatoPasses,
+        jackpot: nextHotPotatoJackpot,
+        item: fare.hotPotatoItem ?? "minister",
+      });
+    }
     attacker.stats.poaches++;
-    this.refillNitro(attacker);
+    if (priorityBoard && fare.role === "robber") {
+      attacker.car.nitro = 1;
+      this.grantGetawayGadget(attacker);
+    } else {
+      this.refillNitro(attacker);
+    }
     this.rewardTip(attacker, award);
     this.emitBotEmote(attacker, (this.tick + attacker.net) % 3 === 0 ? "laugh" : "yoink", 0.85);
     this.emitBotEmote(victim, (this.tick + victim.net) % 2 === 0 ? "rip" : "beep", 0.9);
+  }
+
+  private arrestRobber(officer: Cab, fugitive: Cab): void {
+    const fare = this.takePoachedFare(fugitive, false);
+    if (!fare || fare.role !== "robber") return;
+    const precinctIndex =
+      this.liveEvent.precinctLandmark() ??
+      resolvePolicePrecinct(this.options.city, fare.destinationIndex)?.landmark ??
+      fare.destinationIndex;
+    const precinctPoint = this.options.city.dropoffs[precinctIndex]!;
+    const distance = Math.hypot(precinctPoint[0] - officer.car.x, precinctPoint[1] - officer.car.y);
+    const limit =
+      fareTimeLimit(this.options.city.graph, [officer.car.x, officer.car.y], precinctPoint) *
+      PASSENGERS.vip.timeFactor;
+    const arrested: Fare = {
+      customerId: fare.customerId,
+      destination: this.options.city.data.landmarks[precinctIndex]!,
+      destinationIndex: precinctIndex,
+      distance,
+      timeLimit: limit,
+      timeLeft: limit,
+      tips: 0,
+      aboardSeconds: 0,
+      passenger: "vip",
+      bonus: 0,
+      later: [],
+      stops: 1,
+      driftStacks: 0,
+      knockedTraffic: new Map(),
+      lastDriftSparkAt: new Map(),
+      role: "arrested",
+      ...(fare.eventKind && { eventKind: fare.eventKind }),
+      dropoffShieldTriggered: false,
+      dropoffShieldUntil: -Infinity,
+    };
+    if (officer.fare) officer.fareQueue.unshift(officer.fare);
+    officer.fare = arrested;
+    fugitive.tips.resetCombo();
+    fugitive.streak = dropOneTier(fugitive.streak);
+    fugitive.lastPoachedAt = this.now;
+    fugitive.revengeTarget = officer.net;
+    fugitive.revengeUntil = this.now + POACH.revengeWindowSeconds;
+    officer.lastPoachAt = this.now;
+    const tip = LIVE_EVENT_CONFIG.arrestInstantTip;
+    officer.money = roundCents(officer.money + tip);
+    officer.car.nitro = 1;
+    officer.stats.poaches++;
+    this.events.push({
+      kind: "arrest",
+      net: officer.net,
+      victim: fugitive.net,
+      customerId: fare.customerId,
+      precinct: precinctIndex,
+      tip,
+    });
+    this.checkMission(officer);
+    this.emitBotEmote(officer, "yoink", 0.9);
+    this.emitBotEmote(fugitive, "rip", 0.9);
+  }
+
+  private grantGetawayGadget(cab: Cab): void {
+    if (cab.item !== null) return;
+    const item = GETAWAY_GADGETS[Math.floor(this.random() * GETAWAY_GADGETS.length)]!;
+    cab.item = item;
+    this.events.push({ kind: "getawayGadget", net: cab.net, item });
   }
 
   private takePoachedFare(victim: Cab, isCrown: boolean): Fare | null {
@@ -2900,7 +3376,7 @@ export class Simulation implements ItemContext {
     next.timeLimit = limit;
     next.timeLeft = limit;
     next.tips = 0;
-    next.bonus = 0;
+    if (next.role !== "hotPotato") next.bonus = 0;
     next.driftStacks = 0;
     next.knockedTraffic = new Map();
     next.lastDriftSparkAt = new Map();
@@ -3287,6 +3763,309 @@ export class Simulation implements ItemContext {
     }
   }
 
+  private onLiveEventTransition(outcome: LiveEventStepOutcome): void {
+    if (outcome.kind === "ended") {
+      this.customers.clearEventCustomers();
+      return;
+    }
+    const spec = LIVE_EVENTS[outcome.event];
+    if (outcome.kind === "refill") {
+      const state = this.liveEvent.activeState();
+      const remaining = state ? Math.max(8, state.phaseEndsAt - this.now) : 15;
+      if (spec.category === "vipGathering") {
+        for (const site of outcome.sites) {
+          const present = this.customers.countEventRoleNear(
+            "eventVip",
+            site.position,
+            LIVE_EVENT_CONFIG.vipRadius * 1.2,
+          );
+          const need = LIVE_EVENT_CONFIG.vipRefillTargetPerSite - present;
+          if (need <= 0) continue;
+          this.customers.spawnEventCluster({
+            center: site.position,
+            landmarkIndex: site.landmark,
+            radius: LIVE_EVENT_CONFIG.vipRadius,
+            count: need,
+            role: "eventVip",
+            eventKind: outcome.event,
+            now: this.now,
+            durationSeconds: remaining,
+          });
+        }
+      } else if (spec.category === "touristFlood") {
+        const minTarget = Math.ceil(outcome.plan.countPerSite / 2);
+        for (const site of outcome.sites) {
+          const present = this.customers.countEventRoleNear(
+            "tourist",
+            site.position,
+            LIVE_EVENT_CONFIG.touristRadius * 1.2,
+          );
+          if (present >= minTarget) continue;
+          this.customers.spawnEventCluster({
+            center: site.position,
+            landmarkIndex: site.landmark,
+            radius: LIVE_EVENT_CONFIG.touristRadius,
+            count: outcome.plan.countPerSite - present,
+            role: "tourist",
+            eventKind: outcome.event,
+            now: this.now,
+            durationSeconds: remaining,
+          });
+        }
+      }
+      return;
+    }
+
+    if (spec.category === "heist") {
+      const robberPositions: Vec2[] = [];
+      for (const site of outcome.sites) {
+        const robbers = this.customers.spawnEventCluster({
+          center: site.position,
+          landmarkIndex: site.landmark,
+          radius: LIVE_EVENT_CONFIG.robberRadius,
+          count: outcome.plan.countPerSite,
+          role: "robber",
+          eventKind: outcome.event,
+          now: this.now,
+          durationSeconds: LIVE_EVENT_CONFIG.heistDurationSeconds,
+        });
+        for (const robber of robbers) robberPositions.push(robber.position);
+      }
+      this.liveEvent.relocateSirens(this.customers.stopPositions, robberPositions);
+    } else if (spec.category === "hotPotato") {
+      const sharedDest = pickHotPotatoDestination(
+        this.options.city,
+        outcome.sites.map((site) => site.position),
+        outcome.sites.map((site) => site.landmark),
+        this.random,
+      );
+      const forcedDestination = sharedDest
+        ? {
+            landmark: this.options.city.data.landmarks[sharedDest.landmark]!,
+            index: sharedDest.landmark,
+            position: sharedDest.position,
+          }
+        : undefined;
+      outcome.sites.forEach((site, idx) => {
+        const item: HotPotatoItem = HOT_POTATO_ITEMS[idx % HOT_POTATO_ITEMS.length]!;
+        this.customers.spawnEventCluster({
+          center: site.position,
+          landmarkIndex: site.landmark,
+          radius: LIVE_EVENT_CONFIG.vipRadius,
+          count: 1,
+          role: "hotPotato",
+          eventKind: outcome.event,
+          now: this.now,
+          durationSeconds: LIVE_EVENT_CONFIG.hotPotatoDurationSeconds,
+          ...(forcedDestination && { forcedDestination }),
+          hotPotatoItem: item,
+        });
+      });
+    } else if (spec.category === "touristFlood") {
+      for (const site of outcome.sites) {
+        this.customers.spawnEventCluster({
+          center: site.position,
+          landmarkIndex: site.landmark,
+          radius: LIVE_EVENT_CONFIG.touristRadius,
+          count: outcome.plan.countPerSite,
+          role: "tourist",
+          eventKind: outcome.event,
+          now: this.now,
+          durationSeconds: LIVE_EVENT_CONFIG.touristFloodDurationSeconds,
+        });
+      }
+    } else {
+      for (const site of outcome.sites) {
+        this.customers.spawnEventCluster({
+          center: site.position,
+          landmarkIndex: site.landmark,
+          radius: LIVE_EVENT_CONFIG.vipRadius,
+          count: outcome.plan.countPerSite,
+          role: "eventVip",
+          eventKind: outcome.event,
+          now: this.now,
+          durationSeconds: LIVE_EVENT_CONFIG.vipDurationSeconds,
+        });
+      }
+    }
+    this.events.push({
+      kind: "liveEventStarted",
+      event: outcome.event,
+      landmark: outcome.landmark,
+      ...(outcome.sites.length > 1 && { sites: outcome.sites.map((site) => site.landmark) }),
+    });
+  }
+
+  private collectSirens(): void {
+    let policeCount = this.activePoliceCount();
+    const maxPolice = this.liveEvent.maxPoliceCabs();
+    if (this.liveEvent.sirens(this.now, policeCount).length === 0) return;
+    let botPolice = this.botPoliceCount();
+    const botCap = this.liveEvent.botPoliceCap();
+    for (const cab of this.byNet.values()) {
+      if (maxPolice > 0 && policeCount >= maxPolice) break;
+      if (
+        !cab.onShift ||
+        cab.parked ||
+        cab.car.airborne ||
+        isPoliceCab(cab) ||
+        carriesRobber(cab) ||
+        carriesArrested(cab) ||
+        emptySeats(cab) <= 0
+      ) {
+        continue;
+      }
+      if (cab.profile.bot && botPolice >= botCap) continue;
+      const siren = this.liveEvent.takeSirenNear(cab.car.x, cab.car.y, this.now);
+      if (!siren) continue;
+      addEffect(cab.effects, "policeSiren", LIVE_EVENT_CONFIG.policeSirenSeconds);
+      cab.car.nitro = Math.min(1, cab.car.nitro + 0.5);
+      policeCount++;
+      if (cab.profile.bot) botPolice++;
+      this.events.push({ kind: "sirenPicked", net: cab.net, sirenId: siren.id });
+    }
+  }
+
+  private collectBusPortals(): void {
+    if (this.liveEvent.busPortals(this.now).length === 0) return;
+    for (const cab of this.byNet.values()) {
+      if (
+        !cab.onShift ||
+        cab.parked ||
+        cab.car.airborne ||
+        isTourBus(cab) ||
+        carriesArrested(cab)
+      ) {
+        continue;
+      }
+      const portal = this.liveEvent.busPortalNear(cab.car.x, cab.car.y, this.now);
+      if (!portal) continue;
+      addEffect(cab.effects, "tourBus", LIVE_EVENT_CONFIG.tourBusSeconds);
+      cab.car.nitro = Math.min(1, cab.car.nitro + 0.5);
+      this.events.push({
+        kind: "busPortalEntered",
+        net: cab.net,
+        portalId: portal.id,
+      });
+    }
+  }
+
+  private scoopTourists(): void {
+    for (const cab of this.byNet.values()) {
+      if (
+        !cab.onShift ||
+        cab.parked ||
+        cab.car.airborne ||
+        !isTourBus(cab) ||
+        cab.tourists >= LIVE_EVENT_CONFIG.tourBusCapacity
+      ) {
+        continue;
+      }
+      const magnet = hasEffect(cab.effects, "magnet");
+      if (!magnet && speedOf(cab.car) > LIVE_EVENT_CONFIG.tourBusScoopSpeed) continue;
+      const radius = magnet
+        ? Math.max(ITEMS.magnet.fareRadius, LIVE_EVENT_CONFIG.tourBusScoopRadius)
+        : LIVE_EVENT_CONFIG.tourBusScoopRadius;
+      while (cab.tourists < LIVE_EVENT_CONFIG.tourBusCapacity) {
+        const tourist = this.customers.takeNearestTourist(
+          cab.car.x,
+          cab.car.y,
+          radius,
+          cab.net,
+          this.now,
+        );
+        if (!tourist) break;
+        cab.tourists++;
+        this.events.push({
+          kind: "tourScoop",
+          net: cab.net,
+          count: cab.tourists,
+          capacity: LIVE_EVENT_CONFIG.tourBusCapacity,
+        });
+      }
+    }
+  }
+
+  private stepTourBusSights(): void {
+    const dropoffs = this.options.city.dropoffs;
+    for (const cab of this.byNet.values()) {
+      if (!cab.onShift || cab.parked || !isTourBus(cab) || cab.tourists <= 0) continue;
+      for (let idx = 0; idx < dropoffs.length; idx++) {
+        const point = dropoffs[idx];
+        if (!point) continue;
+        const last = cab.tourSights.get(idx) ?? -Infinity;
+        if (this.now - last < LIVE_EVENT_CONFIG.tourSightCooldownSeconds) continue;
+        if (
+          Math.hypot(point[0] - cab.car.x, point[1] - cab.car.y) > LIVE_EVENT_CONFIG.tourSightRadius
+        ) {
+          continue;
+        }
+        cab.tourSights.set(idx, this.now);
+        const earned = roundCents(LIVE_EVENT_CONFIG.tourSightPayPerRider * cab.tourists);
+        cab.money = roundCents(cab.money + earned);
+        this.events.push({
+          kind: "tourSight",
+          net: cab.net,
+          landmark: idx,
+          riders: cab.tourists,
+          amount: earned,
+        });
+        break;
+      }
+    }
+  }
+
+  private tryTourHubUnload(cab: Cab, radius: number): boolean {
+    if (cab.tourists <= 0) return false;
+    const hubs = this.liveEvent.tourHubs();
+    const hub = hubs.find(
+      (candidate) =>
+        Math.hypot(candidate.position[0] - cab.car.x, candidate.position[1] - cab.car.y) <= radius,
+    );
+    if (!hub) return false;
+    const baseStreak = streakBonus(cab.streak);
+    const streak =
+      cab.spec.perk?.id === "comboCaddy"
+        ? roundCents(baseStreak * CAB_PERKS.comboCaddyStreakFactor)
+        : baseStreak;
+    const rushBonus = this.inRushHour(cab) ? RUSH_HOUR.fareBonus : 0;
+    const poolMult = Math.min(BONUS_POOL.maxMultiplier, 1 + streak + rushBonus);
+    const count = cab.tourists;
+    const earned = roundCents(LIVE_EVENT_CONFIG.tourUnloadPayPerRider * count * poolMult);
+    cab.money = roundCents(cab.money + earned);
+    cab.car.nitro = 1;
+    cab.streak++;
+    cab.stats.fares++;
+    cab.tourists = 0;
+    this.events.push({
+      kind: "tourUnload",
+      net: cab.net,
+      landmark: hub.landmark,
+      riders: count,
+      earned,
+    });
+    this.checkMission(cab);
+    return true;
+  }
+
+  private autoUnloadTourists(cab: Cab): void {
+    const count = cab.tourists;
+    if (count <= 0) return;
+    const earned = roundCents(LIVE_EVENT_CONFIG.tourAutoUnloadPerRider * count);
+    cab.money = roundCents(cab.money + earned);
+    cab.tourists = 0;
+    cab.tourSights.clear();
+    const landmark = this.liveEvent.tourHubs()[0]?.landmark ?? 0;
+    this.events.push({
+      kind: "tourUnload",
+      net: cab.net,
+      landmark,
+      riders: count,
+      earned,
+      auto: true,
+    });
+  }
+
   private collectParcels(): void {
     this.parcels.respawn(this.now);
     for (const cab of this.byNet.values()) {
@@ -3357,6 +4136,23 @@ export class Simulation implements ItemContext {
     if (!magnet && !(speed < STOPPED_SPEED || (cab.input.handbrake && speed < DRIFT_STOP_SPEED)))
       return;
     const driftStop = !magnet && speed >= STOPPED_SPEED;
+    if (cab.tourists > 0) {
+      const hubRadius = magnet
+        ? Math.max(ITEMS.magnet.fareRadius, LIVE_EVENT_CONFIG.tourHubRadius)
+        : LIVE_EVENT_CONFIG.tourHubRadius;
+      if (this.tryTourHubUnload(cab, hubRadius)) {
+        if (driftStop) {
+          cab.car.vx = 0;
+          cab.car.vy = 0;
+        }
+        if (driftStop || cab.input.throttle < 0) {
+          cab.car.brakeHold = STOP_ZONE.antiReverseHoldSeconds;
+        }
+        if (!cab.fare) return;
+      }
+    }
+    const botRobberCapped =
+      cab.profile.bot && this.botRobberCount() >= this.liveEvent.botRobberCap();
     if (cab.fare) {
       const before = this.events.length;
       this.tryDropoff(cab, magnet ? ITEMS.magnet.fareRadius : DROPOFF_RADIUS);
@@ -3370,6 +4166,37 @@ export class Simulation implements ItemContext {
         if (driftStop || cab.input.throttle < 0) {
           cab.car.brakeHold = STOP_ZONE.antiReverseHoldSeconds;
         }
+        return;
+      }
+      if (
+        cab.fare.role !== "arrested" &&
+        emptySeats(cab) > 0 &&
+        cab.timeLeft > CLOCK_EPSILON &&
+        !this.inPickupCutoff(cab)
+      ) {
+        const radius = magnet ? ITEMS.magnet.fareRadius : this.pickupRadiusOf(cab);
+        const eventCustomer = this.customers.takeNearest(
+          cab.car.x,
+          cab.car.y,
+          radius,
+          cab.net,
+          this.now,
+          this.allowedPassengers(cab),
+          {
+            eventOnly: true,
+            excludeRobbers: isPoliceCab(cab) || carriesRobber(cab) || botRobberCapped,
+          },
+        );
+        if (eventCustomer) {
+          this.boardCustomer(cab, eventCustomer);
+          if (driftStop) {
+            cab.car.vx = 0;
+            cab.car.vy = 0;
+          }
+          if (driftStop || cab.input.throttle < 0) {
+            cab.car.brakeHold = STOP_ZONE.antiReverseHoldSeconds;
+          }
+        }
       }
       return;
     }
@@ -3382,6 +4209,7 @@ export class Simulation implements ItemContext {
       cab.net,
       this.now,
       this.allowedPassengers(cab),
+      { excludeRobbers: isPoliceCab(cab) || botRobberCapped },
     );
     if (!customer) return;
     this.boardCustomer(cab, customer);
@@ -3402,11 +4230,44 @@ export class Simulation implements ItemContext {
 
   private inStopZone(cab: Cab): boolean {
     if (!cab.onShift || cab.parked || cab.car.airborne) return false;
+    if (cab.tourists > 0) {
+      const hubs = this.liveEvent.tourHubs();
+      if (
+        hubs.some(
+          (hub) =>
+            Math.hypot(hub.position[0] - cab.car.x, hub.position[1] - cab.car.y) <=
+            LIVE_EVENT_CONFIG.tourHubRadius,
+        )
+      ) {
+        return true;
+      }
+    }
     if (cab.fare) {
       const dropoff = this.options.city.dropoffs[cab.fare.destinationIndex];
-      return dropoff !== null && dropoff !== undefined
-        ? Math.hypot(dropoff[0] - cab.car.x, dropoff[1] - cab.car.y) <= DROPOFF_RADIUS
-        : false;
+      if (
+        dropoff !== null &&
+        dropoff !== undefined &&
+        Math.hypot(dropoff[0] - cab.car.x, dropoff[1] - cab.car.y) <= DROPOFF_RADIUS
+      ) {
+        return true;
+      }
+      if (
+        cab.fare.role !== "arrested" &&
+        emptySeats(cab) > 0 &&
+        cab.timeLeft > CLOCK_EPSILON &&
+        !this.inPickupCutoff(cab)
+      ) {
+        return this.customers.hasAvailableNear(
+          cab.car.x,
+          cab.car.y,
+          this.pickupRadiusOf(cab),
+          cab.net,
+          this.now,
+          this.allowedPassengers(cab),
+          { eventOnly: true, excludeRobbers: isPoliceCab(cab) || carriesRobber(cab) },
+        );
+      }
+      return false;
     }
     if (cab.timeLeft <= CLOCK_EPSILON || this.inPickupCutoff(cab)) return false;
     return this.customers.hasAvailableNear(
@@ -3416,6 +4277,7 @@ export class Simulation implements ItemContext {
       cab.net,
       this.now,
       this.allowedPassengers(cab),
+      { excludeRobbers: isPoliceCab(cab) },
     );
   }
 
@@ -3424,7 +4286,12 @@ export class Simulation implements ItemContext {
       !customer.carried && cab.profile.bot
         ? this.rivalDirector.consumeMatchedDestination(cab.net, this.now)
         : null;
-    if (!customer.carried && (!cab.profile.bot || matchedDest !== null)) {
+    if (
+      !customer.carried &&
+      customer.role !== "robber" &&
+      customer.role !== "hotPotato" &&
+      (!cab.profile.bot || matchedDest !== null)
+    ) {
       const corridorPref = !cab.profile.bot
         ? this.corridor.preferredDestinationsFor(customer.position, this.now)
         : null;
@@ -3483,12 +4350,8 @@ export class Simulation implements ItemContext {
         }
       }
     }
-    const activeSurge = this.surge.surgeAt(customer.position, this.now);
-    if (activeSurge) {
-      customer.surge = true;
-      if (activeSurge.mega) customer.megaSurge = true;
-    }
     if (this.contested(cab, customer.position)) cab.contestedPickups++;
+    if (cab.fare) cab.fareQueue.unshift(cab.fare);
     cab.fare = openFare(customer, () => this.fareTimeFor(customer));
     if (!cab.profile.bot && this.corridor.enabled) {
       this.rivalDirector.recordHumanPickup(
@@ -3506,6 +4369,10 @@ export class Simulation implements ItemContext {
       passenger: customer.passenger,
       stops: cab.fare.stops,
     });
+    if (customer.role === "robber") {
+      cab.car.nitro = 1;
+      this.grantGetawayGadget(cab);
+    }
   }
 
   private fareTimeFor(customer: Customer): number {
@@ -3547,8 +4414,8 @@ export class Simulation implements ItemContext {
         : 1) * stormPerk;
     const {
       fareMoney,
-      tips,
-      bonus,
+      tips: baseTips,
+      bonus: baseBonus,
       timeBonus: earnedTime,
     } = settle(fare, rating, comboMult, {
       streakBonus: streak,
@@ -3556,7 +4423,30 @@ export class Simulation implements ItemContext {
       rushBonus,
       perkFactor,
     });
-    const earned = fareMoney;
+    let earned = fareMoney;
+    let tips = baseTips;
+    let bonus = baseBonus;
+    let reunionBonus = 0;
+    let extraDeliveredFares = 0;
+    if (fare.role === "hotPotato") {
+      const partnerIdx = cab.fareQueue.findIndex(
+        (queued) => queued.role === "hotPotato" && queued.destinationIndex === landmark,
+      );
+      if (partnerIdx !== -1) {
+        const partner = cab.fareQueue.splice(partnerIdx, 1)[0]!;
+        const partnerSettled = settle(partner, rating, comboMult, {
+          streakBonus: streak,
+          speedBonus,
+          rushBonus,
+          perkFactor,
+        });
+        reunionBonus = hotPotatoReunionBonus(fare.bonus, partner.bonus);
+        earned = roundCents(earned + partnerSettled.fareMoney + reunionBonus);
+        tips = roundCents(tips + partnerSettled.tips);
+        bonus = roundCents(bonus + partnerSettled.bonus + reunionBonus);
+        extraDeliveredFares = 1;
+      }
+    }
     const timeBonus = shared ? 0 : earnedTime;
     cab.money = roundCents(cab.money + earned);
     cab.timeLeft += timeBonus;
@@ -3591,8 +4481,9 @@ export class Simulation implements ItemContext {
       ...(streak > 0 && { streakBonus: streak }),
       ...(speedBonus > 0 && { speedBonus }),
       ...(rushHour && { rushHour: true }),
-      ...(fare.surge && { surge: true }),
-      ...(fare.megaSurge && { megaSurge: true }),
+      ...(fare.eventKind && { event: fare.eventKind }),
+      ...(fare.role && { role: fare.role }),
+      ...(reunionBonus > 0 && { reunionBonus }),
     });
     if (rating === "speedy" || cab.streak >= 2) {
       this.emitBotEmote(
@@ -3602,7 +4493,7 @@ export class Simulation implements ItemContext {
       );
     }
     if (groupContinues) return;
-    cab.stats.fares++;
+    cab.stats.fares += 1 + extraDeliveredFares;
     this.checkMission(cab);
   }
 
@@ -3642,6 +4533,7 @@ export class Simulation implements ItemContext {
       }
     }
     if (!cab.onShift) return;
+    if (cab.tourists > 0 && !isTourBus(cab)) this.autoUnloadTourists(cab);
     cab.shiftSeconds += TICK_DT;
     const clockRate =
       cab.timeLeft <= FINAL_COUNTDOWN_SECONDS ? countdownClockRate(cab.timeLeft) : 1;
@@ -3758,6 +4650,8 @@ export class Simulation implements ItemContext {
     const party = this.options.party !== undefined;
     const payout = shiftPayout(grade, fullShift && !party ? rank : 0, ranked, stats.fares);
     cab.onShift = false;
+    cab.tourists = 0;
+    cab.tourSights.clear();
     this.endFare(cab);
     stats.money = cab.money;
     if (profile.bot) return { grade, rank, ranked, payout };
@@ -3839,12 +4733,10 @@ export class Simulation implements ItemContext {
     const allInCutoff =
       activeCabs.length > 0 && activeCabs.every((cab) => this.inPickupCutoff(cab));
     if (!allInCutoff) {
-      const activeSurge = this.surge.active(this.now);
       this.customers.replenish(
         target,
         watchers,
         this.now,
-        activeSurge && !activeSurge.finale ? activeSurge.position : null,
         this.worldAllowedPassengers(),
         this.corridor.pickupZones(this.now),
         this.corridor.enabled

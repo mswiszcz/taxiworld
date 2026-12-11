@@ -2,6 +2,7 @@ import { MathUtils, Vector3, type Object3D } from "three";
 import {
   BASH,
   CAB_PERKS,
+  CAB_SEATS,
   CARS,
   CHAOS_ORBS,
   CITY_MOOD_META,
@@ -11,6 +12,8 @@ import {
   FINAL_COUNTDOWN_SECONDS,
   IDLE_INPUT,
   ITEMS,
+  LIVE_EVENTS,
+  LIVE_EVENT_CONFIG,
   PARTY,
   PARTY_MAPS,
   PASSENGERS,
@@ -19,7 +22,6 @@ import {
   PODIUM_EMOTE_COOLDOWN_SECONDS,
   QUICK_CHAT_COOLDOWN_SECONDS,
   RUSH_HOUR,
-  SURGE,
   RoadGraph,
   TICK_DT,
   adsLoadedMessages,
@@ -96,6 +98,7 @@ import { dialMaxMph, toMph } from "../game/dial.ts";
 import { claimableBonus, podiumBoost } from "../game/doubleCoins.ts";
 import { FirstDrive } from "../game/firstDrive.ts";
 import {
+  arrestNotice,
   formatCoins,
   formatMoney,
   itemName,
@@ -326,7 +329,7 @@ export class Match {
   private readonly arrow = new GuideArrow(loadGuideArrow(), false, this.colorblind);
   private personalGps = loadGps();
   private beacon: DestinationBeacon | undefined;
-  private surgeBeacon: DestinationBeacon | undefined;
+  private eventBeacon: DestinationBeacon | undefined;
   private chaosBeacon: ChaosOrbBeacon | undefined;
   private speedCameras: SpeedCameraTracker | undefined;
   private speedCameraView: SpeedCameraView | undefined;
@@ -585,7 +588,7 @@ export class Match {
       "dropoff",
       this.colorblind,
     ));
-    const surgeBeacon = (this.surgeBeacon = new DestinationBeacon(16, markerEffects, "surge"));
+    const eventBeacon = (this.eventBeacon = new DestinationBeacon(16, markerEffects, "event"));
     const chaosBeacon = (this.chaosBeacon = new ChaosOrbBeacon(undefined, markerEffects));
     void loadModel("chaos_orbs")
       .then((models) => {
@@ -709,7 +712,7 @@ export class Match {
     const { director } = scene.effects;
     director.measure(this.routeRibbon.mesh, "route ribbon");
     director.measure(beacon.root, "beacon");
-    director.measure(surgeBeacon.root, "surge beacon");
+    director.measure(eventBeacon.root, "event beacon");
     director.measure(chaosBeacon.root, "chaos beacon");
     director.measure(pickupRing.root, "pickup ring");
     director.measure(this.coinRun.view.root, "coins");
@@ -719,7 +722,7 @@ export class Match {
       this.arrow.root,
       this.routeRibbon.mesh,
       beacon.root,
-      surgeBeacon.root,
+      eventBeacon.root,
       chaosBeacon.root,
       speedCameraView.root,
       pickupRing.root,
@@ -733,7 +736,7 @@ export class Match {
       this.arrow.root,
       this.routeRibbon.mesh,
       beacon.root,
-      surgeBeacon.root,
+      eventBeacon.root,
       chaosBeacon.root,
       pickupRing.root,
       this.coinRun.view.root,
@@ -744,7 +747,7 @@ export class Match {
         this.arrow.root,
         this.routeRibbon.mesh,
         beacon.root,
-        surgeBeacon.root,
+        eventBeacon.root,
         chaosBeacon.root,
         pickupRing.root,
       );
@@ -859,7 +862,7 @@ export class Match {
     this.smash?.dispose();
     this.routeRibbon?.dispose();
     this.beacon?.dispose();
-    this.surgeBeacon?.dispose();
+    this.eventBeacon?.dispose();
     this.chaosBeacon?.dispose();
     this.photoHideObjects.length = 0;
     this.speedCameraView?.dispose();
@@ -1018,7 +1021,11 @@ export class Match {
         );
         this.predictor.setStopZone(stopZone);
         this.predictor.setPassenger(snapshot.self.fare?.passenger ?? null);
-        this.ownMorph?.reset(snapshot.self.effects.some((effect) => effect.kind === "juggernaut"));
+        this.ownMorph?.reset(
+          snapshot.self.effects.some(
+            (effect) => effect.kind === "juggernaut" || effect.kind === "tourBus",
+          ),
+        );
         this.scene?.camera.reset();
         this.onDrivable?.();
         this.onDrivable = undefined;
@@ -1053,17 +1060,53 @@ export class Match {
   private stopZoneFor(snapshot: Snapshot): ((x: number, y: number) => boolean) | undefined {
     const self = snapshot.self;
     if (!self.onShift) return undefined;
-    if (self.fare) {
-      const dropoff = this.dropoffs[self.fare.destination];
-      if (!dropoff) return undefined;
-      return (x, y) => Math.hypot(dropoff[0] - x, dropoff[1] - y) <= DROPOFF_RADIUS;
-    }
-    if (self.timeLeft <= 0) return undefined;
+    const isPolice = self.effects.some((effect) => effect.kind === "policeSiren");
+    const tourHubs: Vec2[] =
+      (self.tourists ?? 0) > 0 && snapshot.liveEvent?.tourHubs
+        ? snapshot.liveEvent.tourHubs.flatMap((idx) => {
+            const pt = this.dropoffs[idx];
+            return pt ? [pt] : [];
+          })
+        : [];
     const radius =
       PICKUP_RADIUS * (this.spec?.perk?.id === "kerbGlide" ? CAB_PERKS.kerbGlidePickupFactor : 1);
-    const available = unheldCustomers(snapshot.customers, this.poachHolds, this.time);
-    if (available.length === 0) return undefined;
-    return (x, y) => available.some((c) => Math.hypot(c.x - x, c.y - y) <= radius);
+    if (self.fare) {
+      const dropoff = this.dropoffs[self.fare.destination];
+      const usedSeats =
+        1 + self.fare.stopsLeft + (self.queued?.reduce((sum, q) => sum + q.stops, 0) ?? 0);
+      const hasRobber =
+        self.fare.role === "robber" ||
+        Boolean(self.queued?.some((queued) => queued.role === "robber"));
+      const canBoardEvent =
+        self.fare.role !== "arrested" && usedSeats < CAB_SEATS && self.timeLeft > 0;
+      const eventCustomers = canBoardEvent
+        ? unheldCustomers(snapshot.customers, this.poachHolds, this.time).filter(
+            (c) =>
+              c.role !== undefined &&
+              c.role !== "tourist" &&
+              !(c.role === "robber" && (isPolice || hasRobber)),
+          )
+        : [];
+      if (!dropoff && eventCustomers.length === 0 && tourHubs.length === 0) return undefined;
+      return (x, y) =>
+        (dropoff !== undefined && Math.hypot(dropoff[0] - x, dropoff[1] - y) <= DROPOFF_RADIUS) ||
+        tourHubs.some(
+          (hub) => Math.hypot(hub[0] - x, hub[1] - y) <= LIVE_EVENT_CONFIG.tourHubRadius,
+        ) ||
+        eventCustomers.some((c) => Math.hypot(c.x - x, c.y - y) <= radius);
+    }
+    if (self.timeLeft <= 0 && tourHubs.length === 0) return undefined;
+    const available =
+      self.timeLeft > 0
+        ? unheldCustomers(snapshot.customers, this.poachHolds, this.time).filter(
+            (c) => c.role !== "tourist" && !(c.role === "robber" && isPolice),
+          )
+        : [];
+    if (available.length === 0 && tourHubs.length === 0) return undefined;
+    return (x, y) =>
+      tourHubs.some(
+        (hub) => Math.hypot(hub[0] - x, hub[1] - y) <= LIVE_EVENT_CONFIG.tourHubRadius,
+      ) || available.some((c) => Math.hypot(c.x - x, c.y - y) <= radius);
   }
 
   private prepareCab(entry: RosterEntry): void {
@@ -1083,6 +1126,53 @@ export class Match {
     }
     const hud = this.hud;
     if (!hud) return;
+    if (event.kind === "liveEventStarted") {
+      const spec = LIVE_EVENTS[event.event];
+      const siteCount = event.sites?.length ?? 1;
+      const where =
+        siteCount > 1
+          ? spec.category === "hotPotato"
+            ? "MINISTER & RED BRIEFCASE"
+            : `${siteCount} SITES ACROSS LONDON`
+          : (this.landmarkName(event.landmark) ?? "London").toUpperCase();
+      hud.shout({
+        main: `${spec.icon} ${spec.title.toUpperCase()}!`,
+        value:
+          spec.category === "heist"
+            ? "LIVE!"
+            : spec.category === "hotPotato"
+              ? `£${LIVE_EVENT_CONFIG.hotPotatoBaseBounty}+ JACKPOT`
+              : spec.category === "touristFlood"
+                ? "BUS PORTALS!"
+                : "3× FARES",
+        tag: where,
+        sub: spec.calloutSub.toUpperCase(),
+        tone: spec.category === "vipGathering" ? "bonus" : "item-rare",
+        durationMs: 2800,
+      });
+      this.audio.sound.cue(spec.category === "vipGathering" ? "whoosh" : "horn");
+      return;
+    }
+    if (event.kind === "hotPotatoPassed") {
+      const who = event.net === this.selfNet ? "YOU" : this.roster.name(event.net).toUpperCase();
+      const itemTag = event.item === "briefcase" ? "💼 RED BRIEFCASE" : "🎩 THE MINISTER";
+      hud.shout({
+        main: `🔥 ${who} YOINKED ${event.item === "briefcase" ? "THE BRIEFCASE!" : "THE MINISTER!"}`,
+        value: `£${event.jackpot}`,
+        tag: itemTag,
+        sub:
+          event.net === this.selfNet
+            ? "DELIVER SOLO OR REUNITE BOTH FOR 2× JACKPOT!"
+            : "STEAL & REUNITE BOTH FOR 2× JACKPOT!",
+        tone: event.net === this.selfNet ? "item-rare" : "bonus",
+        durationMs: 2400,
+      });
+      this.audio.sound.blip(1.1 + event.passes * 0.12);
+      if (event.net === this.selfNet) {
+        this.passengerColor = event.item === "briefcase" ? "#f59e0b" : "#ff5722";
+      }
+      return;
+    }
     if (event.kind === "chaosOrbSpawned") {
       const spec = CHAOS_ORBS[event.orb];
       const pedestal = this.city
@@ -1147,6 +1237,126 @@ export class Match {
         this.onShakedown(event);
         this.wordAtCab(event.victim, "shakedown", event.net);
         this.emitCrashImpact(event.net, event.victim, false);
+        return;
+      case "arrest":
+        this.onArrest(event);
+        this.wordAtCab(event.victim, "poach", event.net);
+        this.emitCrashImpact(event.net, event.victim, true);
+        return;
+      case "sirenPicked":
+        this.burstAtCab(event.net, ["#ef4444", "#2563eb", "#ffffff"], 28);
+        if (mine) {
+          hud.shout({
+            main: "🚔 POLICE SIREN!",
+            value: `${LIVE_EVENT_CONFIG.policeSirenSeconds}s`,
+            tag: "BUST THE FUGITIVES",
+            sub: "BOOST-RAM TO ARREST",
+            tone: "item-rare",
+            durationMs: 2400,
+          });
+          this.audio.sound.cue("horn");
+          buzz(BUZZ_SHORT);
+        }
+        return;
+      case "getawayGadget":
+        if (mine) {
+          hud.shout({
+            main: "🚨 GETAWAY!",
+            value: "FULL NITRO",
+            tag: `FREE ${itemName(event.item).toUpperCase()}`,
+            sub: isTouchMode() ? "TAP ITEM TO ESCAPE" : "PRESS Q TO ESCAPE",
+            icon: itemIcon(event.item, "hud-shout-icon"),
+            tone: "item-rare",
+            durationMs: 2600,
+          });
+          hud.flashItem();
+          this.touch?.flashItem();
+          this.audio.sound.cheer();
+          buzz(BUZZ_LONG);
+        }
+        return;
+      case "busPortalEntered":
+        this.burstAtCab(event.net, ["#ef4444", "#ffffff", "#ffd60a"], 28);
+        if (mine) {
+          hud.shout({
+            main: "🚌 DOUBLE-DECKER!",
+            value: `${LIVE_EVENT_CONFIG.tourBusSeconds}s`,
+            tag: "TOURIST FLOOD",
+            sub: "SCOOP KERB TOURISTS · UNLOAD AT RED HUBS!",
+            tone: "item-rare",
+            durationMs: 2500,
+          });
+          this.audio.sound.cue("horn");
+          buzz(BUZZ_SHORT);
+        }
+        return;
+      case "tourScoop":
+        if (mine) {
+          this.audio.sound.blip(1 + event.count * 0.1);
+          hud.tip({
+            key: "tourScoop",
+            title: `🚌 TOP DECK ${event.count}/${event.capacity}`,
+            value: event.count >= event.capacity ? "FULL!" : "+1 TOURIST",
+            combo: 0,
+          });
+        }
+        return;
+      case "tourSight":
+        if (mine) {
+          const sightName = this.landmarkName(event.landmark) ?? "LANDMARK";
+          this.audio.sound.coin(0);
+          hud.tip({
+            key: "tourSight",
+            title: `📸 ${sightName.toUpperCase()}!`,
+            value: `+${formatMoney(event.amount)}`,
+            combo: 0,
+          });
+        }
+        return;
+      case "tourUnload":
+        this.burstAtCab(event.net, ["#ef4444", "#ffd60a", "#ffffff"], 32);
+        if (mine) {
+          const hubName =
+            event.landmark !== undefined ? this.landmarkName(event.landmark) : undefined;
+          hud.shout({
+            main: `+${formatMoney(event.earned)}!`,
+            value: `🚌 ×${event.riders}`,
+            tag: event.auto ? "TOUR ENDED" : "TOUR HUB UNLOAD!",
+            sub: event.auto
+              ? "REMAINING TOURISTS CASHED OUT"
+              : `${(hubName ?? "LONDON HUB").toUpperCase()} · FULL NITRO!`,
+            tone: "dropoff",
+            durationMs: 2600,
+          });
+          this.audio.sound.cheer();
+          this.effectAtCab((x, y, z) => {
+            this.scene?.effects.dropoffBurst(x, y, z);
+            this.scene?.effects.confetti(x, y, z, event.auto ? 0.5 : 1);
+          });
+          buzz(BUZZ_LONG);
+        }
+        return;
+      case "tourSteal":
+        this.emitCrashImpact(event.net, event.victim, true);
+        this.wordAtCab(event.victim, "poach", event.net);
+        if (mine) {
+          hud.shout({
+            main: `🚌 STOLE ${event.stolen} TOURIST${event.stolen === 1 ? "" : "S"}!`,
+            value: `${event.total}/${LIVE_EVENT_CONFIG.tourBusCapacity}`,
+            tag: "BUS POACH",
+            sub: `+${formatMoney(event.tip)} TIP`,
+            tone: "item-rare",
+            durationMs: 2100,
+          });
+          this.audio.sound.cheer();
+          buzz(BUZZ_SHORT);
+        } else if (event.victim === this.selfNet) {
+          hud.toast(
+            `${this.roster.name(event.net)} stole ${event.stolen} Tourist${event.stolen === 1 ? "" : "s"}!`,
+            "bad",
+          );
+          buzz(BUZZ_SHORT);
+        }
         return;
       case "bash": {
         if (!mine) {
@@ -1521,9 +1731,15 @@ export class Match {
     }
     if (!mine) return;
     switch (event.kind) {
-      case "pickup":
+      case "pickup": {
         this.predictor?.setPassenger(event.passenger);
-        this.passengerColor = PASSENGER_HEX[event.passenger];
+        const picked = this.snapshot?.customers.find((c) => c.id === event.customerId);
+        this.passengerColor =
+          picked?.role === "hotPotato"
+            ? "#ff5722"
+            : picked?.role === "robber"
+              ? "#ef4444"
+              : PASSENGER_HEX[event.passenger];
         this.passengerName = nameFromSeed(event.customerId);
         this.announcePickup(event);
         this.effectAtCab((x, y, z) => this.scene?.effects.pickupBurst(x, y, z));
@@ -1531,6 +1747,7 @@ export class Match {
         if (this.lastInput.throttle < 0 || this.lastInput.handbrake) this.predictor?.holdBrake();
         buzz(BUZZ_SHORT);
         return;
+      }
       case "dropoff": {
         if (this.lastInput.throttle < 0 || this.lastInput.handbrake) this.predictor?.holdBrake();
         const landmark = this.city?.landmarks[event.landmark];
@@ -1565,7 +1782,16 @@ export class Match {
         const dropName = (landmark?.name ?? "DROP-OFF").toUpperCase();
         const tags = [dropName, ratingSub];
         if (event.rushHour) tags.push("RUSH HOUR +50%");
-        if (event.megaSurge) tags.push("3× MEGA SURGE");
+        if (event.role === "arrested") tags.push("🚔 BOOKING BOUNTY");
+        else if (event.role === "hotPotato") {
+          tags.push(
+            event.reunionBonus && event.reunionBonus > 0
+              ? `🔥🔥 REUNION +${formatMoney(event.reunionBonus)}`
+              : "🔥 HOT POTATO JACKPOT",
+          );
+        } else if (event.role === "robber") tags.push("🚨 3.5× GETAWAY");
+        else if (event.event)
+          tags.push(`${LIVE_EVENTS[event.event].icon} 3× ${LIVE_EVENTS[event.event].short}`);
         const speedPct = event.speedBonus ? Math.round(event.speedBonus * 100) : 0;
         const value =
           event.timeBonus > 0
@@ -1986,6 +2212,31 @@ export class Match {
     }
   }
 
+  private onArrest(event: Extract<GameEvent, { kind: "arrest" }>): void {
+    const precinctName = this.landmarkName(event.precinct) ?? "the precinct";
+    const notice = arrestNotice(event, this.selfNet, (net) => this.roster.name(net), precinctName);
+    if (notice) {
+      this.hud?.burst(notice.lines, notice.tone);
+      if (event.net === this.selfNet) {
+        this.passengerColor = "#3b82f6";
+        this.hud?.tip({
+          key: "poach",
+          title: "BUSTED!",
+          value: `+${formatMoney(event.tip)}`,
+          combo: 0,
+        });
+      }
+      if (event.victim === this.selfNet) {
+        this.hud?.resetCombo(true);
+        this.hud?.impulseSpeedo(-65);
+        this.stingFareLost();
+      }
+      this.audio.sound.blip(notice.tone === "good" ? 1.8 : 0.5);
+      buzz(BUZZ_LONG);
+    }
+    this.boarding?.poach(event.victim, event.net, event.customerId, this.time, true);
+  }
+
   private emitCrashImpact(attackerNet: number, victimNet: number, isPoach: boolean): void {
     const attackerPose = this.cabPose(attackerNet);
     const victimPose = this.cabPose(victimNet);
@@ -2049,17 +2300,32 @@ export class Match {
     const landmark = this.city?.landmarks[destIndex];
     const from: Vec2 = customer ? [customer.x, customer.y] : [0, 0];
     const dest = this.dropoffs[destIndex] ?? from;
-    const quote = fareQuote(from, dest, event.passenger);
+    const roleMult =
+      customer?.role === "hotPotato"
+        ? LIVE_EVENT_CONFIG.hotPotatoFareMultiplier
+        : customer?.role === "robber"
+          ? LIVE_EVENT_CONFIG.robberFareMultiplier
+          : customer?.role === "eventVip"
+            ? LIVE_EVENT_CONFIG.vipFareMultiplier
+            : 1;
+    const quote = fareQuote(from, dest, event.passenger) * roleMult;
     const destName = landmark?.name ?? "the destination";
     const freshUnlock = claimFirstPassengerPickup(event.passenger);
-    const label = passengerLabel(event.passenger);
+    const label = passengerLabel(event.passenger, customer?.role, customer?.hotPotatoItem);
     const tag = freshUnlock ? (label ? `NEW! ${label}` : "NEW!") : label;
     const pitch = freshUnlock ? PASSENGERS[event.passenger].pitch : "";
     const sub = pitch
       ? `${pitch.toUpperCase()} · TO ${destName.toUpperCase()}`
       : `TO ${destName.toUpperCase()}`;
     this.hud?.shout({
-      main: "PICK UP!",
+      main:
+        customer?.role === "hotPotato"
+          ? customer.hotPotatoItem === "briefcase"
+            ? "💼 RED BRIEFCASE!"
+            : "🎩 THE MINISTER!"
+          : customer?.role === "robber"
+            ? "GETAWAY!"
+            : "PICK UP!",
       value: `+${formatMoney(quote)}`,
       tag,
       sub,
@@ -2230,7 +2496,7 @@ export class Match {
     if (hidden) {
       this.quickChat?.close();
       this.beacon?.hide();
-      this.surgeBeacon?.hide();
+      this.eventBeacon?.hide();
       this.chaosBeacon?.hide();
       this.pickupRing?.hide();
     }
@@ -2730,7 +2996,7 @@ export class Match {
     scene.applyDevCamera(realDt);
     scene.cityView.animate(visualTime, stage.camera.position);
     this.beacon?.animate(visualTime, stage.camera.position);
-    this.surgeBeacon?.animate(visualTime, stage.camera.position);
+    this.eventBeacon?.animate(visualTime, stage.camera.position);
     this.chaosBeacon?.animate(visualTime, stage.camera.position);
     scene.words.update(visualTime, stage.camera);
     scene.focusDevShadow(ownCab?.rig.root.position);
@@ -2867,7 +3133,8 @@ export class Match {
       : 0;
 
     const ownRig = ownCab.rig;
-    const juggernaut = ownEffects.includes("juggernaut");
+    const isTourBus = ownEffects.includes("tourBus");
+    const juggernaut = ownEffects.includes("juggernaut") || isTourBus;
     const scaleMode: ScaleMode = ownEffects.includes("kaiju")
       ? "kaiju"
       : ownEffects.includes("rc")
@@ -2935,9 +3202,25 @@ export class Match {
         passengers: boarding.riders.seated(cab.net, cab.hasFare, jumping.hidden),
       });
     }
+    const usedSeats = self?.fare
+      ? 1 + self.fare.stopsLeft + (self.queued?.reduce((sum, q) => sum + q.stops, 0) ?? 0)
+      : 0;
+    const isPolice = ownEffects.includes("policeSiren");
+    const hasRobber =
+      self?.fare?.role === "robber" ||
+      Boolean(self?.queued?.some((queued) => queued.role === "robber"));
+    const canBoardEvent = Boolean(
+      self?.onShift && (!self.fare || (self.fare.role !== "arrested" && usedSeats < CAB_SEATS)),
+    );
     const customers = snapshot?.customers ?? [];
     const parcels = snapshot?.parcels ?? [];
     const traps = snapshot?.traps ?? [];
+    const liveTourHubPositions: Vec2[] | undefined = snapshot?.liveEvent?.tourHubs?.flatMap(
+      (idx) => {
+        const pt = this.dropoffs[idx];
+        return pt ? [pt] : [];
+      },
+    );
     worldView.update({
       eye: stage.camera.position,
       lens: { fov: stage.camera.fov, height: stage.height },
@@ -2948,10 +3231,17 @@ export class Match {
       traffic,
       customers,
       carrying: Boolean(snapshot?.self.fare),
+      canBoardEvent,
       hiddenCustomers: jumping.hidden,
       jumpers: jumping.figures,
       parcels,
       traps,
+      sirens: snapshot?.liveEvent?.sirens,
+      fugitives: snapshot?.liveEvent?.fugitives,
+      hotPotatoes: snapshot?.liveEvent?.hotPotatoes,
+      busPortals: snapshot?.liveEvent?.busPortals,
+      tourHubs: liveTourHubPositions,
+      isTourBus,
     });
 
     if (import.meta.env.DEV && this.devHistory) {
@@ -3026,9 +3316,14 @@ export class Match {
     const speed = this.predictor ? speedOf(this.predictor.state) : 0;
     const position: Vec2 = [pose.x, pose.y];
     const overdrive = ownEffects.includes("overdrive");
+    const allUnheld = unheldCustomers(snapshot?.customers ?? [], this.poachHolds, this.time);
     const waiting = self?.fare
-      ? []
-      : unheldCustomers(snapshot?.customers ?? [], this.poachHolds, this.time);
+      ? canBoardEvent
+        ? allUnheld.filter(
+            (c) => c.role !== undefined && !(c.role === "robber" && (isPolice || hasRobber)),
+          )
+        : []
+      : allUnheld.filter((c) => !(c.role === "robber" && isPolice));
     const hailing = nearestCustomer(position, waiting);
     const gps = this.gps();
     const chaosOrb = snapshot?.chaosOrb;
@@ -3108,18 +3403,91 @@ export class Match {
       this.beacon?.hide();
     }
     this.beacon?.animate(this.time, stage.camera.position);
-    const surge = snapshot?.surge;
-    const surgeLandmark = surge ? city.landmarks[surge.landmark] : undefined;
-    if (surge && surgeLandmark) {
-      const [sx, sy] = surgeLandmark.position;
-      this.surgeBeacon?.show(sx, sy, this.drawnHeight(sx, sy), {
-        kicker: surge.finale ? "🔥 RUSH FINALE" : surge.mega ? "👑 3× MEGA SURGE" : "⚡ 2× SURGE",
-        title: surgeLandmark.name.toUpperCase(),
-      });
+    const liveEvent = snapshot?.liveEvent;
+    const eventLandmark = liveEvent ? city.landmarks[liveEvent.landmark] : undefined;
+    if (liveEvent && eventLandmark) {
+      const spec = LIVE_EVENTS[liveEvent.kind];
+      const ownTourists = self?.tourists ?? 0;
+      const ownPos: Vec2 = [pose.x, pose.y];
+      if (
+        spec.category === "touristFlood" &&
+        isTourBus &&
+        ownTourists > 0 &&
+        liveEvent.tourHubs &&
+        liveEvent.tourHubs.length > 0
+      ) {
+        let bestIdx = liveEvent.tourHubs[0]!;
+        let bestDist = Infinity;
+        for (const idx of liveEvent.tourHubs) {
+          const lm = city.landmarks[idx];
+          if (!lm) continue;
+          const d = Math.hypot(lm.position[0] - ownPos[0], lm.position[1] - ownPos[1]);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = idx;
+          }
+        }
+        const hubLm = city.landmarks[bestIdx] ?? eventLandmark;
+        const [ex, ey] = this.dropoffs[bestIdx] ?? hubLm.position;
+        this.eventBeacon?.show(ex, ey, this.drawnHeight(ex, ey), {
+          kicker: `🚌 UNLOAD ${ownTourists}/${LIVE_EVENT_CONFIG.tourBusCapacity}`,
+          title: hubLm.name.toUpperCase(),
+        });
+      } else if (
+        spec.category === "touristFlood" &&
+        !isTourBus &&
+        liveEvent.phase === "active" &&
+        liveEvent.busPortals &&
+        liveEvent.busPortals.length > 0
+      ) {
+        let bestPortal = liveEvent.busPortals[0]!;
+        let bestDist = Math.hypot(bestPortal.x - ownPos[0], bestPortal.y - ownPos[1]);
+        for (const portal of liveEvent.busPortals) {
+          const d = Math.hypot(portal.x - ownPos[0], portal.y - ownPos[1]);
+          if (d < bestDist) {
+            bestDist = d;
+            bestPortal = portal;
+          }
+        }
+        this.eventBeacon?.show(
+          bestPortal.x,
+          bestPortal.y,
+          this.drawnHeight(bestPortal.x, bestPortal.y),
+          {
+            kicker: "🚌 RED BUS PORTAL",
+            title: "DRIVE THROUGH!",
+          },
+        );
+      } else if (liveEvent.phase === "telegraph" || liveEvent.remaining > 0) {
+        const siteIndices =
+          liveEvent.sites && liveEvent.sites.length > 0 ? liveEvent.sites : [liveEvent.landmark];
+        let bestIdx = siteIndices[0]!;
+        let bestDist = Infinity;
+        for (const idx of siteIndices) {
+          const lm = city.landmarks[idx];
+          if (!lm) continue;
+          const d = Math.hypot(lm.position[0] - ownPos[0], lm.position[1] - ownPos[1]);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = idx;
+          }
+        }
+        const targetLm = city.landmarks[bestIdx] ?? eventLandmark;
+        const [ex, ey] = targetLm.position;
+        this.eventBeacon?.show(ex, ey, this.drawnHeight(ex, ey), {
+          kicker:
+            liveEvent.phase === "telegraph"
+              ? `${spec.icon} ${spec.short} IN ${Math.max(1, Math.ceil(liveEvent.remaining))}s`
+              : `${spec.icon} ${spec.short}`,
+          title: targetLm.name.toUpperCase(),
+        });
+      } else {
+        this.eventBeacon?.hide();
+      }
     } else {
-      this.surgeBeacon?.hide();
+      this.eventBeacon?.hide();
     }
-    this.surgeBeacon?.animate(this.time, stage.camera.position);
+    this.eventBeacon?.animate(this.time, stage.camera.position);
     const chaosPedestal = chaosOrb
       ? resolveChaosPedestal({ id: this.setup.city, data: city }, chaosOrb.landmark)
       : null;
@@ -3256,8 +3624,8 @@ export class Match {
         position,
         guidance,
         gps,
-        surge,
-        surgeLandmark,
+        liveEvent,
+        eventLandmark,
         snapshot,
         state,
         hailing,
@@ -3296,8 +3664,8 @@ export class Match {
       position,
       guidance,
       gps,
-      surge,
-      surgeLandmark,
+      liveEvent,
+      eventLandmark,
       snapshot,
       state,
       hailing,
@@ -3337,8 +3705,8 @@ export class Match {
     position: Vec2,
     guidance: ReturnType<Navigator["update"]>,
     gps: boolean,
-    surge: Snapshot["surge"],
-    surgeLandmark: Landmark | undefined,
+    liveEvent: Snapshot["liveEvent"],
+    eventLandmark: Landmark | undefined,
     snapshot: Snapshot | undefined,
     state: CarPredictor["state"] | undefined,
     hailing: CustomerView | undefined,
@@ -3454,9 +3822,35 @@ export class Match {
         cabs: [...remotes.values()],
         landmarks: this.landmarks,
         routeOpacity: 1,
-        surge:
-          surge && surgeLandmark
-            ? { position: surgeLandmark.position, radius: SURGE.radius }
+        liveEvent:
+          liveEvent && eventLandmark
+            ? (() => {
+                const spec = LIVE_EVENTS[liveEvent.kind];
+                const sites: Vec2[] | undefined = liveEvent.sites?.flatMap((idx) => {
+                  const lm = this.city?.landmarks[idx];
+                  return lm ? [lm.position] : [];
+                });
+                const tourHubs: Vec2[] | undefined = liveEvent.tourHubs?.flatMap((idx) => {
+                  const pt = this.dropoffs[idx] ?? this.city?.landmarks[idx]?.position;
+                  return pt ? [pt] : [];
+                });
+                return {
+                  position: eventLandmark.position,
+                  ...(sites && sites.length > 0 && { sites }),
+                  radius:
+                    spec.category === "heist"
+                      ? LIVE_EVENT_CONFIG.robberRadius
+                      : spec.category === "touristFlood"
+                        ? LIVE_EVENT_CONFIG.touristRadius
+                        : LIVE_EVENT_CONFIG.vipRadius,
+                  color: spec.color,
+                  sirens: liveEvent.sirens,
+                  fugitives: liveEvent.fugitives,
+                  hotPotatoes: liveEvent.hotPotatoes,
+                  busPortals: liveEvent.busPortals,
+                  ...(tourHubs && tourHubs.length > 0 && { tourHubs }),
+                };
+              })()
             : undefined,
         chaosOrb: (() => {
           const orb = snapshot?.chaosOrb;
@@ -3572,6 +3966,8 @@ export class Match {
     const height = stage.height;
     const crownNet = this.snapshot?.crown?.net;
     const revengeNet = this.snapshot?.self.revengeTarget;
+    const hotPotatoes = this.snapshot?.liveEvent?.hotPotatoes ?? [];
+    const tourBuses = this.snapshot?.liveEvent?.tourBuses ?? [];
     const bashReady =
       this.bashCooldownRemaining(this.snapshot?.self) <= 0 &&
       (this.hasFreeBashNitro() || (this.predictor?.state.nitro ?? 0) >= BASH.nitroCost);
@@ -3606,12 +4002,24 @@ export class Match {
             ? "[F] YOINK!"
             : "[F] BASH!"
         : undefined;
+      const hotOwned = hotPotatoes.filter((hp) => hp.net === cab.net);
+      const hotTotal = hotOwned.reduce((sum, hp) => sum + hp.jackpot, 0);
+      const hotPotatoBadge =
+        hotOwned.length >= 2
+          ? `🔥🔥 £${hotTotal}`
+          : hotOwned.length === 1
+            ? `${hotOwned[0]!.item === "briefcase" ? "💼🔥" : "🎩🔥"} £${hotOwned[0]!.jackpot}`
+            : undefined;
+      const tourBusCount = tourBuses.find((b) => b.net === cab.net)?.count;
       states.push({
         net: cab.net,
         name: cab.name,
         bot: cab.bot,
         crown: cab.net === crownNet,
         revenge: revengeNet !== undefined && cab.net === revengeNet,
+        hotPotatoJackpot: hotOwned.length > 0 ? hotTotal : undefined,
+        ...(hotPotatoBadge !== undefined && { hotPotatoBadge }),
+        ...(tourBusCount !== undefined && tourBusCount > 0 && { tourBusCount }),
         ...(bashPrompt !== undefined && { bashPrompt }),
         ...(threatNet === cab.net && { bashWarning: true }),
         tier: cab.tier,
@@ -3752,7 +4160,7 @@ export class Match {
             timeLimit: fare.timeLimit,
             rating: ratingLabel(ratingWindow(fare.timeLeft, fare.timeLimit)),
             passenger: fare.passenger,
-            label: passengerLabel(fare.passenger),
+            label: passengerLabel(fare.passenger, fare.role, fare.hotPotatoItem),
             readout: fareReadout(fare, formatMoney, self?.queued, (index) =>
               this.landmarkName(index),
             ),
@@ -3765,7 +4173,14 @@ export class Match {
           destination: fare ? (destination?.name ?? "the destination") : undefined,
           waiting,
         }),
-      passengerColor: this.passengerColor,
+      passengerColor:
+        fare?.role === "hotPotato"
+          ? "#ff5722"
+          : fare?.role === "robber"
+            ? "#ef4444"
+            : fare?.role === "arrested"
+              ? "#3b82f6"
+              : this.passengerColor,
       passengerName: this.passengerName,
       item: self?.item ?? null,
       board:
@@ -3776,13 +4191,29 @@ export class Match {
       speedLines: cues.speedLines,
       tier: streakTier,
       rushHour,
-      surge: this.snapshot?.surge
-        ? {
-            landmark: this.landmarkName(this.snapshot.surge.landmark) ?? "Surge Zone",
-            timeLeft: this.snapshot.surge.remaining,
-            mega: this.snapshot.surge.mega,
-            finale: this.snapshot.surge.finale,
-          }
+      liveEvent: this.snapshot?.liveEvent
+        ? (() => {
+            const ev = this.snapshot.liveEvent;
+            const spec = LIVE_EVENTS[ev.kind];
+            const ownIsTourBus = Boolean(self?.effects.some((e) => e.kind === "tourBus"));
+            return {
+              icon: spec.icon,
+              title: spec.title,
+              phase: ev.phase,
+              landmark: this.landmarkName(ev.landmark) ?? "London",
+              siteCount: ev.sites?.length ?? 1,
+              timeLeft: ev.remaining,
+              isHeist: spec.category === "heist",
+              isHotPotato: spec.category === "hotPotato",
+              hotPotatoJackpot: ev.hotPotatoes?.[0]?.jackpot,
+              hotPotatoes: ev.hotPotatoes?.map(({ item, jackpot }) => ({ item, jackpot })),
+              isTouristFlood: spec.category === "touristFlood",
+              isTourBus: ownIsTourBus,
+              tourists: self?.tourists,
+              fugitiveCount: ev.fugitives?.length ?? 0,
+              color: spec.color,
+            };
+          })()
         : undefined,
       chaosOrb: this.snapshot?.chaosOrb
         ? (() => {

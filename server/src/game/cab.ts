@@ -6,11 +6,14 @@ import {
   type CarSpec,
   type CarState,
   type DriveInput,
+  type FareRole,
   type Goal,
+  type HotPotatoItem,
   type HotShiftMedalId,
   type Platform,
   type ItemId,
   type Landmark,
+  type LiveEventKind,
   type PassengerKind,
   type QuickChatId,
   type ShiftStats,
@@ -59,8 +62,11 @@ export interface Fare {
   driftStacks: number;
   knockedTraffic: Map<number, number>;
   lastDriftSparkAt: Map<number, number>;
-  surge: boolean;
-  megaSurge?: boolean;
+  role?: FareRole;
+  eventKind?: LiveEventKind;
+  hotPotatoItem?: HotPotatoItem;
+  hotPotatoPasses?: number;
+  hotPotatoLastVictim?: number;
   golden?: boolean;
   dropoffShieldTriggered: boolean;
   dropoffShieldUntil: number;
@@ -129,6 +135,8 @@ export interface Cab {
   coinBoostShifts: number;
   rep: number;
   hotShiftMedals: Set<HotShiftMedalId>;
+  tourists: number;
+  tourSights: Map<number, number>;
 }
 
 export function seatsForFare(fare: Pick<Fare, "later">): number {

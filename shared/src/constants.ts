@@ -98,19 +98,8 @@ export const FARE_COMBO = {
   maxMultiplier: 2.5,
 } as const;
 
-export const SURGE = {
-  intervalSeconds: 65,
-  durationSeconds: 40,
-  radius: 120,
-  fareMultiplier: 2,
-  megaMultiplier: 3,
-  megaAtSeconds: 75,
-  spawnShare: 0.6,
-  botPullRadius: 1800,
-} as const;
-
 export const CORRIDOR = {
-  act2AtSeconds: SURGE.megaAtSeconds,
+  act2AtSeconds: 75,
   finaleAtSeconds: PUBLIC_ROUND.seconds - RUSH_HOUR.seconds,
   minPairDistance: 600,
   maxPairDistance: 1500,
@@ -148,7 +137,6 @@ export const RIVAL_DIRECTOR = {
   hunterChaseRadius: 160,
   hunterChaseRestSeconds: 5,
 } as const;
-
 export const POACH = {
   minClosingSpeed: 12,
   minSideswipeSpeed: 18,

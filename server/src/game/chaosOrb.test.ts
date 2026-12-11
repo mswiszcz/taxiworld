@@ -33,7 +33,7 @@ function fakeCity(landmarks: string[], dropoffs: (Vec2 | null)[]) {
 }
 
 describe("ChaosOrbDirector", () => {
-  it("runs a 10 s telegraph, goes live for 25 s, despawns if unclaimed, and avoids repeats", () => {
+  it("runs a 10 s telegraph, goes live for 15 s, despawns if unclaimed, and avoids repeats", () => {
     const city = fakeCity(
       ["trafalgar-square", "piccadilly-circus", "parliament-square"],
       [
@@ -59,7 +59,7 @@ describe("ChaosOrbDirector", () => {
     });
     expect(director.view(spawnAt)).toMatchObject({ phase: "active" });
 
-    // Despawns after 25s if unclaimed
+    // Despawns after liveSeconds if unclaimed
     expect(director.step(spawnAt + CHAOS_ORB_CONFIG.liveSeconds - 0.1)).toBeNull();
     director.step(spawnAt + CHAOS_ORB_CONFIG.liveSeconds);
     expect(director.view(spawnAt + CHAOS_ORB_CONFIG.liveSeconds)).toBeNull();
@@ -123,6 +123,51 @@ describe("ChaosOrbDirector", () => {
         liveAt,
       ),
     ).toMatchObject({ bounty: CHAOS_ORB_CONFIG.claimBounty });
+  });
+
+  it("follows an explicit 2-orb wave schedule and resets cleanly for wave 2", () => {
+    const city = fakeCity(
+      ["trafalgar-square", "piccadilly-circus", "parliament-square"],
+      [
+        [100, 0],
+        [200, 0],
+        [300, 0],
+      ],
+    );
+    const director = new ChaosOrbDirector(city, seededRandom(11), {
+      scheduleSeconds: [
+        CHAOS_ORB_CONFIG.firstSpawnAtSeconds,
+        CHAOS_ORB_CONFIG.secondSpawnAtSeconds,
+      ],
+    });
+    expect(director.view(29)).toBeNull();
+    director.step(30);
+    expect(director.isBusy()).toBe(true);
+    expect(director.view(30)?.phase).toBe("telegraph");
+
+    // Orb #1 lives 10s telegraph + 15s live -> despawns at 55s
+    director.step(40);
+    director.step(55);
+    expect(director.isBusy()).toBe(false);
+
+    // Silent through the 2:00 live event window until 135s (0:45 remaining)
+    director.step(134);
+    expect(director.isBusy()).toBe(false);
+    director.step(135);
+    expect(director.view(135)?.phase).toBe("telegraph");
+
+    // No 3rd orb in the same wave
+    director.step(145);
+    director.step(160);
+    director.step(200);
+    expect(director.isBusy()).toBe(false);
+
+    // Wave 2 reset restores the 30s / 135s schedule relative to reset time
+    director.reset(200);
+    director.step(229);
+    expect(director.isBusy()).toBe(false);
+    director.step(230);
+    expect(director.view(230)?.phase).toBe("telegraph");
   });
 });
 

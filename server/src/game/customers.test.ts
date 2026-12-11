@@ -555,7 +555,7 @@ describe("viewpoint approaches", () => {
         allowedPassengers: ["regular", "impatient", "vip"],
       };
       customers.refresh([watcher], [watcher], 0);
-      customers.replenish(40, [watcher], 0, null, watcher.allowedPassengers);
+      customers.replenish(40, [watcher], 0, watcher.allowedPassengers);
       expect(customers.all.length).toBeGreaterThanOrEqual(CUSTOMERS.aroundEmptyCab);
       for (const customer of customers.all) {
         expect(["regular", "impatient", "vip"]).toContain(customer.passenger);

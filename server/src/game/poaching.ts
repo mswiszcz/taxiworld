@@ -1,5 +1,6 @@
 import {
   CAB_PERKS,
+  LIVE_EVENT_CONFIG,
   POACH,
   VIP,
   hasEffect,
@@ -113,16 +114,55 @@ function fastEnoughForRam(
 }
 
 export function carriesVip(cab: Cab): boolean {
-  return cab.fare?.passenger === "vip" || cab.fareQueue.some((fare) => fare.passenger === "vip");
+  return (
+    (cab.fare?.passenger === "vip" && cab.fare.role !== "arrested") ||
+    cab.fareQueue.some((fare) => fare.passenger === "vip" && fare.role !== "arrested")
+  );
+}
+
+export function carriesRobber(cab: Cab): boolean {
+  return cab.fare?.role === "robber" || cab.fareQueue.some((fare) => fare.role === "robber");
+}
+
+export function carriesArrested(cab: Cab): boolean {
+  return cab.fare?.role === "arrested" || cab.fareQueue.some((fare) => fare.role === "arrested");
+}
+
+export function carriesHotPotato(cab: Cab): boolean {
+  return cab.fare?.role === "hotPotato" || cab.fareQueue.some((fare) => fare.role === "hotPotato");
+}
+
+export function isPoliceCab(cab: Cab): boolean {
+  return hasEffect(cab.effects, "policeSiren");
+}
+
+export function isTourBus(cab: Cab): boolean {
+  return hasEffect(cab.effects, "tourBus");
+}
+
+export function carriesTourists(cab: Cab): boolean {
+  return isTourBus(cab) && cab.tourists > 0;
 }
 
 export function poachableFare(victim: Cab, isCrown: boolean): Fare | null {
-  if (victim.fare?.passenger === "vip") return victim.fare;
+  if (victim.fare?.role === "hotPotato") return victim.fare;
   for (let i = victim.fareQueue.length - 1; i >= 0; i--) {
-    if (victim.fareQueue[i]!.passenger === "vip") return victim.fareQueue[i]!;
+    if (victim.fareQueue[i]!.role === "hotPotato") return victim.fareQueue[i]!;
+  }
+  if (victim.fare?.role === "robber") return victim.fare;
+  for (let i = victim.fareQueue.length - 1; i >= 0; i--) {
+    if (victim.fareQueue[i]!.role === "robber") return victim.fareQueue[i]!;
+  }
+  if (victim.fare?.passenger === "vip" && victim.fare.role !== "arrested") return victim.fare;
+  for (let i = victim.fareQueue.length - 1; i >= 0; i--) {
+    const f = victim.fareQueue[i]!;
+    if (f.passenger === "vip" && f.role !== "arrested") return f;
   }
   if (!isCrown) return null;
-  return victim.fareQueue.at(-1) ?? victim.fare;
+  for (let i = victim.fareQueue.length - 1; i >= 0; i--) {
+    if (victim.fareQueue[i]!.role !== "arrested") return victim.fareQueue[i]!;
+  }
+  return victim.fare && victim.fare.role !== "arrested" ? victim.fare : null;
 }
 
 export function isBashing(cab: Cab, now: number): boolean {
@@ -167,7 +207,11 @@ export function isImmune(
   if (!targetFare) return false;
   if (isDropoffShielded(cab, now)) return true;
   const immunity =
-    targetFare.passenger === "vip" ? VIP.pickupImmunitySeconds : POACH.pickupImmunitySeconds;
+    targetFare.role === "hotPotato"
+      ? LIVE_EVENT_CONFIG.hotPotatoPickupImmunitySeconds
+      : targetFare.passenger === "vip"
+        ? VIP.pickupImmunitySeconds
+        : POACH.pickupImmunitySeconds;
   return targetFare.aboardSeconds < immunity;
 }
 
@@ -189,10 +233,17 @@ export function ramPoaches(
   isCrown = false,
 ): boolean {
   if (!isBoostAttacking(attacker, now)) return false;
-  if (!carriesVip(victim) && !isCrown) return false;
+  if (!carriesHotPotato(victim) && !carriesRobber(victim) && !carriesVip(victim) && !isCrown) {
+    return false;
+  }
+  const roleFactor = carriesHotPotato(victim)
+    ? LIVE_EVENT_CONFIG.hotPotatoClosingFactor
+    : carriesVip(victim) || carriesRobber(victim)
+      ? VIP.closingSpeedFactor
+      : 1;
   const factor =
     (attacker.spec.perk?.id === "batteringRam" ? CAB_PERKS.batteringRamClosingFactor : 1) *
-    (carriesVip(victim) ? VIP.closingSpeedFactor : 1);
+    roleFactor;
   const bashing = isBashing(attacker, now);
   return (
     fastEnoughForRam(attacker, impact, factor, bashing) &&

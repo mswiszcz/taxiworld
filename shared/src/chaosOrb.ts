@@ -15,11 +15,12 @@ export type ChaosOrbPhase = (typeof CHAOS_ORB_PHASES)[number];
 
 export const CHAOS_ORB_CONFIG = {
   telegraphSeconds: 10,
-  liveSeconds: 25,
+  liveSeconds: 15,
   windupSeconds: 3,
   claimRadius: 6,
   claimBounty: 75,
-  firstSpawnAtSeconds: 35,
+  firstSpawnAtSeconds: 30,
+  secondSpawnAtSeconds: 135,
   intervalSeconds: 65,
   rushHourTrafficScale: 2,
   rushHourTrafficSpeedScale: 2,
@@ -227,6 +228,7 @@ export interface ChaosOrbClaim {
 export interface ChaosOrbDirectorOptions {
   botsCanClaim?: boolean;
   enabled?: boolean;
+  scheduleSeconds?: readonly number[];
 }
 
 const CLOCK_EPSILON = 1e-6;
@@ -262,6 +264,9 @@ export class ChaosOrbDirector {
   private readonly pedestals: ChaosPedestal[];
   private readonly botsCanClaim: boolean;
   private readonly enabled: boolean;
+  private readonly scheduleSeconds: readonly number[] | undefined;
+  private scheduleIndex = 0;
+  private waveStart = 0;
   private state: OrbState | null = null;
   private nextAt: number = CHAOS_ORB_CONFIG.firstSpawnAtSeconds;
   private lastLandmark = -1;
@@ -280,21 +285,39 @@ export class ChaosOrbDirector {
     this.pedestals = buildPedestals(city);
     this.botsCanClaim = options.botsCanClaim ?? true;
     this.enabled = options.enabled ?? true;
+    this.scheduleSeconds = options.scheduleSeconds;
+    this.nextAt = this.scheduleSeconds?.[0] ?? CHAOS_ORB_CONFIG.firstSpawnAtSeconds;
   }
 
   get pedestalCount(): number {
     return this.pedestals.length;
   }
 
+  isBusy(): boolean {
+    return this.state !== null;
+  }
+
   reset(now: number): void {
     this.state = null;
-    this.nextAt = now + CHAOS_ORB_CONFIG.firstSpawnAtSeconds;
+    this.waveStart = now;
+    this.scheduleIndex = 0;
+    this.nextAt = now + (this.scheduleSeconds?.[0] ?? CHAOS_ORB_CONFIG.firstSpawnAtSeconds);
     this.lastLandmark = -1;
     this.lastKind = null;
   }
 
   clear(now: number): void {
     this.state = null;
+    this.advanceNextAt(now);
+  }
+
+  private advanceNextAt(now: number): void {
+    if (this.scheduleSeconds) {
+      this.scheduleIndex += 1;
+      const scheduled = this.scheduleSeconds[this.scheduleIndex];
+      this.nextAt = scheduled !== undefined ? Math.max(now, this.waveStart + scheduled) : Infinity;
+      return;
+    }
     this.nextAt = now + CHAOS_ORB_CONFIG.intervalSeconds;
   }
 
@@ -396,7 +419,7 @@ export class ChaosOrbDirector {
         return { kind: "spawned", orb: this.state.kind, landmark: this.state.landmark };
       case "active":
         this.state = null;
-        this.nextAt = now + CHAOS_ORB_CONFIG.intervalSeconds;
+        this.advanceNextAt(now);
         return null;
       case "windup": {
         const duration = CHAOS_ORBS[this.state.kind].durationSeconds;
@@ -412,7 +435,7 @@ export class ChaosOrbDirector {
       case "running": {
         const ended = this.state.kind;
         this.state = null;
-        this.nextAt = now + CHAOS_ORB_CONFIG.intervalSeconds;
+        this.advanceNextAt(now);
         return { kind: "ended", orb: ended };
       }
     }

@@ -4,14 +4,15 @@ import {
   CORRIDOR,
   IDLE_INPUT,
   ITEMS,
+  LIVE_EVENT_CONFIG,
   PICKUP_RADIUS,
   POACH,
   RIVAL_DIRECTOR,
-  SURGE,
   forwardSpeedOf,
   speedOf,
   wrapAngle,
   type DriveInput,
+  type LiveEventKind,
   type QuickChatId,
   type RoadGraph,
   type Vec2,
@@ -19,7 +20,15 @@ import {
 import { BotRoute } from "./botRoute.ts";
 import type { Cab } from "./cab.ts";
 import { reservedForOther, type Customer } from "./customers.ts";
-import { canBePoached, carriesVip } from "./poaching.ts";
+import {
+  canBePoached,
+  carriesHotPotato,
+  carriesRobber,
+  carriesTourists,
+  carriesVip,
+  isPoliceCab,
+  isTourBus,
+} from "./poaching.ts";
 
 export const BOT_SPEED_FACTOR = 0.85;
 export const BOT_CORNER_SPEED = 11;
@@ -53,6 +62,8 @@ const STOP_AT = {
   customer: PICKUP_RADIUS / 2,
   dropoff: 6,
   chaosOrb: CHAOS_ORB_CONFIG.claimRadius * 0.75,
+  tourHub: LIVE_EVENT_CONFIG.tourHubRadius * 0.5,
+  busPortal: LIVE_EVENT_CONFIG.tourBusPortalRadius * 0.5,
 } as const;
 
 export interface BotWorld {
@@ -60,7 +71,20 @@ export interface BotWorld {
   readonly graph: RoadGraph;
   readonly dropoffs: readonly (Vec2 | null)[];
   readonly customers: readonly Customer[];
-  readonly surge?: { position: Vec2; radius: number } | null;
+  readonly liveEvent?: {
+    kind: LiveEventKind;
+    position: Vec2;
+    sites?: readonly Vec2[];
+    radius: number;
+    grabEventVips?: boolean;
+    grabRobbers: boolean;
+    grabHotPotato?: boolean;
+    grabTourists?: boolean;
+    hotPotatoNet?: number | null;
+    hotPotatoNets?: readonly number[];
+    busPortals?: readonly Vec2[];
+    tourHubs?: readonly Vec2[];
+  } | null;
   readonly chaosOrb?: { position: Vec2; live: boolean } | null;
   readonly crownNet?: number | null;
   readonly corridorHubs?: readonly Vec2[];
@@ -72,6 +96,8 @@ type Goal =
   | { kind: "customer"; customerId: number; position: Vec2 }
   | { kind: "dropoff"; destinationIndex: number; position: Vec2 }
   | { kind: "chaosOrb"; position: Vec2 }
+  | { kind: "busPortal"; position: Vec2 }
+  | { kind: "tourHub"; position: Vec2 }
   | { kind: "chase"; net: number; position: Vec2 }
   | { kind: "roam"; position: Vec2 };
 
@@ -95,7 +121,11 @@ export function botAcceptsFarOrb(net: number): boolean {
 }
 
 function isFullPoachable(cab: Cab, world: BotWorld): boolean {
-  return (carriesVip(cab) || world.crownNet === cab.net) && canBePoached(cab, world.now);
+  const isCrown = world.crownNet === cab.net;
+  return (
+    (carriesHotPotato(cab) || carriesRobber(cab) || carriesVip(cab) || isCrown) &&
+    canBePoached(cab, world.now, isCrown)
+  );
 }
 
 function gap(a: Vec2, x: number, y: number): number {
@@ -188,13 +218,38 @@ export class BotPilot {
       }
       case "chase": {
         const target = [...world.cabs()].find((other) => other.net === goal.net);
-        if (!target || !isFullPoachable(target, world) || cab.fare) return false;
+        const canStealTour =
+          target &&
+          isTourBus(cab) &&
+          cab.tourists < LIVE_EVENT_CONFIG.tourBusCapacity &&
+          carriesTourists(target);
+        if (!target || (!isFullPoachable(target, world) && !canStealTour) || cab.fare) return false;
         if (world.now >= this.chaseUntil) return false;
         goal.position = [target.car.x, target.car.y];
         return true;
       }
       case "roam":
         return cab.fare === null && gap(goal.position, cab.car.x, cab.car.y) > ROAM_REACHED;
+      case "busPortal":
+        return (
+          cab.fare === null &&
+          !isTourBus(cab) &&
+          Boolean(
+            world.liveEvent?.busPortals?.some(
+              (portal) => gap(portal, goal.position[0], goal.position[1]) < 1,
+            ),
+          )
+        );
+      case "tourHub":
+        return (
+          cab.fare === null &&
+          carriesTourists(cab) &&
+          Boolean(
+            world.liveEvent?.tourHubs?.some(
+              (hub) => gap(hub, goal.position[0], goal.position[1]) < 1,
+            ),
+          )
+        );
       case "chaosOrb":
         return (
           cab.fare === null &&
@@ -210,12 +265,79 @@ export class BotPilot {
       const { destinationIndex } = cab.fare;
       return { kind: "dropoff", destinationIndex, position: world.dropoffs[destinationIndex]! };
     }
+    const tourGoal = this.tourBusGoal(cab, world);
+    if (tourGoal) return tourGoal;
     return (
       this.chaosOrbGoal(cab, world) ??
+      this.busPortalGoal(cab, world) ??
       this.chaseGoal(cab, world) ??
       this.customerGoal(cab, world) ??
       this.roamGoal(cab, world.graph.nodes, world.corridorHubs)
     );
+  }
+
+  private tourBusGoal(cab: Cab, world: BotWorld): Goal | null {
+    if (!isTourBus(cab)) return null;
+    const hubs = world.liveEvent?.tourHubs;
+    const tourEffect = cab.effects.find((e) => e.kind === "tourBus");
+    const shouldUnload =
+      cab.tourists >= 4 || (cab.tourists > 0 && (tourEffect?.remaining ?? 0) <= 8);
+    if (shouldUnload && hubs && hubs.length > 0) {
+      let bestHub = hubs[0]!;
+      let bestDist = gap(bestHub, cab.car.x, cab.car.y);
+      for (const hub of hubs) {
+        const d = gap(hub, cab.car.x, cab.car.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestHub = hub;
+        }
+      }
+      return { kind: "tourHub", position: bestHub };
+    }
+    if (cab.tourists < LIVE_EVENT_CONFIG.tourBusCapacity) {
+      let best: Customer | null = null;
+      let bestDist: number = LIVE_EVENT_CONFIG.botPullRadius;
+      for (const customer of world.customers) {
+        if (customer.role !== "tourist") continue;
+        if ((this.unreachable.get(customer.id) ?? -Infinity) > world.now) continue;
+        const d = gap(customer.position, cab.car.x, cab.car.y);
+        if (d < bestDist) {
+          bestDist = d;
+          best = customer;
+        }
+      }
+      if (best) return { kind: "customer", customerId: best.id, position: best.position };
+    }
+    if (cab.tourists > 0 && hubs && hubs.length > 0) {
+      let bestHub = hubs[0]!;
+      let bestDist = gap(bestHub, cab.car.x, cab.car.y);
+      for (const hub of hubs) {
+        const d = gap(hub, cab.car.x, cab.car.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestHub = hub;
+        }
+      }
+      return { kind: "tourHub", position: bestHub };
+    }
+    return null;
+  }
+
+  private busPortalGoal(cab: Cab, world: BotWorld): Goal | null {
+    if (isTourBus(cab) || !world.liveEvent?.grabTourists) return null;
+    const portals = world.liveEvent.busPortals;
+    if (!portals || portals.length === 0) return null;
+    if (cab.net % 5 >= 2) return null;
+    let bestPortal: Vec2 | null = null;
+    let bestDist: number = LIVE_EVENT_CONFIG.botPullRadius;
+    for (const portal of portals) {
+      const d = gap(portal, cab.car.x, cab.car.y);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPortal = portal;
+      }
+    }
+    return bestPortal ? { kind: "busPortal", position: bestPortal } : null;
   }
 
   private orbUnreachable(position: Vec2, now: number): boolean {
@@ -244,9 +366,20 @@ export class BotPilot {
     if (world.now - cab.lastPoachAt < POACH.botCooldownSeconds) return null;
     const { x, y } = cab.car;
     for (const other of world.cabs()) {
-      if (other === cab || !isFullPoachable(other, world)) continue;
+      const canStealTour =
+        isTourBus(cab) &&
+        cab.tourists < LIVE_EVENT_CONFIG.tourBusCapacity &&
+        carriesTourists(other);
+      if (other === cab || (!isFullPoachable(other, world) && !canStealTour)) continue;
       const position: Vec2 = [other.car.x, other.car.y];
-      if (gap(position, x, y) > chaseRadius || !world.graph.isClear([x, y], position)) continue;
+      const isHotTarget =
+        carriesHotPotato(other) ||
+        world.liveEvent?.hotPotatoNet === other.net ||
+        Boolean(world.liveEvent?.hotPotatoNets?.includes(other.net));
+      const maxRange = isHotTarget
+        ? Math.max(chaseRadius, LIVE_EVENT_CONFIG.botHotPotatoChaseRadius)
+        : chaseRadius;
+      if (gap(position, x, y) > maxRange || !world.graph.isClear([x, y], position)) continue;
       if (!chasing) this.chaseUntil = world.now + BOT_CHASE_SECONDS;
       return { kind: "chase", net: other.net, position };
     }
@@ -259,19 +392,41 @@ export class BotPilot {
     let best = Infinity;
     const allowFarSurge = botAcceptsFarSurge(cab.net);
     for (const customer of world.customers) {
+      if (customer.role === "tourist") continue;
       if (reservedForOther(customer, cab.net, world.now)) continue;
+      if (customer.role === "eventVip" && world.liveEvent?.grabEventVips === false) {
+        continue;
+      }
+      if (customer.role === "robber" && (isPoliceCab(cab) || !world.liveEvent?.grabRobbers)) {
+        continue;
+      }
+      if (customer.role === "hotPotato" && !world.liveEvent?.grabHotPotato) {
+        continue;
+      }
       if ((this.unreachable.get(customer.id) ?? -Infinity) > world.now) continue;
       const distance = gap(customer.position, cab.car.x, cab.car.y);
       let weighed = customer.id === current ? distance * BOT_SWITCH_CUSTOMER_RATIO : distance;
+      const eventSites = world.liveEvent?.sites?.length
+        ? world.liveEvent.sites
+        : world.liveEvent
+          ? [world.liveEvent.position]
+          : [];
+      const nearEventSite =
+        world.liveEvent !== null &&
+        world.liveEvent !== undefined &&
+        eventSites.some(
+          (site) => gap(customer.position, site[0], site[1]) <= world.liveEvent!.radius,
+        );
       if (
-        world.surge &&
-        distance <= SURGE.botPullRadius &&
+        world.liveEvent &&
+        distance <= LIVE_EVENT_CONFIG.botPullRadius &&
         (distance <= RIVAL_DIRECTOR.globalEventNearRadius || allowFarSurge) &&
-        (customer.surge ||
-          gap(customer.position, world.surge.position[0], world.surge.position[1]) <=
-            world.surge.radius)
+        (customer.role === "eventVip" ||
+          (customer.role === "hotPotato" && world.liveEvent.grabHotPotato) ||
+          (customer.role === "robber" && world.liveEvent.grabRobbers) ||
+          nearEventSite)
       ) {
-        weighed *= 0.45;
+        weighed *= customer.role === "robber" ? 0.3 : customer.role === "hotPotato" ? 0.35 : 0.45;
       }
       if (weighed < best) {
         best = weighed;
@@ -350,7 +505,12 @@ export class BotPilot {
     const top = sharp ? BOT_CORNER_SPEED : cab.spec.maxSpeed * BOT_SPEED_FACTOR;
     if (goal.kind === "chase" || !this.route) return top;
     const cruise = Math.min(top, this.route.speedLimit(BOT_BRAKING, cornerSpeed));
-    if (goal.kind === "roam" || (goal.kind === "chaosOrb" && world.chaosOrb?.live)) return cruise;
+    if (
+      goal.kind === "roam" ||
+      goal.kind === "busPortal" ||
+      (goal.kind === "chaosOrb" && world.chaosOrb?.live)
+    )
+      return cruise;
     const stopAt = STOP_AT[goal.kind];
     const target = this.approachBlocked ? this.route.end : goal.position;
     if (gap(target, cab.car.x, cab.car.y) <= stopAt) return 0;

@@ -1,4 +1,4 @@
-import type { FareRating } from "@taxiworld/shared";
+import { LIVE_EVENTS, type FareRating } from "@taxiworld/shared";
 import type { CeremonyBeat } from "../game/ceremony.ts";
 import { formatMoney, ratingLabel, spokenCoins } from "../game/format.ts";
 import {
@@ -151,8 +151,41 @@ export class Callouts {
     const { breakdown } = callout;
     const rating = ratingLabel(breakdown.rating);
     const badges: HTMLElement[] = [];
-    if (breakdown.surge) {
-      badges.push(el("span", { class: "callout-badge callout-badge-surge ink" }, "⚡ 2× SURGE!"));
+    let eventSpeech = "";
+    if (breakdown.role === "arrested") {
+      badges.push(
+        el("span", { class: "callout-badge callout-badge-police ink" }, "🚔 BOOKING BOUNTY!"),
+      );
+      eventSpeech = ". Booking bounty!";
+    } else if (breakdown.role === "hotPotato") {
+      badges.push(
+        el(
+          "span",
+          { class: "callout-badge callout-badge-hot-potato ink" },
+          breakdown.reunionBonus && breakdown.reunionBonus > 0
+            ? "🔥🔥 REUNION JACKPOT!"
+            : "🔥 HOT POTATO!",
+        ),
+      );
+      eventSpeech =
+        breakdown.reunionBonus && breakdown.reunionBonus > 0
+          ? ". Reunion jackpot!"
+          : ". Hot Potato jackpot!";
+    } else if (breakdown.role === "robber") {
+      badges.push(
+        el("span", { class: "callout-badge callout-badge-heist ink" }, "🚨 3.5× GETAWAY!"),
+      );
+      eventSpeech = ". 3.5 times getaway payday!";
+    } else if (breakdown.event) {
+      const spec = LIVE_EVENTS[breakdown.event];
+      badges.push(
+        el(
+          "span",
+          { class: "callout-badge callout-badge-event ink" },
+          `${spec.icon} 3× ${spec.short}!`,
+        ),
+      );
+      eventSpeech = `. 3 times ${spec.title}!`;
     }
     if (breakdown.comboMult && breakdown.comboMult > 1) {
       const shown = Number(breakdown.comboMult.toFixed(2));
@@ -161,7 +194,7 @@ export class Callouts {
       );
     }
     this.announce(
-      `Drop-off complete! ${rating}. Earned ${formatMoney(breakdown.total)}${breakdown.surge ? ". 2 times surge!" : ""}`,
+      `Drop-off complete! ${rating}. Earned ${formatMoney(breakdown.total)}${eventSpeech}`,
     );
     const rows = breakdown.rows.map((row, index) =>
       this.counterRow(row, ROW_START + index * ROW_STEP, ROW_COUNT, "callout-row"),

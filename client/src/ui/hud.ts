@@ -1,11 +1,14 @@
 import {
   FINAL_COUNTDOWN_SECONDS,
   LICENCE_GRADES,
+  LIVE_EVENT_CONFIG,
   cabTierBonus,
   type CabTier,
   type ChaosOrbPhase,
   type FareRating,
+  type HotPotatoItem,
   type ItemId,
+  type LiveEventPhase,
   type PassengerKind,
 } from "@taxiworld/shared";
 import { PANIC_ENTER_SECONDS } from "../audio/musicDirector.ts";
@@ -98,7 +101,25 @@ export interface HudFrame {
   speedLines: number;
   tier?: CabTier | undefined;
   rushHour?: boolean | undefined;
-  surge?: { landmark: string; timeLeft: number; mega?: boolean; finale?: boolean } | undefined;
+  liveEvent?:
+    | {
+        icon: string;
+        title: string;
+        phase: LiveEventPhase;
+        landmark: string;
+        siteCount?: number;
+        timeLeft: number;
+        isHeist: boolean;
+        isHotPotato?: boolean;
+        hotPotatoJackpot?: number;
+        hotPotatoes?: readonly { item: HotPotatoItem; jackpot: number }[];
+        isTouristFlood?: boolean;
+        isTourBus?: boolean;
+        tourists?: number;
+        fugitiveCount: number;
+        color: string;
+      }
+    | undefined;
   chaosOrb?:
     | {
         icon: string;
@@ -243,7 +264,7 @@ export class Hud {
   private readonly bursts = el("div", { class: "hud-bursts", "aria-live": "assertive" });
   private readonly flightLayer = el("div", { class: "hud-flight-layer", "aria-hidden": "true" });
   private readonly banner = el("div", { class: "hud-banner", role: "status", hidden: true });
-  private readonly surgeBanner = el("div", { class: "hud-surge", role: "status", hidden: true });
+  private readonly eventBanner = el("div", { class: "hud-event", role: "status", hidden: true });
   private readonly chaosBanner = el("div", { class: "hud-chaos", role: "status", hidden: true });
   private readonly boostBadge = el("span", { class: "hud-boost-badge ink", hidden: true });
   private readonly streakBadge = el("span", { class: "hud-streak-badge ink", hidden: true });
@@ -354,7 +375,7 @@ export class Hud {
       options.tags,
       this.banner,
       this.endCountdown,
-      el("div", { class: "hud-banners" }, this.surgeBanner, this.chaosBanner),
+      el("div", { class: "hud-banners" }, this.eventBanner, this.chaosBanner),
       this.action,
       el(
         "div",
@@ -466,18 +487,51 @@ export class Hud {
       }
     }
     this.lastStreakTier = tier;
-    this.surgeBanner.hidden = !frame.surge;
-    if (frame.surge) {
-      this.surgeBanner.classList.toggle("is-mega", Boolean(frame.surge.mega || frame.surge.finale));
-      const multLabel = frame.surge.finale
-        ? "🔥 RUSH FINALE"
-        : frame.surge.mega
-          ? "👑 3× MEGA SURGE"
-          : "⚡ 2× SURGE";
-      setText(
-        this.surgeBanner,
-        `${multLabel} · ${frame.surge.landmark} · ${Math.max(1, Math.ceil(frame.surge.timeLeft))}s`,
-      );
+    this.eventBanner.hidden = !frame.liveEvent;
+    if (frame.liveEvent) {
+      const ev = frame.liveEvent;
+      const secs = Math.max(1, Math.ceil(ev.timeLeft));
+      const where = (ev.siteCount ?? 1) > 1 ? `${ev.siteCount} SITES` : ev.landmark;
+      this.eventBanner.classList.toggle("is-heist", ev.isHeist);
+      this.eventBanner.classList.toggle("is-hot-potato", Boolean(ev.isHotPotato));
+      this.eventBanner.classList.toggle("is-tourist-flood", Boolean(ev.isTouristFlood));
+      this.eventBanner.style.borderColor = ev.color;
+      let text: string;
+      if (ev.phase === "telegraph") {
+        text = `${ev.icon} ${ev.title.toUpperCase()} · ${where} · IN ${secs}s`;
+      } else if (ev.isTouristFlood) {
+        if (ev.isTourBus) {
+          const load = ev.tourists ?? 0;
+          text = `🚌 TOUR BUS · ${load}/${LIVE_EVENT_CONFIG.tourBusCapacity} ON DECK · UNLOAD AT RED HUB!`;
+        } else if (ev.timeLeft > 0) {
+          text = `🚌 TOURIST FLOOD · HIT A RED BUS PORTAL · ${secs}s`;
+        } else {
+          text = `🚌 TOURIST FLOOD · DOUBLE-DECKERS EN ROUTE TO HUBS!`;
+        }
+      } else if (ev.isHotPotato && ev.hotPotatoes && ev.hotPotatoes.length >= 2) {
+        const minister = ev.hotPotatoes.find((hp) => hp.item === "minister");
+        const briefcase = ev.hotPotatoes.find((hp) => hp.item === "briefcase");
+        const m = minister?.jackpot ?? ev.hotPotatoes[0]!.jackpot;
+        const b = briefcase?.jackpot ?? ev.hotPotatoes[1]!.jackpot;
+        text = `🔥 MINISTER £${m} · BRIEFCASE £${b} · REUNITE BOTH!`;
+      } else if (ev.isHotPotato && ev.hotPotatoes && ev.hotPotatoes.length === 1) {
+        const only = ev.hotPotatoes[0]!;
+        const tag = only.item === "briefcase" ? "💼 BRIEFCASE" : "🎩 MINISTER";
+        text = `${tag} LIVE · £${only.jackpot} JACKPOT!`;
+      } else if (ev.isHotPotato && ev.hotPotatoJackpot !== undefined) {
+        text = `${ev.icon} HOT POTATO LIVE · £${ev.hotPotatoJackpot} JACKPOT!`;
+      } else if (ev.isHotPotato) {
+        text = `${ev.icon} MINISTER & BRIEFCASE · ${where} · ${secs}s`;
+      } else if (ev.isHeist && ev.timeLeft <= 0 && ev.fugitiveCount > 0) {
+        const noun = ev.fugitiveCount === 1 ? "FUGITIVE" : "FUGITIVES";
+        text = `${ev.icon} HEIST CHASE LIVE · ${ev.fugitiveCount} ${noun} WANTED!`;
+      } else if (ev.isHeist) {
+        const wanted = ev.fugitiveCount > 0 ? ` · ${ev.fugitiveCount} WANTED` : "";
+        text = `${ev.icon} ${ev.title.toUpperCase()} · ${where} · ${secs}s${wanted}`;
+      } else {
+        text = `${ev.icon} ${ev.title.toUpperCase()} · ${where} · 3× FARES · ${secs}s`;
+      }
+      setText(this.eventBanner, text);
     }
     this.chaosBanner.hidden = !frame.chaosOrb;
     if (frame.chaosOrb) {
