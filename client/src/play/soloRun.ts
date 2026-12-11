@@ -1200,6 +1200,8 @@ export class SoloRun {
       case "itemUsed":
         if (event.item === "driftStorm") {
           this.audio.sound.electricZap();
+        } else if (event.item === "superBumper") {
+          this.audio.sound.pinball();
         } else {
           this.audio.sound.blip(
             event.item === "midas"
@@ -1233,7 +1235,14 @@ export class SoloRun {
         }
         hud.shout({
           main: `${itemName(event.item).toUpperCase()}!`,
-          tag: event.item === "magnet" ? "DRIVE-BY PICKUPS" : "BOOST ACTIVE",
+          tag:
+            event.item === "magnet"
+              ? "DRIVE-BY PICKUPS"
+              : event.item === "superBumper"
+                ? "FRONT 180° PUNT"
+                : event.item === "rc"
+                  ? "ANKLE-BITER"
+                  : "BOOST ACTIVE",
           icon: itemIcon(event.item, "hud-shout-icon"),
           tone: `item-${ITEMS[event.item].tier}`,
           durationMs: 1600,
@@ -1298,6 +1307,55 @@ export class SoloRun {
           value: `+${formatMoney(event.bonus)}`,
           combo: 0,
         });
+        this.audio.sound.coin(2);
+        return;
+      }
+      case "bumperPunt": {
+        const z = this.drawnHeight(event.x, event.y);
+        ready.scene.effects.shockwave(event.x, z, -event.y, 6);
+        ready.scene.words.hit(
+          {
+            x: event.x,
+            y: event.y,
+            z: z + 1.5,
+            kind: "superBumper",
+            seed: this.frame,
+            source: SELF,
+            own: true,
+          },
+          this.time,
+        );
+        hud.tip({
+          key: "smash",
+          title: "SUPER BUMPER",
+          value: `+${formatMoney(event.bonus)}`,
+          combo: 0,
+        });
+        ready.scene.camera.kick(0.28, 0.45);
+        this.audio.sound.pinball();
+        return;
+      }
+      case "ankleBite": {
+        const z = this.drawnHeight(event.x, event.y);
+        ready.scene.words.hit(
+          {
+            x: event.x,
+            y: event.y,
+            z: z + 1.5,
+            kind: "ankleBite",
+            seed: this.frame,
+            source: SELF,
+            own: true,
+          },
+          this.time,
+        );
+        hud.tip({
+          key: "smash",
+          title: "ANKLE-BITE!",
+          value: `+${formatMoney(event.money)}`,
+          combo: 0,
+        });
+        ready.scene.camera.kick(0.22, 0.35);
         this.audio.sound.coin(2);
         return;
       }

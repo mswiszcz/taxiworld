@@ -686,7 +686,7 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
   };
 }
 
-export type SpinCause = "shockwave" | "royalEscort" | "oilSlick" | "rocketSpring";
+export type SpinCause = "royalEscort" | "ankleBite";
 
 export type GameEvent =
   | {
@@ -728,7 +728,7 @@ export type GameEvent =
       customerId: number;
       tip: number;
       bounty: number;
-      cause: "ram" | "shockwave";
+      cause: "ram";
       instant?: boolean;
       queued?: boolean;
       revenge?: number;
@@ -742,7 +742,17 @@ export type GameEvent =
       x: number;
       y: number;
       radius: number;
-      cause?: "shockwave" | "vault";
+      cause?: "vault";
+    }
+  | { kind: "bumperPunt"; net: number; victim: number; x: number; y: number; bonus: number }
+  | {
+      kind: "ankleBite";
+      net: number;
+      victim: number;
+      x: number;
+      y: number;
+      money: number;
+      coins: number;
     }
   | { kind: "pinballBounce"; net: number; x: number; y: number }
   | { kind: "parcel"; net: number; item: ItemId }

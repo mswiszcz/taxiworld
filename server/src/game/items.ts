@@ -134,7 +134,6 @@ export interface ItemContext {
   readonly customers: CustomerPool;
   cabs(): Iterable<Cab>;
   cab(net: number): Cab | undefined;
-  shockwave(cab: Cab): void;
   vault(cab: Cab): void;
   tubeExpress(cab: Cab): boolean;
   dropTrap(cab: Cab, kind: TrapKind): boolean;
@@ -162,8 +161,8 @@ export class ItemSystem {
       case "magnet":
         addEffect(cab.effects, "magnet", ITEMS.magnet.seconds);
         return true;
-      case "shockwave":
-        this.context.shockwave(cab);
+      case "superBumper":
+        addEffect(cab.effects, "superBumper", ITEMS.superBumper.seconds);
         return true;
       case "overdrive":
         addEffect(cab.effects, "overdrive", ITEMS.overdrive.seconds);

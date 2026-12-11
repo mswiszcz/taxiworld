@@ -185,34 +185,88 @@ describe("using items", () => {
     });
   });
 
-  describe("with Shockwave Blast", () => {
-    function blast(victimEffect?: Cab["effects"][number]) {
+  describe("with Super Bumper", () => {
+    it("punts a rival in the front 180° arc, makes them forced-bouncy for 2s, and pays a bonus", () => {
       const { sim } = setup();
       const owner = join(sim, "a");
       const victim = join(sim, "b");
       carrying(sim, victim);
-      if (victimEffect) victim.effects.push(victimEffect);
-      park(owner, [0, 0]);
-      park(victim, [20, 0]);
-      const events = use(sim, owner, "shockwave");
-      return { owner, victim, events };
-    }
+      park(owner, [0, 0], 0);
+      park(victim, [50, 0], 0);
+      const beforeMoney = owner.money;
 
-    it("emits a shockwave and poaches a rival in radius", () => {
-      const { owner, victim, events } = blast();
-      expect(ofKind(events, "shockwave")).toEqual([
-        { kind: "shockwave", net: owner.net, x: owner.car.x, y: owner.car.y, radius: 35 },
+      use(sim, owner, "superBumper");
+      expect(hasEffect(owner.effects, "superBumper")).toBe(true);
+
+      park(owner, [0, 0], 0);
+      park(victim, [3.2, 0], 0);
+      owner.car.vx = 18;
+      const events = sim.step();
+
+      expect(ofKind(events, "bumperPunt")).toEqual([
+        expect.objectContaining({
+          net: owner.net,
+          victim: victim.net,
+          bonus: ITEMS.superBumper.puntBonus,
+        }),
       ]);
-      expect(ofKind(events, "poach")).toEqual([
-        expect.objectContaining({ net: owner.net, victim: victim.net, cause: "shockwave" }),
-      ]);
-      expect(victim.fare).toBeNull();
-      expect(victim.car.vx).toBeGreaterThan(0);
+      expect(owner.money).toBe(beforeMoney + ITEMS.superBumper.puntBonus);
+      expect(owner.car.vx).toBeGreaterThanOrEqual(16);
+      expect(victim.car.vx).toBeGreaterThanOrEqual(ITEMS.superBumper.rivalPuntSpeed - 2);
+      expect(victim.car.airborne).toBe(true);
+      expect(victim.car.vz).toBeGreaterThanOrEqual(ITEMS.superBumper.rivalLaunchVz - 1);
+      expect(hasEffect(victim.effects, "pinball")).toBe(true);
+      expect(victim.forcedPinballUntil).toBeGreaterThan(sim.now);
+
+      // Forced pinball does not award victim free pinball tips or nitro refill when bouncing
+      victim.car.nitro = 0;
+      victim.car.z = 0;
+      victim.car.vz = 0;
+      victim.car.airborne = false;
+      const trafficCar = sim.traffic.cars[0]!;
+      trafficCar.knock = null;
+      const h = trafficCar.state.heading;
+      park(victim, [trafficCar.state.x - Math.cos(h) * 3, trafficCar.state.y - Math.sin(h) * 3], h);
+      victim.car.vx = Math.cos(h) * 20;
+      victim.car.vy = Math.sin(h) * 20;
+      const bounceEvents = sim.step();
+      expect(ofKind(bounceEvents, "pinballBounce")).toHaveLength(1);
+      expect(ofKind(bounceEvents, "tip").some((e) => e.tip === "pinball")).toBe(false);
+      expect(victim.car.nitro).toBeLessThan(PINBALL_EFFECT.nitroRefill);
     });
 
-    it("cannot poach a juggernaut rival", () => {
-      const { victim } = blast({ kind: "juggernaut", remaining: 5 });
-      expect(victim.fare).not.toBeNull();
+    it("does not punt rivals hitting from behind the front 180° arc", () => {
+      const { sim } = setup();
+      const owner = join(sim, "a");
+      const rear = join(sim, "b");
+      park(owner, [0, 0], 0);
+      park(rear, [-50, 0], 0);
+      use(sim, owner, "superBumper");
+      park(owner, [0, 0], 0);
+      park(rear, [-3.4, 0], 0);
+      rear.car.vx = 18;
+      const events = sim.step();
+      expect(ofKind(events, "bumperPunt")).toEqual([]);
+      expect(hasEffect(rear.effects, "pinball")).toBe(false);
+    });
+
+    it("flings traffic hit by the front bumper without slowing down", () => {
+      const { sim } = setup();
+      const owner = join(sim, "a");
+      carrying(sim, owner);
+      use(sim, owner, "superBumper");
+      const trafficCar = sim.traffic.cars[0]!;
+      trafficCar.knock = null;
+      const h = trafficCar.state.heading;
+      park(owner, [trafficCar.state.x - Math.cos(h) * 3, trafficCar.state.y - Math.sin(h) * 3], h);
+      owner.car.vx = Math.cos(h) * 20;
+      owner.car.vy = Math.sin(h) * 20;
+      sim.step();
+      expect(trafficCar.knock).not.toBeNull();
+      expect(Math.hypot(trafficCar.state.vx, trafficCar.state.vy)).toBeGreaterThanOrEqual(
+        ITEMS.superBumper.trafficFling - 2,
+      );
+      expect(speedOf(owner.car)).toBeGreaterThanOrEqual(18);
     });
   });
 
@@ -433,10 +487,51 @@ describe("using items", () => {
         4,
       );
     });
+
+    it("trips rivals (even a Juggernaut) with Ankle-Biter, paying £, coins, and nitro on a cooldown", () => {
+      const { sim } = setup();
+      const micro = join(sim, "a");
+      const giant = join(sim, "b");
+      use(sim, micro, "rc");
+      addEffect(giant.effects, "juggernaut", 6);
+      micro.car.nitro = 0.2;
+      const beforeMoney = micro.money;
+      const beforeWallet = micro.wallet;
+
+      park(micro, [0, 0], 0);
+      park(giant, [2.6, 0], 0);
+      micro.car.vx = 18;
+      const hitEvents = sim.step();
+
+      expect(hasEffect(giant.effects, "spin")).toBe(true);
+      expect(ofKind(hitEvents, "spun")).toContainEqual({
+        kind: "spun",
+        net: giant.net,
+        cause: "ankleBite",
+      });
+      expect(ofKind(hitEvents, "ankleBite")).toEqual([
+        expect.objectContaining({
+          net: micro.net,
+          victim: giant.net,
+          money: ITEMS.rc.ankleBiteMoney,
+          coins: ITEMS.rc.ankleBiteCoins,
+        }),
+      ]);
+      expect(micro.money).toBe(beforeMoney + ITEMS.rc.ankleBiteMoney);
+      expect(micro.wallet).toBe(beforeWallet + ITEMS.rc.ankleBiteCoins);
+      expect(micro.car.nitro).toBeCloseTo(0.2 + ITEMS.rc.ankleBiteNitro, 2);
+      expect(micro.car.vx).toBeLessThan(0);
+
+      // Cooldown prevents re-tripping the same rival immediately
+      park(micro, [0, 0], 0);
+      park(giant, [2.6, 0], 0);
+      micro.car.vx = 18;
+      expect(ofKind(sim.step(), "ankleBite")).toEqual([]);
+    });
   });
 
   describe("with Oil Slick and Rocket Spring", () => {
-    it("drops an oil slick behind that spins and soaps a rival and awards a prank bonus", () => {
+    it("drops an oil slick behind that oils tyres without spinning, preserves remaining charges, and respects per-cab cooldown", () => {
       const { sim } = setup();
       const setter = join(sim, "a");
       const victim = join(sim, "b");
@@ -452,8 +547,8 @@ describe("using items", () => {
 
       park(victim, [trap.x, trap.y], 0);
       const hitEvents = sim.step();
-      expect(hasEffect(victim.effects, "soapy")).toBe(true);
-      expect(hasEffect(victim.effects, "spin")).toBe(true);
+      expect(hasEffect(victim.effects, "oily")).toBe(true);
+      expect(hasEffect(victim.effects, "spin")).toBe(false);
       expect(setter.money).toBe(beforeMoney + ITEMS.oilSlick.prankBonus);
       expect(ofKind(hitEvents, "trapHit")).toEqual([
         expect.objectContaining({
@@ -463,14 +558,15 @@ describe("using items", () => {
           bonus: ITEMS.oilSlick.prankBonus,
         }),
       ]);
-      expect(ofKind(hitEvents, "spun")).toContainEqual({
-        kind: "spun",
-        net: victim.net,
-        cause: "oilSlick",
-      });
+      expect(ofKind(hitEvents, "spun")).toEqual([]);
+      expect(sim.trapViews()).toHaveLength(1);
+
+      // Same victim sitting on the puddle doesn't immediately burn another charge
+      const secondTick = sim.step();
+      expect(ofKind(secondTick, "trapHit")).toEqual([]);
     });
 
-    it("drops a rocket spring behind that launches and spins a rival and awards a prank bonus", () => {
+    it("drops a rocket spring behind that launches a rival forward and up without spinning", () => {
       const { sim } = setup();
       const setter = join(sim, "a");
       const victim = join(sim, "b");
@@ -483,18 +579,18 @@ describe("using items", () => {
       ]);
       const trap = sim.trapViews()[0]!;
 
+      park(setter, [50, 0], 0);
       park(victim, [trap.x, trap.y], 0);
+      victim.car.vx = 10;
       const hitEvents = sim.step();
       expect(victim.car.airborne).toBe(true);
       expect(victim.car.vz).toBeGreaterThanOrEqual(ITEMS.rocketSpring.launchVz - 1);
-      expect(hasEffect(victim.effects, "spin")).toBe(true);
+      expect(victim.car.vx).toBeGreaterThanOrEqual(10 + ITEMS.rocketSpring.forwardKick - 2);
+      expect(hasEffect(victim.effects, "spin")).toBe(false);
+      expect(ofKind(hitEvents, "spun")).toEqual([]);
       expect(setter.money).toBe(beforeMoney + ITEMS.rocketSpring.prankBonus);
-      expect(sim.trapViews()).toHaveLength(0);
-      expect(ofKind(hitEvents, "spun")).toContainEqual({
-        kind: "spun",
-        net: victim.net,
-        cause: "rocketSpring",
-      });
+      // Rocket Spring has 2 charges, so 1 charge remains after the first hit
+      expect(sim.trapViews()).toHaveLength(1);
     });
   });
 

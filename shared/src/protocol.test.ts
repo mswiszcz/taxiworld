@@ -77,7 +77,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
         bonus: 7.5,
         stopsLeft: 0,
       },
-      item: "shockwave",
+      item: "superBumper",
       effects: [{ kind: "overdrive", remaining: 1.5 }],
       streak: 4,
       tier: "gold",

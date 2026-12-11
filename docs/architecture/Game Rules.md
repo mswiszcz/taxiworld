@@ -320,7 +320,7 @@ Effect:
 
 - **3-Seat Instant Yoink & Queued Legs:** Every cab has `CAB_SEATS` = **3** uniform passenger seats (a solo fare uses 1 seat; a Group uses `1 + later.length` seats). When `cause === "ram"`, the attacker still has shift clock time left (`!outOfOwnTime(attacker)`), and the stolen fare fits in the attacker's empty seats, it transfers directly into the attacker's cab (`instant: true`). If the attacker is empty, it becomes the active fare immediately; if the attacker already carries a fare, it stacks into the back-seat queue (`queued: true`, paused timer, `CarView.vip` immediately lights up if a VIP is queued) and promotes with a fresh route timer (keeping combo and streak) when the active fare finishes.
 - **Single-Seat Steal:** When a stacked victim is poached, only one fare is stolen (VIP first, otherwise the last queued fare); any non-stolen fare stays aboard (promoting to active if the active fare was taken).
-- Otherwise (Shockwave, no room left in the 3 seats, or shift clock expired), the passenger jumps out **4 m** from the victim towards the attacker as a waiting customer with the same destination, fare time and remaining time, and the attacker gets **1.5 s** priority on them.
+- Otherwise (no room left in the 3 seats, or shift clock expired), the passenger jumps out **4 m** from the victim towards the attacker as a waiting customer with the same destination, fare time and remaining time, and the attacker gets **1.5 s** priority on them.
 - The victim loses the stolen fare's tips, its combo, and one streak tier, and marks the attacker as its **Revenge target** for `POACH.revengeWindowSeconds` = **45 s** (`SelfState.revengeTarget`, highlighted with a `REVENGE +£25` name tag and red/gold minimap dot).
 - The attacker gets a **Poach** tip of `TIPS.poach.amount` (**£10**) × its combo multiplier ([[#Combo]]), the **£10** crown bounty when the victim wore the crown, and `POACH.revengeBounty` (**£25**) if the victim was the attacker's active Revenge target. All are paid straight into the attacker's money. `poaches` increments.
 - Event: `poach { net, victim, customerId, tip, bounty, cause, instant?, queued?, revenge? }`.
@@ -345,40 +345,42 @@ Weights interpolate linearly; the item is uniform within its tier.
 
 - `useItem` uses the held item on the next tick (`itemUsed` event) and only on shift.
 
-| Item               | Tier     | Effect                                                                                                                                                  |
-| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fare & Coin Magnet | common   | `magnet` 8 s: coin reach 25 m (animated magnet pull toward cab), drive-by pickup/dropoff within 22 m at any speed.                                      |
-| Rocket Vault       | common   | Instant: launches airborne (`vz = 15 m/s`, forward boost up to 1.35× max speed) to clear traffic; slams on landing (18 m blast, no poach).              |
-| Micro Cab          | common   | `rc` 10 s: shrinks your cab to a nimble 0.5× micro-cab (`radius × 0.6`, `turnRate × 1.35`, `accel × 1.3`, `maxSpeed × 1.08`).                           |
-| Oil Slick          | common   | Trap (`dropBehind: 3.8 m`, radius 3.2 m, 15 s TTL, max 2/cab, 2 charges): spills rivals with `soapy` (2.5 s) + `spin` (0.7 s) and +£10 prank bonus.     |
-| Shockwave Blast    | uncommon | Instant: flings traffic and rival cabs within 35 m, breaks props, poaches rivals in range (`cause: shockwave`).                                         |
-| Overdrive Ghost    | uncommon | `overdrive` 6 s: max speed x1.45, acceleration x2.2, nitro held full, phases through traffic with near-miss tips.                                       |
-| Midas Smash        | uncommon | `midas` 8 s: props (+£4), shaves (+£3), shakedowns (+£8), and cash drops (+£3) pay live match £ (+£2 gold tips) with cash explosions instead of debris. |
-| Rocket Spring      | uncommon | Trap (`dropBehind: 3.8 m`, radius 2.6 m, 15 s TTL, max 2/cab, 1 charge): yeets rivals airborne (`vz = 20 m/s`, forward kick, spin) and +£10 bonus.      |
-| Juggernaut Bus     | rare     | `juggernaut` 7 s: mass x4, immovable in bumps, smashes traffic/props without slowing, +£3 smash tip, poach-proof.                                       |
-| Royal Escort       | rare     | `royalEscort` 8 s: kerb-parts traffic, twin holo wingmen sweep coins/props (5.5 m) and fling traffic/rivals, intercepts 1 poacher (`escortBurst`).      |
-| Tube Express       | rare     | `tubeExpress` ~2.2 s: autopilot hyper-dash (up to 220 m along roads), flings traffic, poach-proof, exits at 0.9× max speed +40% nitro.                  |
-| Drift Storm        | rare     | `driftStorm` 8 s: 2× drift boost charge, holds combo on traffic bumps, and zaps nearby rivals/traffic with lightning arcs while drifting.               |
+| Item               | Tier     | Effect                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fare & Coin Magnet | common   | `magnet` 8 s: coin reach 25 m (animated magnet pull toward cab), drive-by pickup/dropoff within 22 m at any speed.                                                                                                                                                                                                                                                   |
+| Rocket Vault       | common   | Instant: launches airborne (`vz = 15 m/s`, forward boost up to 1.35× max speed) to clear traffic; slams on landing (18 m blast, no poach).                                                                                                                                                                                                                           |
+| Micro Cab          | common   | `rc` 10 s: shrinks to a 0.5× RC buggy (`radius × 0.6`, `grip × 1.5`, `turnRate × 1.55`, `accel × 1.55`, `maxSpeed × 1.15`). **Ankle-Biter**: touching any rival (even Juggernaut/Kaiju) trips them into a 0.8 s `spin` (`cause: ankleBite`), bounces you clear, and pays +£12, +5 Cab Coins, and +35% nitro (2 s per-victim cooldown). Traffic bumps preserve combo. |
+| Oil Slick          | common   | Trap (`dropBehind: 4.5 m`, radius 5.2 m, 45 s TTL, max 3/cab, 5 charges, 2 s per-cab cooldown): coats rival tyres with `oily` for 4.5 s (no spin — ~1.5× slicker than Soap Storm) and pays +£10 prank bonus.                                                                                                                                                         |
+| Super Bumper       | uncommon | `superBumper` 7 s: front-180° inflatable neon bumper (`mass × 3`). Front contact keeps your momentum, flings traffic (36 m/s, +£3 smash tip), and punts rivals away at 40 m/s (+`vz = 5`) with 2 s forced bouncy `pinball` (no free victim tips/nitro) and +£6 punt bonus (0.65 s per-victim cooldown). Traffic bumps preserve combo.                                |
+| Overdrive Ghost    | uncommon | `overdrive` 6 s: max speed x1.45, acceleration x2.2, nitro held full, phases through traffic with near-miss tips.                                                                                                                                                                                                                                                    |
+| Midas Smash        | uncommon | `midas` 8 s: props (+£4), shaves (+£3), shakedowns (+£8), and cash drops (+£3) pay live match £ (+£2 gold tips) with cash explosions instead of debris.                                                                                                                                                                                                              |
+| Rocket Spring      | uncommon | Trap (`dropBehind: 4.2 m`, radius 3.2 m, 35 s TTL, max 2/cab, 2 charges, 2 s per-cab cooldown): launches rivals forward & airborne (`forwardKick = 26 m/s`, `vz = 19 m/s`, no spin) and pays +£10 bonus.                                                                                                                                                             |
+| Juggernaut Bus     | rare     | `juggernaut` 7 s: mass x4, immovable in bumps, smashes traffic/props without slowing, +£3 smash tip, poach-proof.                                                                                                                                                                                                                                                    |
+| Royal Escort       | rare     | `royalEscort` 8 s: kerb-parts traffic, twin holo wingmen sweep coins/props (5.5 m) and fling traffic/rivals, intercepts 1 poacher (`escortBurst`).                                                                                                                                                                                                                   |
+| Tube Express       | rare     | `tubeExpress` ~2.2 s: autopilot hyper-dash (up to 220 m along roads), flings traffic, poach-proof, exits at 0.9× max speed +40% nitro.                                                                                                                                                                                                                               |
+| Drift Storm        | rare     | `driftStorm` 8 s: 2× drift boost charge, holds combo on traffic bumps, and zaps nearby rivals/traffic with lightning arcs while drifting.                                                                                                                                                                                                                            |
 
 ### Effects on physics
 
 `applyEffects(spec, input, effects)` in `shared/src/effects.ts` turns active effects into a modified `CarSpec` and `DriveInput` before `stepCar`; the client uses the same function for prediction.
 
-| Effect        | Modifier                                                                         |
-| ------------- | -------------------------------------------------------------------------------- |
-| `juggernaut`  | `mass x 4`                                                                       |
-| `overdrive`   | max speed x1.45, acceleration x2.2                                               |
-| `spin`        | throttle 0, handbrake on, steer = ±1 following sign(sin(remaining × 2π × 1.5))   |
-| `pinball`     | wall restitution 1.25, zero wall friction, bounce speed clamped, nitro refill    |
-| `kaiju`       | `mass × 4`, `radius × 1.4` (1.85× visual scale, poach-proof, flings traffic)     |
-| `rc`          | `radius × 0.6`, turn rate ×1.35, accel ×1.3, max speed ×1.08 (0.5× visual scale) |
-| `soapy`       | `grip × 0.08`, `driftGrip × 0.1`, turn rate ×1.35, braking ×0.45, coasting glide |
-| `sirenPlow`   | `mass × 2.5`, max speed ×1.15, accel ×1.25, traffic yields & flings aside        |
-| `hyper`       | max speed ×2.0, acceleration ×1.6, nitro regen ×3                                |
-| `hyperGrip`   | `hyper` modifiers + `grip × 1.45`, `driftGrip × 1.45`, phases through traffic    |
-| `lowGrav`     | `gravityFactor = 0.42` (big air off ramps/crests)                                |
-| `tubeExpress` | autopilot hyper-dash along road path (`tubeExpress = true`)                      |
-| `driftStorm`  | `driftChargeFactor = 2`                                                          |
+| Effect        | Modifier                                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `juggernaut`  | `mass x 4`                                                                                                         |
+| `overdrive`   | max speed x1.45, acceleration x2.2                                                                                 |
+| `spin`        | throttle 0, handbrake on, steer = ±1 following sign(sin(remaining × 2π × 1.5))                                     |
+| `pinball`     | wall restitution 1.25, zero wall friction, bounce speed clamped, nitro refill                                      |
+| `kaiju`       | `mass × 4`, `radius × 1.4` (1.85× visual scale, poach-proof, flings traffic)                                       |
+| `rc`          | `radius × 0.6`, `grip × 1.5`, `driftGrip × 1.5`, turn rate ×1.55, accel ×1.55, max speed ×1.15 (0.5× visual scale) |
+| `superBumper` | `mass × 3` (front-180° punt & traffic fling)                                                                       |
+| `oily`        | `grip × 0.05`, `driftGrip × 0.06`, turn rate ×1.5, braking ×0.3, coasting glide (overrides `soapy`)                |
+| `soapy`       | `grip × 0.08`, `driftGrip × 0.1`, turn rate ×1.35, braking ×0.45, coasting glide                                   |
+| `sirenPlow`   | `mass × 2.5`, max speed ×1.15, accel ×1.25, traffic yields & flings aside                                          |
+| `hyper`       | max speed ×2.0, acceleration ×1.6, nitro regen ×3                                                                  |
+| `hyperGrip`   | `hyper` modifiers + `grip × 1.45`, `driftGrip × 1.45`, phases through traffic                                      |
+| `lowGrav`     | `gravityFactor = 0.42` (big air off ramps/crests)                                                                  |
+| `tubeExpress` | autopilot hyper-dash along road path (`tubeExpress = true`)                                                        |
+| `driftStorm`  | `driftChargeFactor = 2`                                                                                            |
 
 Effects tick down at the end of each tick and are re-applied rather than stacked when gained again (the longer remaining time wins).
 
@@ -562,7 +564,7 @@ Server-only tuning in `server/src/game/bots.ts`.
 - Steering (`server/src/game/botRoute.ts`): the bot tracks how far along its route it is (the nearest point of the route within the next 20 m; progress never goes back) and aims at the point 0.4 s ahead on the route, at least 5 m and at most 12 m. Steer = clamp(2 × angle error). Facing more than 2 rad away from the aim point below 11 m/s, it reverses with opposite lock.
 - Speed: 0.85 × max speed, 11 m/s while the aim point is more than 0.6 rad off, and never more than it can brake from (assumed braking 18 m/s²) for every corner ahead and for the stop. A corner is a route point where the direction 8 m before and 8 m after differ by at least 0.15 rad; its speed is 11 m/s × √(π/2 ÷ turn), so 11 m/s for a right angle. It stops 4.5 m from a customer or 6 m from a destination, creeping at 1.5 m/s or more until then, and at the stop it brakes forward and backward motion alike, then holds the handbrake once below 0.7 m/s.
 - Stuck (below 1.5 m/s, or below half the wanted speed when that is lower, for 1.2 s; never while stopped at a goal): for 1 s it backs out with opposite lock, or drives forward when it was stuck reversing in a three-point turn, then re-plans.
-- Items: Juggernaut when chasing or carrying near a rival; Magnet when carrying or near a customer; Shockwave with a rival within 35 m; Overdrive when carrying with >120 m of route left; Rocket Vault when carrying at speed (>8 m/s) or approaching a rival; Oil Slick / Rocket Spring when carrying near a rival behind (`< 30 m`); Midas Smash, Royal Escort, Drift Storm, and Micro Cab when carrying or near a rival; Tube Express when carrying with >120 m left or empty; anything held for 15 s.
+- Items: Juggernaut when chasing or carrying near a rival; Magnet when carrying or near a customer; Super Bumper with a rival within 30 m; Overdrive when carrying with >120 m of route left; Rocket Vault when carrying at speed (>8 m/s) or approaching a rival; Oil Slick / Rocket Spring when carrying near a rival behind (`< 30 m`); Midas Smash, Royal Escort, Drift Storm, and Micro Cab when carrying or near a rival; Tube Express when carrying with >120 m left or empty; anything held for 15 s.
 
 ## Collisions
 

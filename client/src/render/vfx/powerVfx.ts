@@ -34,6 +34,8 @@ import {
   sirenWedgeMaterials,
   soapBubbleGeometry,
   soapBubbleMaterial,
+  superBumperGeometry,
+  superBumperMaterials,
 } from "../models/chaosPowerMeshes.ts";
 import { glowGeometry } from "../models/effects.ts";
 import {
@@ -109,7 +111,13 @@ const RC_WAVES = 3;
 const RC_WAVE_COLOR = new Color("#4ade80");
 const RC_TIP_LOCAL = new Vector3(-0.24, 1.98, 0);
 
-const OIL_BUBBLES_PER_SLICK = 3;
+const OIL_BUBBLES_PER_SLICK = 5;
+const OILY_WHEEL_OFFSETS: readonly [number, number][] = [
+  [1.35, -0.96],
+  [1.35, 0.96],
+  [-1.35, -0.96],
+  [-1.35, 0.96],
+];
 const SOAPY_BUBBLES = 7;
 const PINBALL_BUMPERS = 4;
 const LOW_GRAV_ROCKS = 6;
@@ -150,6 +158,8 @@ export class PowerVfx {
   private readonly escortPennants: InstanceLayer;
   private readonly rcAntennas: InstanceLayer;
   private readonly rcWaves: InstanceLayer;
+  private readonly superBumpers: InstanceLayer;
+  private readonly oilyDrops: InstanceLayer;
 
   // Batch 2 — Road traps
   private readonly oilSlicks: InstanceLayer;
@@ -270,6 +280,16 @@ export class PowerVfx {
       colored: true,
       name: "rcWaves",
     });
+    const [bumperBody, bumperGlow] = superBumperMaterials();
+    this.superBumpers = this.layer(
+      superBumperGeometry(),
+      [this.own(bumperBody), this.own(bumperGlow)],
+      { initialCapacity: 8, name: "superBumpers" },
+    );
+    this.oilyDrops = this.layer(oilBubbleGeometry(), this.own(oilBubbleMaterial()), {
+      initialCapacity: 48,
+      name: "oilyDrops",
+    });
 
     // Batch 2 — Road traps
     this.oilSlicks = this.layer(oilSlickGeometry(), this.own(oilSlickMaterial()), {
@@ -369,6 +389,12 @@ export class PowerVfx {
     if (cab.effects.includes("rc")) {
       this.drawRc(cab, yaw, roofY, sx, motion);
     }
+    if (cab.effects.includes("superBumper")) {
+      this.drawSuperBumper(cab, yaw, morph, motion);
+    }
+    if (cab.effects.includes("oily")) {
+      this.drawOily(cab, yaw, sx, sy, motion);
+    }
     if (cab.effects.includes("soapy")) {
       this.drawSoapy(cab, sx, sy, motion);
     }
@@ -393,18 +419,18 @@ export class PowerVfx {
     for (const trap of traps) {
       const groundY = this.groundHeight(trap.x, trap.y);
       if (trap.kind === "oilSlick") {
-        this.oilSlicks.push(trap.x, groundY + 0.04, -trap.y, trap.id * 1.3, 1);
-        const bubbleCount = this.reducedMotion ? 2 : OIL_BUBBLES_PER_SLICK;
+        this.oilSlicks.push(trap.x, groundY + 0.06, -trap.y, trap.id * 1.3, 1);
+        const bubbleCount = this.reducedMotion ? 3 : OIL_BUBBLES_PER_SLICK;
         for (let b = 0; b < bubbleCount; b++) {
           const p = this.reducedMotion
-            ? 0.4 + b * 0.25
-            : fract(motion * 0.72 + b / OIL_BUBBLES_PER_SLICK + trap.id * 0.29);
-          const angle = trap.id * 1.9 + b * 2.15;
-          const dist = 0.55 + (b % 3) * 0.52;
+            ? 0.35 + (b % 3) * 0.22
+            : fract(motion * 0.68 + b / OIL_BUBBLES_PER_SLICK + trap.id * 0.29);
+          const angle = trap.id * 1.9 + b * 1.38;
+          const dist = 0.75 + (b % 4) * 0.92;
           const bx = trap.x + Math.cos(angle) * dist;
           const bz = -trap.y + Math.sin(angle) * dist;
-          const lift = 0.08 + p * 0.36;
-          const rScale = Math.sin(p * Math.PI) * (0.75 + (b % 2) * 0.35);
+          const lift = 0.12 + p * 0.34;
+          const rScale = Math.sin(p * Math.PI) * (0.62 + (b % 2) * 0.28);
           if (rScale > 0.05) {
             this.oilBubbles.push(bx, groundY + lift, bz, motion * 1.2 + b, rScale);
           }
@@ -412,9 +438,9 @@ export class PowerVfx {
       } else {
         const bounce = this.reducedMotion ? 1 : 1 + Math.sin(motion * 6.5 + trap.id) * 0.14;
         this.rocketSprings.push(trap.x, groundY + 0.04, -trap.y, trap.id * 0.7, [1, bounce, 1]);
-        const arrowBob = this.reducedMotion ? 0 : Math.sin(motion * 5.2 + trap.id) * 0.28;
+        const arrowBob = this.reducedMotion ? 0 : Math.sin(motion * 5.2 + trap.id) * 0.3;
         const arrowSpin = this.reducedMotion ? 0.4 : motion * 2.2 + trap.id;
-        this.springArrows.push(trap.x, groundY + 1.65 + arrowBob, -trap.y, arrowSpin, 1);
+        this.springArrows.push(trap.x, groundY + 1.92 + arrowBob, -trap.y, arrowSpin, 1.18);
       }
     }
   }
@@ -784,6 +810,67 @@ export class PowerVfx {
         ringScale,
         this.color,
       );
+    }
+  }
+
+  private drawSuperBumper(
+    cab: PowerCabInput,
+    yaw: number,
+    morph: Pick<MorphPose, "busVisible" | "scaleXZ" | "scaleY">,
+    motion: number,
+  ): void {
+    const sx = morph.scaleXZ * (morph.busVisible ? 1.48 : 1);
+    const sy = morph.scaleY * (morph.busVisible ? 1.35 : 1);
+    const breathe = this.reducedMotion ? 1 : 1 + Math.sin(motion * 9.5 + cab.net) * 0.045;
+    const puffY = this.reducedMotion ? 1 : 1 - Math.sin(motion * 9.5 + cab.net) * 0.03;
+
+    this.mat
+      .makeTranslation(cab.x, cab.z, -cab.y)
+      .multiply(this.step.makeRotationY(yaw))
+      .multiply(this.step.makeScale(sx * breathe, sy * puffY, sx * breathe));
+    this.superBumpers.pushMatrix(this.mat);
+  }
+
+  private drawOily(cab: PowerCabInput, yaw: number, sx: number, sy: number, motion: number): void {
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    const speed = Math.hypot(cab.vx, cab.vy);
+    const flingRate = 1.65 + Math.min(2.6, speed * 0.11);
+    const dropBase = Math.max(0.65, sx);
+
+    for (let w = 0; w < OILY_WHEEL_OFFSETS.length; w++) {
+      const [lx, lz] = OILY_WHEEL_OFFSETS[w]!;
+      const wx = cab.x + (lx * cos + lz * sin) * sx;
+      const wz = -cab.y + (-lx * sin + lz * cos) * sx;
+
+      // Glistening black crude-oil coating clinging directly to the tyre rim.
+      const pulse = this.reducedMotion ? 1 : 0.9 + 0.14 * Math.sin(motion * 7 + w * 1.7 + cab.net);
+      this.oilyDrops.push(wx, cab.z + 0.24 * sy, wz, motion * 2 + w, 0.44 * dropBase * pulse);
+
+      // Three staggered sleek glossy black oil droplets flinging upward and backward off each spinning tyre.
+      for (let d = 0; d < 3; d++) {
+        const p = this.reducedMotion
+          ? 0.2 + d * 0.28
+          : fract(motion * flingRate + w * 0.23 + d / 3 + cab.net * 0.17);
+        const backDist = (0.25 + p * (0.95 + Math.min(1.3, speed * 0.055))) * sx;
+        const sideSign = lz >= 0 ? 1 : -1;
+        const sideDrift = sideSign * (0.06 + p * 0.18) * sx;
+        const localX = lx * sx - backDist;
+        const localZ = lz * sx + sideDrift;
+        const px = cab.x + localX * cos + localZ * sin;
+        const pz = -cab.y - localX * sin + localZ * cos;
+        const arcY = (0.18 + Math.sin(p * Math.PI) * (0.34 + (d % 2) * 0.16)) * sy;
+        const rScale = (1 - p * 0.58) * (0.32 + (d % 2) * 0.13) * dropBase;
+        if (rScale < 0.05) continue;
+
+        this.pos.set(px, cab.z + arcY, pz);
+        this.euler.set(motion * 4 + w, yaw + d * 1.1, p * 2.8, "YXZ");
+        this.quat.setFromEuler(this.euler);
+        // Stretch droplets slightly along the spray arc so they look like flying liquid splashes.
+        this.scale.set(rScale * 1.45, rScale * 0.72, rScale * 0.72);
+        this.mat.compose(this.pos, this.quat, this.scale);
+        this.oilyDrops.pushMatrix(this.mat);
+      }
     }
   }
 

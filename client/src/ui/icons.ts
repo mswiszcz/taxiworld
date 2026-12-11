@@ -19,8 +19,8 @@ const ITEM_PATHS: Record<ItemId, string> = {
   juggernaut:
     "M4 3h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-1v2h-3v-2H8v2H5v-2H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M5 5v4h14V5z M5 11v4h14v-4z",
   magnet: "M6 3v8a6 6 0 0 0 12 0V3h-4v8a2 2 0 0 1-4 0V3z M6 3h4v4H6z M14 3h4v4h-4z",
-  shockwave:
-    "M12 12h2v10h-2z M12 12H2V10h10z M11 11L4 4l1.4-1.4L12 9.2z M13 11l7-7 1.4 1.4L14 12.4z M11 13l-6.6 6.6L3 18.2l6.6-6.6z M13 13l6.6 6.6-1.4 1.4L11.6 14.4z",
+  superBumper:
+    "M3 16a9 9 0 0 1 18 0v2.5h-4V16a5 5 0 0 0-10 0v2.5H3V16z M11 2h2v3.5h-2z M4.5 4.8l1.6-1.2 2.1 2.8-1.6 1.2z M19.5 4.8l-1.6-1.2-2.1 2.8 1.6 1.2z",
   overdrive: "M13 2L4 14h6l-1 8 9-12h-6z",
   vault: "M12 2l6 7h-4v7h-4V9H6z M5 19h14v3H5z",
   midas:

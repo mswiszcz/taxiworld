@@ -112,6 +112,9 @@ export interface Cab {
   vaultSlam: boolean;
   vaultLaunched: boolean;
   lastPinballTipAt: number;
+  forcedPinballUntil: number;
+  bumperHits: Map<number, number>;
+  ankleBiteHits: Map<number, number>;
   lastPoachedAt: number;
   lastPoachAt: number;
   boostAttackUntil: number;

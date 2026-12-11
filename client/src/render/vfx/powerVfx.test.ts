@@ -169,6 +169,16 @@ describe("PowerVfx Batch 1 parcel powers", () => {
     runCab(vfx, cab({ effects: none }), 4);
     expect(mesh("rcAntennas").count).toBe(0);
     expect(mesh("rcWaves").count).toBe(0);
+
+    runCab(vfx, cab({ effects: ["superBumper"] }), 5);
+    expect(mesh("superBumpers").count).toBe(1);
+
+    runCab(vfx, cab({ vx: 18, effects: ["oily"] }), 6);
+    expect(mesh("superBumpers").count).toBe(0);
+    expect(mesh("oilyDrops").count).toBe(16);
+
+    runCab(vfx, cab({ effects: none }), 7);
+    expect(mesh("oilyDrops").count).toBe(0);
     vfx.dispose();
   });
 

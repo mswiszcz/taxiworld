@@ -328,21 +328,75 @@ describe("SoloSession", () => {
     expect(hitEvents).toContainEqual(
       expect.objectContaining({ kind: "trapHit", trap: "oilSlick" }),
     );
-    expect(bot.effects.some((e) => e.kind === "soapy")).toBe(true);
+    expect(bot.effects.some((e) => e.kind === "oily")).toBe(true);
+    expect(bot.effects.some((e) => e.kind === "spin")).toBe(false);
     expect(session.money).toBe(moneyBefore + ITEMS.oilSlick.prankBonus);
 
     session.car.x = 40;
     session.car.y = 0;
     session.item = "rocketSpring";
     session.step(IDLE_INPUT, true, 1 / 30);
+    session.car.x = 80;
     const spring = session.trapViews().find((t) => t.kind === "rocketSpring")!;
     bot.state.x = spring.x;
     bot.state.y = spring.y;
+    bot.state.heading = 0;
+    bot.state.vx = 10;
+    bot.state.vy = 0;
     const springEvents = session.step(IDLE_INPUT, false, 1 / 30);
     expect(springEvents).toContainEqual(
       expect.objectContaining({ kind: "trapHit", trap: "rocketSpring" }),
     );
     expect(bot.state.airborne).toBe(true);
+    const forwardLaunch =
+      bot.state.vx * Math.cos(bot.state.heading) + bot.state.vy * Math.sin(bot.state.heading);
+    expect(forwardLaunch).toBeGreaterThanOrEqual(ITEMS.rocketSpring.forwardKick - 2);
+    expect(bot.effects.some((e) => e.kind === "spin")).toBe(false);
+  });
+
+  it("superBumper punts bots in front 180° arc and rc ankle-bites bots into a spin", () => {
+    const session = createSession("solo");
+    const bot = session.bots[0]!;
+    session.car.x = 0;
+    session.car.y = 0;
+    session.car.heading = 0;
+    session.car.vx = 16;
+    session.car.vy = 0;
+    session.item = "superBumper";
+    session.step(IDLE_INPUT, true, 1 / 30);
+
+    session.car.x = 0;
+    session.car.y = 0;
+    session.car.vx = 16;
+    bot.state.x = 3;
+    bot.state.y = 0;
+    bot.state.vx = 0;
+    bot.state.vy = 0;
+    const puntEvents = session.step(IDLE_INPUT, false, 1 / 30);
+    expect(puntEvents).toContainEqual(
+      expect.objectContaining({ kind: "bumperPunt", victim: bot.net }),
+    );
+    expect(bot.state.vx).toBeGreaterThanOrEqual(ITEMS.superBumper.rivalPuntSpeed - 2);
+    expect(bot.effects.some((e) => e.kind === "pinball")).toBe(true);
+
+    // Clear effects and test Micro Cab ankle-biter
+    session.effects.length = 0;
+    bot.effects.length = 0;
+    session.item = "rc";
+    session.step(IDLE_INPUT, true, 1 / 30);
+    session.car.x = 0;
+    session.car.y = 0;
+    session.car.vx = 14;
+    bot.state.x = 2.4;
+    bot.state.y = 0;
+    bot.state.z = 0;
+    bot.state.vz = 0;
+    bot.state.airborne = false;
+    const biteEvents = session.step(IDLE_INPUT, false, 1 / 30);
+    expect(biteEvents).toContainEqual(
+      expect.objectContaining({ kind: "ankleBite", victim: bot.net }),
+    );
+    expect(bot.effects.some((e) => e.kind === "spin")).toBe(true);
   });
 
   it("midas awards live match cash and gold tips on prop smash", () => {

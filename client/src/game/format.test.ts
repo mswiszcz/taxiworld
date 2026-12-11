@@ -127,6 +127,7 @@ describe("formatRank", () => {
 describe("itemName", () => {
   it("uses the roster name", () => {
     expect(itemName("tubeExpress")).toBe("Tube Express");
+    expect(itemName("superBumper")).toBe("Super Bumper");
     expect(itemName("royalEscort")).toBe("Royal Escort");
     expect(itemName("oilSlick")).toBe("Oil Slick");
     expect(itemName("rocketSpring")).toBe("Rocket Spring");

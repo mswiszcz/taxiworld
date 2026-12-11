@@ -15,6 +15,8 @@ import {
   sirenWedgeGeometry,
   sirenWedgeMaterials,
   soapBubbleGeometry,
+  superBumperGeometry,
+  superBumperMaterials,
 } from "./chaosPowerMeshes.ts";
 import {
   escortPennantGeometry,
@@ -68,6 +70,7 @@ describe("power meshes", () => {
     ["pinballBumper", pinballBumperGeometry, 100, 220],
     ["sirenStrobe", sirenStrobeGeometry, 30, 90],
     ["quakeRock", quakeRockGeometry, 20, 48],
+    ["superBumper", superBumperGeometry, 240, 440],
   ];
 
   it.each(closedMeshes)(
@@ -91,6 +94,7 @@ describe("power meshes", () => {
       [pinballBumperGeometry(), pinballBumperMaterials()],
       [sirenWedgeGeometry(), sirenWedgeMaterials()],
       [quakeRockGeometry(), quakeRockMaterials()],
+      [superBumperGeometry(), superBumperMaterials()],
     ];
     for (const [geometry, materials] of pairs) {
       expect(geometry.groups.length).toBe(materials.length);

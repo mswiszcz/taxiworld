@@ -60,15 +60,16 @@ const SPRING_ARROW_BRIGHT = new Color("#fef08a");
 export function rocketSpringGeometry(): BufferGeometry {
   const body = new MeshBuilder();
   const glow = new MeshBuilder();
+  const s = ITEMS.rocketSpring.radius / 2.6;
 
-  // 1. Chunky octagonal hazard-striped baseplate sitting cleanly on asphalt.
+  // 1. Chunky octagonal hazard-striped baseplate scaled to match the larger 3.2 m trigger radius.
   addPrism(
     body,
     8,
-    2.15,
-    1.95,
+    2.15 * s,
+    1.95 * s,
     0,
-    0.16,
+    0.18,
     (side) => (side % 2 === 0 ? SPRING_HAZARD : SPRING_DARK),
     SPRING_DARK,
   );
@@ -76,13 +77,13 @@ export function rocketSpringGeometry(): BufferGeometry {
   // 2. Sculpted 3D helical coiled metal spring (2.75 turns spiraling from base to bumper cap).
   const turns = 2.75;
   const steps = 28;
-  const coilRadius = 1.05;
+  const coilRadius = 1.05 * s;
   const coilPath: Point3[] = Array.from({ length: steps + 1 }, (_, i) => {
     const t = i / steps;
     const angle = t * turns * Math.PI * 2;
-    return [Math.cos(angle) * coilRadius, 0.16 + t * 0.56, Math.sin(angle) * coilRadius] as Point3;
+    return [Math.cos(angle) * coilRadius, 0.18 + t * 0.66, Math.sin(angle) * coilRadius] as Point3;
   });
-  const coilRadii: [number, number][] = coilPath.map(() => [0.11, 0.11]);
+  const coilRadii: [number, number][] = coilPath.map(() => [0.13, 0.13]);
   const coilRings = frameRings(coilPath, coilRadii, 5, new Vector3(0, 1, 0));
   body.tube(
     coilRings,
@@ -92,8 +93,18 @@ export function rocketSpringGeometry(): BufferGeometry {
   );
 
   // 3. Chunky octagonal bouncing orange top launch cap + glowing yellow bullseye center.
-  addPrism(body, 8, 1.62, 1.72, 0.7, 0.9, () => SPRING_ORANGE, SPRING_ORANGE_BRIGHT, SPRING_DARK);
-  addPrism(glow, 8, 0.92, 0.85, 0.89, 0.96, () => SPRING_HAZARD, SPRING_ARROW_BRIGHT);
+  addPrism(
+    body,
+    8,
+    1.62 * s,
+    1.72 * s,
+    0.82,
+    1.04,
+    () => SPRING_ORANGE,
+    SPRING_ORANGE_BRIGHT,
+    SPRING_DARK,
+  );
+  addPrism(glow, 8, 0.92 * s, 0.85 * s, 1.03, 1.11, () => SPRING_HAZARD, SPRING_ARROW_BRIGHT);
 
   return mergeTwo(body, glow, "rocketSpring");
 }
@@ -165,42 +176,55 @@ export function rocketSpringArrowMaterial(): MeshStandardMaterial {
 }
 
 // ---------------------------------------------------------------------------
-// 10. OIL SLICK (Road Trap) — Multi-lobe glossy iridescent spill + 3D bubbles
+// 10. OIL SLICK (Road Trap + Oiled Tyres) — Pitch-black mirror-glossy crude oil
 // ---------------------------------------------------------------------------
 
-const OIL_DARK = new Color("#1d0d30");
-const OIL_PURPLE = new Color("#5b21b6");
-const OIL_MAGENTA = new Color("#a21caf");
-const OIL_TEAL = new Color("#0d7377");
-const OIL_BUBBLE_TOP = new Color("#d8b4fe");
-const OIL_BUBBLE_BOT = new Color("#4c1d95");
+const OIL_PITCH = new Color("#020204");
+const OIL_CRUDE = new Color("#06050a");
+const OIL_PETROL_TEAL = new Color("#081c24");
+const OIL_PETROL_VIOLET = new Color("#170a24");
+const OIL_PETROL_STEEL = new Color("#0b1320");
+const OIL_DROP_TOP = new Color("#1d192c");
+const OIL_DROP_BOT = new Color("#030305");
 
 export function oilSlickGeometry(): BufferGeometry {
   const builder = new MeshBuilder();
   const segments = 24;
   const baseR = ITEMS.oilSlick.radius;
-  const centerTop: Point3 = [0, 0.12, 0];
-  const centerBot: Point3 = [0, 0.01, 0];
-  const outer: Point3[] = [];
   const inner: Point3[] = [];
-  const sheenPalette = [OIL_DARK, OIL_PURPLE, OIL_DARK, OIL_TEAL, OIL_MAGENTA, OIL_PURPLE];
+  const mid: Point3[] = [];
+  const outer: Point3[] = [];
+  const sheenPalette = [
+    OIL_PITCH,
+    OIL_CRUDE,
+    OIL_PETROL_TEAL,
+    OIL_PITCH,
+    OIL_PETROL_VIOLET,
+    OIL_PETROL_STEEL,
+  ];
 
   for (let i = 0; i < segments; i++) {
     const angle = (i / segments) * Math.PI * 2;
-    const lobe = 0.84 + 0.15 * Math.sin(angle * 3 + 0.5) + 0.09 * Math.cos(angle * 5 - 0.7);
+    const lobe = 0.86 + 0.12 * Math.sin(angle * 3 + 0.5) + 0.08 * Math.cos(angle * 5 - 0.7);
+    const ripple = Math.sin(angle * 4 + 0.3) * 0.022;
     const r = baseR * lobe;
-    outer.push([Math.cos(angle) * r, 0.06, -Math.sin(angle) * r]);
-    inner.push([Math.cos(angle) * r * 0.58, 0.105, -Math.sin(angle) * r * 0.58]);
+    const cx = Math.cos(angle);
+    const cz = -Math.sin(angle);
+    inner.push([cx * r * 0.44, 0.118 + ripple, cz * r * 0.44]);
+    mid.push([cx * r * 0.78, 0.098 - ripple * 0.7, cz * r * 0.78]);
+    outer.push([cx * r, 0.062, cz * r]);
   }
 
   for (let i = 0; i < segments; i++) {
     const next = (i + 1) % segments;
     const innerColor = sheenPalette[i % sheenPalette.length]!;
-    const outerColor = i % 3 === 0 ? OIL_PURPLE : OIL_DARK;
-    builder.triangle(centerTop, inner[i]!, inner[next]!, innerColor);
-    builder.quad(inner[i]!, outer[i]!, outer[next]!, inner[next]!, outerColor);
+    const midColor = i % 4 === 0 ? OIL_PETROL_TEAL : i % 4 === 2 ? OIL_PETROL_VIOLET : OIL_PITCH;
+    const outerColor = i % 3 === 0 ? OIL_CRUDE : OIL_PITCH;
+    builder.triangle([0, 0.132, 0], inner[i]!, inner[next]!, innerColor);
+    builder.quad(inner[i]!, mid[i]!, mid[next]!, inner[next]!, midColor);
+    builder.quad(mid[i]!, outer[i]!, outer[next]!, mid[next]!, outerColor);
     // Thin bottom closure so the spill mesh is cleanly closed.
-    builder.triangle(centerBot, outer[next]!, outer[i]!, OIL_DARK);
+    builder.triangle([0, 0.006, 0], outer[next]!, outer[i]!, OIL_PITCH);
   }
   const geometry = builder.build();
   geometry.computeBoundingSphere();
@@ -211,15 +235,18 @@ export function oilSlickMaterial(): MeshStandardMaterial {
   return reflectSky(
     new MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.1,
-      metalness: 0.55,
-      emissive: "#4c1d95",
-      emissiveIntensity: 0.32,
+      roughness: 0.18,
+      metalness: 0.12,
+      emissive: "#000000",
+      emissiveIntensity: 0,
       flatShading: true,
       transparent: true,
-      opacity: 0.94,
+      opacity: 0.98,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     }),
-    REFLECTION.chrome,
+    0.18,
   );
 }
 
@@ -232,7 +259,7 @@ export function oilBubbleGeometry(): BufferGeometry {
   for (let i = 0; i < position.count; i += 3) {
     const cy = (position.getY(i) + position.getY(i + 1) + position.getY(i + 2)) / 3;
     const t = Math.max(0, Math.min(1, (cy + 0.36) / 0.72));
-    c.copy(OIL_BUBBLE_BOT).lerp(OIL_BUBBLE_TOP, t);
+    c.copy(OIL_DROP_BOT).lerp(OIL_DROP_TOP, t);
     for (let k = 0; k < 3; k++) c.toArray(colors, (i + k) * 3);
   }
   flat.setAttribute("color", new BufferAttribute(colors, 3));
@@ -244,13 +271,13 @@ export function oilBubbleMaterial(): MeshStandardMaterial {
   return reflectSky(
     new MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.08,
-      metalness: 0.45,
-      emissive: "#9333ea",
-      emissiveIntensity: 0.65,
+      roughness: 0.1,
+      metalness: 0.22,
+      emissive: "#100d18",
+      emissiveIntensity: 0.08,
       flatShading: true,
     }),
-    REFLECTION.chrome,
+    0.45,
   );
 }
 
@@ -606,4 +633,111 @@ export function quakeRockMaterials(): [MeshStandardMaterial, MeshStandardMateria
     REFLECTION.chrome,
   );
   return [rock, crystal];
+}
+
+// ---------------------------------------------------------------------------
+// 17. SUPER BUMPER (`superBumper`) — Front-180° inflatable neon bumper half-ring
+// ---------------------------------------------------------------------------
+
+const BUMPER_PINK = new Color("#ff2d95");
+const BUMPER_MAGENTA = new Color("#ff5cb8");
+const BUMPER_YELLOW = new Color("#fde047");
+const BUMPER_CREAM = new Color("#fef9c3");
+const BUMPER_CYAN = new Color("#67e8f9");
+
+export function superBumperGeometry(): BufferGeometry {
+  const body = new MeshBuilder();
+  const glow = new MeshBuilder();
+
+  // Snug ribbed inflatable neon bumper-car collar wrapping the front 180° nose & front fenders.
+  const centerX = 0.32;
+  const centerY = 0.58;
+  const rx = 2.15;
+  const rz = 1.26;
+  const arcSegs = 14;
+
+  const path: Point3[] = [[centerX - 0.42, centerY, -rz]];
+  const radii: [number, number][] = [[0.22, 0.2]];
+  for (let i = 0; i <= arcSegs; i++) {
+    const a = -Math.PI / 2 + (i / arcSegs) * Math.PI;
+    path.push([centerX + Math.cos(a) * rx, centerY, Math.sin(a) * rz]);
+    if (i % 2 === 1) {
+      // Pillowy inflated rib bulge
+      radii.push([0.33, 0.28]);
+    } else {
+      // Subtle seam pinch between inflated pillows
+      radii.push([0.25, 0.22]);
+    }
+  }
+  path.push([centerX - 0.42, centerY, rz]);
+  radii.push([0.22, 0.2]);
+
+  const rings = frameRings(path, radii, 8, new Vector3(0, 1, 0));
+  const totalSegs = path.length - 1;
+  const mid = totalSegs / 2;
+  body.tube(
+    rings,
+    (seg, side) => {
+      // Symmetric neon yellow racing stripes at the nose & front corners, hot-pink pillows between
+      const distFromMid = Math.abs(seg + 0.5 - mid);
+      if (distFromMid < 1.1) return side < 5 ? BUMPER_YELLOW : BUMPER_PINK;
+      if (distFromMid > 3.9 && distFromMid < 5.6) return BUMPER_YELLOW;
+      return seg % 2 === 0 ? BUMPER_PINK : BUMPER_MAGENTA;
+    },
+    { center: [centerX - 0.56, centerY, -rz], color: BUMPER_PINK },
+    { center: [centerX - 0.56, centerY, rz], color: BUMPER_PINK },
+  );
+
+  // Glowing front impact bumper strip hugging the outer leading face of the front arc.
+  const railSegs = 10;
+  const railSpan = Math.PI * 0.82;
+  const railPath: Point3[] = [];
+  const railRadii: [number, number][] = [];
+  for (let i = 0; i <= railSegs; i++) {
+    const a = -railSpan / 2 + (i / railSegs) * railSpan;
+    railPath.push([centerX + Math.cos(a) * (rx + 0.3), centerY + 0.04, Math.sin(a) * (rz + 0.3)]);
+    const endTaper = i === 0 || i === railSegs ? 0.045 : 0.07;
+    railRadii.push([endTaper, endTaper]);
+  }
+  const railRings = frameRings(railPath, railRadii, 4, new Vector3(0, 1, 0));
+  glow.tube(
+    railRings,
+    (seg) => (seg % 2 === 0 ? BUMPER_CREAM : BUMPER_CYAN),
+    { center: railPath[0]!, color: BUMPER_CYAN },
+    { center: railPath[railPath.length - 1]!, color: BUMPER_CYAN },
+  );
+
+  // Three glowing front impact studs at -38°, 0° (nose), +38° for instant arcade pop.
+  for (const deg of [-38, 0, 38]) {
+    const a = (deg * Math.PI) / 180;
+    const sx = centerX + Math.cos(a) * (rx + 0.36);
+    const sz = Math.sin(a) * (rz + 0.36);
+    const size = deg === 0 ? 0.19 : 0.15;
+    glow.octahedron(sx, centerY + 0.05, sz, size, size * 0.9, size, BUMPER_CREAM, BUMPER_YELLOW);
+  }
+
+  return mergeTwo(body, glow, "superBumper");
+}
+
+export function superBumperMaterials(): [MeshStandardMaterial, MeshStandardMaterial] {
+  const body = reflectSky(
+    new MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.2,
+      metalness: 0.16,
+      emissive: "#be185d",
+      emissiveIntensity: 0.45,
+      flatShading: true,
+    }),
+    REFLECTION.paint,
+  );
+  const glow = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.12,
+    metalness: 0.1,
+    emissive: "#facc15",
+    emissiveIntensity: 1.55,
+    flatShading: true,
+  });
+  return [body, glow];
 }

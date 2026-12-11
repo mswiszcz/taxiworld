@@ -444,8 +444,8 @@ export class BotPilot {
             (customer) => gap(customer.position, x, y) <= ITEMS.magnet.fareRadius,
           )
         );
-      case "shockwave":
-        return near(ITEMS.shockwave.radius);
+      case "superBumper":
+        return near(30, true);
       case "overdrive":
         return cab.fare !== null && (this.route?.remaining ?? 0) > TURBO_DISTANCE;
       case "vault":

@@ -167,7 +167,11 @@ export function cameraActors(
   const cos = Math.cos(cab.heading);
   const sin = Math.sin(cab.heading);
   const previewSpeed =
-    previewEffect === "midas" || previewEffect === "overdrive" || previewEffect === "rc"
+    previewEffect === "midas" ||
+    previewEffect === "overdrive" ||
+    previewEffect === "rc" ||
+    previewEffect === "oily" ||
+    previewEffect === "superBumper"
       ? 18
       : previewEffect === "driftStorm"
         ? 16
@@ -180,14 +184,14 @@ export function cameraActors(
           {
             id: 1,
             kind: "oilSlick",
-            x: cab.x - cos * 5.2 - sin * 2.4,
-            y: cab.y - sin * 5.2 + cos * 2.4,
+            x: cab.x + cos * 3.8 + sin * 3.6,
+            y: cab.y + sin * 3.8 - cos * 3.6,
           },
           {
             id: 2,
             kind: "rocketSpring",
-            x: cab.x - cos * 4.8 + sin * 2.4,
-            y: cab.y - sin * 4.8 - cos * 2.4,
+            x: cab.x - cos * 3.6 + sin * 2.4,
+            y: cab.y - sin * 3.6 - cos * 2.4,
           },
         ]
       : [];

@@ -1273,9 +1273,49 @@ export class Match {
         if (mine) this.audio.sound.blip(0.9);
         return;
       }
+      case "bumperPunt": {
+        const z = this.groundHeight2d(event.x, event.y);
+        this.scene?.effects.shockwave(event.x, z, -event.y, 6);
+        this.wordAtCab(event.victim, "superBumper", event.net);
+        if (mine) {
+          if (event.bonus > 0) {
+            hud.tip({
+              key: "smash",
+              title: "SUPER BUMPER",
+              value: `+${formatMoney(event.bonus)}`,
+              combo: 0,
+            });
+          }
+          this.scene?.camera.kick(0.28, 0.45);
+          this.audio.sound.pinball();
+        } else if (event.victim === this.selfNet) {
+          hud.toast("Super Bumped! Bouncy for 2s!", "bad");
+          this.scene?.camera.kick(0.4, 0.65);
+          this.audio.sound.pinball();
+        }
+        return;
+      }
+      case "ankleBite": {
+        this.wordAtCab(event.victim, "ankleBite", event.net);
+        if (mine) {
+          hud.tip({
+            key: "smash",
+            title: "ANKLE-BITE!",
+            value:
+              event.coins > 0
+                ? `+${formatMoney(event.money)} · +${event.coins}c`
+                : `+${formatMoney(event.money)}`,
+            combo: 0,
+          });
+          this.scene?.camera.kick(0.22, 0.35);
+          this.audio.sound.coin(2);
+        }
+        return;
+      }
       case "trapHit": {
         const z = this.groundHeight2d(event.x, event.y);
         this.scene?.effects.shockwave(event.x, z, -event.y, 7);
+        this.wordAtCab(event.net, event.trap, event.owner);
         if (event.owner === this.selfNet) {
           hud.tip({
             key: "trap",
@@ -1286,7 +1326,15 @@ export class Match {
           this.audio.sound.coin(2);
         }
         if (mine) {
+          hud.toast(
+            event.trap === "oilSlick"
+              ? "Oiled tyres! Super slippery!"
+              : "Rocket Spring! Launched forward!",
+            "bad",
+          );
           this.scene?.camera.kick(0.35, 0.55);
+          if (event.trap === "rocketSpring") this.audio.sound.cue("whoosh");
+          else this.audio.sound.impact("bump", 0.7);
         }
         return;
       }
@@ -1301,13 +1349,9 @@ export class Match {
         this.wordAtCab(event.net, event.cause, event.net);
         if (mine) {
           const message =
-            event.cause === "royalEscort"
-              ? "Royal Escort! Spun out."
-              : event.cause === "oilSlick"
-                ? "Oil Slick! Spun out."
-                : event.cause === "rocketSpring"
-                  ? "Rocket Spring! Launched!"
-                  : "Shockwave! Spun out.";
+            event.cause === "ankleBite"
+              ? "Ankle-Biter! Tripped by a Micro Cab!"
+              : "Royal Escort! Spun out.";
           hud.toast(message, "bad");
           this.shatterCombo(hud);
           hud.impulseSpeedo(-65);
@@ -1397,7 +1441,14 @@ export class Match {
         hud.shout({
           main: itemName(event.item).toUpperCase(),
           value: "ACTIVE!",
-          tag: event.item === "magnet" ? "DRIVE-BY PICKUPS" : tier.toUpperCase(),
+          tag:
+            event.item === "magnet"
+              ? "DRIVE-BY PICKUPS"
+              : event.item === "superBumper"
+                ? "FRONT 180° PUNT"
+                : event.item === "rc"
+                  ? "ANKLE-BITER"
+                  : tier.toUpperCase(),
           icon: itemIcon(event.item, "hud-shout-icon"),
           tone: `item-${tier}`,
           durationMs: 1800,
@@ -1412,6 +1463,8 @@ export class Match {
           this.predictor?.applyVault();
           this.scene?.camera.kick(0.35, 0.5);
           this.audio.sound.cue("whoosh");
+        } else if (event.item === "superBumper") {
+          this.audio.sound.pinball();
         } else if (event.item === "royalEscort") {
           this.audio.sound.cue("horn");
         } else if (event.item === "tubeExpress") {

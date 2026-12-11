@@ -384,16 +384,16 @@ export const POWER_SPEECH: Readonly<Record<ItemId, RoleSpeechPool>> = {
       "That magnet's stronger than my tea!",
     ],
   },
-  shockwave: {
+  superBumper: {
     driver: [
-      "Shockwave out — give me elbow room!",
-      "Boom! Instant London traffic clearance!",
-      "Clearing the roundabout in one blast!",
+      "Super Bumper inflated — boing out of my way!",
+      "Front bumper's hot — clear the roundabout!",
+      "Bumper-car rules on the Strand!",
     ],
     rider: [
-      "Blimey! Did we just blow the traffic sideways?!",
-      "Whoa — my hat nearly orbited Soho!",
-      "That's one way to beat the queue!",
+      "Whoa — did we just launch that cab into orbit?!",
+      "A giant neon bumper?! Love it, drive!",
+      "Boing! That's one way to clear the lane!",
     ],
   },
   overdrive: {
@@ -466,38 +466,38 @@ export const POWER_SPEECH: Readonly<Record<ItemId, RoleSpeechPool>> = {
   },
   rc: {
     driver: [
-      "Micro Cab! Fits through any gap!",
-      "Pocket-sized, full-sized hustle!",
-      "Watch me thread a needle!",
+      "Micro Cab! Ankle-biter mode engaged!",
+      "Pocket-sized menace — watch your shins!",
+      "Too tiny to catch, nasty enough to trip a bus!",
     ],
     rider: [
       "Why are the pigeons taller than us?!",
-      "The cab shrank in the rain!",
-      "Tiny cab, massive shortcut!",
+      "Did we just trip a double-decker?!",
+      "Tiny cab, massive bite!",
     ],
   },
   oilSlick: {
     driver: [
-      "Slippery surprise behind us!",
-      "Oil slick down — mind your tyres, mates!",
-      "Leaving a little grease for the tailgaters!",
+      "Crude oil down — enjoy the skating rink!",
+      "Oil slick out — greased tyres for miles!",
+      "Black gold behind us — mind your grip, mates!",
     ],
     rider: [
-      "Cheeky! Look at 'em spin in the mirror!",
+      "Look at 'em sliding sideways on oiled tyres!",
       "Bit slippery back there, innit?!",
       "Proper prankster behind the wheel!",
     ],
   },
   rocketSpring: {
     driver: [
-      "Spring trap armed — bon voyage!",
-      "Boing! Watch the kerb behind us!",
-      "Air-mail express for anyone tailgating!",
+      "Rocket Spring armed — bon voyage!",
+      "Mega spring down — air-mail express!",
+      "Launching anyone tailgating straight down the road!",
     ],
     rider: [
-      "Did you just drop a giant spring?!",
-      "Someone's about to visit the clouds!",
-      "Haha, sneaky trap, cabbie!",
+      "Did you just drop a giant launch pad?!",
+      "Someone's about to fly past the next junction!",
+      "Haha, sneaky launch trap, cabbie!",
     ],
   },
 };

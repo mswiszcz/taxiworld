@@ -8,8 +8,13 @@ import {
   KAIJU_MASS_FACTOR,
   KAIJU_RADIUS_FACTOR,
   LOW_GRAV_FACTOR,
+  OILY_BRAKING_FACTOR,
+  OILY_DRIFT_GRIP_FACTOR,
+  OILY_GRIP_FACTOR,
+  OILY_TURN_RATE_FACTOR,
   OVERDRIVE_ACCELERATION_FACTOR,
   OVERDRIVE_MAX_SPEED_FACTOR,
+  RC_GRIP_FACTOR,
   RC_RADIUS_FACTOR,
   RC_TURN_RATE_FACTOR,
   SIREN_PLOW_MASS_FACTOR,
@@ -18,8 +23,10 @@ import {
   SOAPY_DRIFT_GRIP_FACTOR,
   SOAPY_GRIP_FACTOR,
   SOAPY_TURN_RATE_FACTOR,
+  SUPER_BUMPER_MASS_FACTOR,
   addEffect,
   applyEffects,
+  inFrontArc,
   tickEffects,
   type ActiveEffect,
 } from "./effects.ts";
@@ -90,10 +97,33 @@ describe("applyEffects", () => {
       expect(kaiju.radius).toBeCloseTo(spec.radius * KAIJU_RADIUS_FACTOR);
     });
 
-    it("shrinks radius and sharpens turn rate for rc", () => {
+    it("shrinks radius and sharpens turn rate and grip for rc", () => {
       const { spec: rc } = under({ kind: "rc", remaining: 1 });
       expect(rc.radius).toBeCloseTo(spec.radius * RC_RADIUS_FACTOR);
       expect(rc.turnRate).toBeCloseTo(spec.turnRate * RC_TURN_RATE_FACTOR);
+      expect(rc.grip).toBeCloseTo(spec.grip * RC_GRIP_FACTOR);
+      expect(rc.driftGrip).toBeCloseTo(spec.driftGrip * RC_GRIP_FACTOR);
+    });
+
+    it("cuts grip deeper than soapy and overrides soapy when oily is active", () => {
+      const { spec: oily, input } = under(
+        { kind: "oily", remaining: 2 },
+        { kind: "soapy", remaining: 2 },
+      );
+      expect(oily.grip).toBeCloseTo(spec.grip * OILY_GRIP_FACTOR);
+      expect(oily.driftGrip).toBeCloseTo(spec.driftGrip * OILY_DRIFT_GRIP_FACTOR);
+      expect(oily.turnRate).toBeCloseTo(spec.turnRate * OILY_TURN_RATE_FACTOR);
+      expect(oily.braking).toBeCloseTo(spec.braking * OILY_BRAKING_FACTOR);
+      expect(oily.grip).toBeLessThan(spec.grip * SOAPY_GRIP_FACTOR);
+      expect(input.soapy).toBe(true);
+    });
+
+    it("boosts mass for superBumper and tests the front 180-degree arc", () => {
+      const { spec: bumper } = under({ kind: "superBumper", remaining: 3 });
+      expect(bumper.mass).toBe(spec.mass * SUPER_BUMPER_MASS_FACTOR);
+      expect(inFrontArc(0, 0, 0, 5, 0)).toBe(true);
+      expect(inFrontArc(0, 0, 0, 0, 5)).toBe(true);
+      expect(inFrontArc(0, 0, 0, -1, 0)).toBe(false);
     });
 
     it("cuts grip deeply and enables soapy glide for soapy", () => {

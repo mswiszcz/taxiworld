@@ -126,25 +126,25 @@ describe("poaching", () => {
     });
   });
 
-  describe("when released onto the street (shockwave or busy attacker)", () => {
-    it("drops them 4 m from the carrier on a shockwave", () => {
-      const { sim, attacker, victim } = duel();
-      park(attacker, [-20, 0]);
-      park(victim, [0, 0]);
-      sim.shockwave(attacker);
-      const [customer] = sim.customers.all.slice(-1);
-      const gap = Math.hypot(
-        customer!.position[0] - victim.car.x,
-        customer!.position[1] - victim.car.y,
-      );
+  describe("when released onto the street (busy attacker)", () => {
+    function fillSeats(sim: Simulation, cab: Cab) {
+      const active = carrying(sim, cab);
+      cab.fareQueue.push({ ...active, customerId: active.customerId + 100 });
+      cab.fareQueue.push({ ...active, customerId: active.customerId + 101 });
+    }
+
+    it("drops them 4 m from the carrier when the attacker's seats are full", () => {
+      const { sim, attacker, victim } = vipDuel();
+      fillSeats(sim, attacker);
+      const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
+      const customer = sim.customers.all.find((c) => c.id === poach!.customerId)!;
+      const gap = Math.hypot(customer.position[0], customer.position[1]);
       expect(gap).toBeCloseTo(POACH.jumpOutDistance, 0);
     });
 
     it("keeps destination and fare time when attacker has all seats full", () => {
       const { sim, attacker, victim, fare } = vipDuel();
-      const active = carrying(sim, attacker);
-      attacker.fareQueue.push({ ...active, customerId: active.customerId + 100 });
-      attacker.fareQueue.push({ ...active, customerId: active.customerId + 101 });
+      fillSeats(sim, attacker);
       const timeLeft = fare.timeLeft;
       const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
       expect(poach!.instant).toBeUndefined();
@@ -153,15 +153,14 @@ describe("poaching", () => {
       expect(customer.carried).toEqual({ timeLimit: fare.timeLimit, timeLeft });
     });
 
-    it("reserves the passenger for 1.5 s after a shockwave", () => {
-      const { sim, attacker, victim } = duel();
+    it("reserves the released passenger for 1.5 s before another rival can claim them", () => {
+      const { sim, attacker, victim } = vipDuel();
       const rival = join(sim, "rival");
-      park(attacker, [-20, 0]);
-      park(victim, [0, 0]);
-      sim.shockwave(attacker);
-      sim.step();
-      const customer = sim.customers.all.at(-1)!;
+      fillSeats(sim, attacker);
+      const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
+      const customer = sim.customers.all.find((c) => c.id === poach!.customerId)!;
       park(victim, [-300, 300]);
+      park(attacker, [-300, -300]);
       rival.fare = null;
       park(rival, [customer.position[0], customer.position[1] + PICKUP_RADIUS - 1]);
       expect(ofKind(run(sim, POACH.prioritySeconds - 0.2), "pickup")).toEqual([]);
@@ -171,7 +170,7 @@ describe("poaching", () => {
           net: rival.net,
           customerId: customer.id,
           destination: rival.fare!.destinationIndex,
-          passenger: "regular",
+          passenger: "vip",
           stops: 1,
         },
       ]);
@@ -179,9 +178,7 @@ describe("poaching", () => {
 
     it("lets a full attacker pick up first after emptying their cab", () => {
       const { sim, attacker, victim } = vipDuel();
-      const active = carrying(sim, attacker);
-      attacker.fareQueue.push({ ...active, customerId: active.customerId + 100 });
-      attacker.fareQueue.push({ ...active, customerId: active.customerId + 101 });
+      fillSeats(sim, attacker);
       const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
       const customer = sim.customers.all.find((c) => c.id === poach!.customerId)!;
       attacker.fare = null;
@@ -283,14 +280,6 @@ describe("poaching", () => {
       expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toHaveLength(poaches);
     });
 
-    it("lets a shockwave after the short immunity", () => {
-      const { sim, attacker, victim } = vipDuel(VIP.pickupImmunitySeconds + 0.5);
-      park(attacker, [-10, 0]);
-      park(victim, [0, 0]);
-      sim.shockwave(attacker);
-      expect(victim.fare).toBeNull();
-    });
-
     it("still respects juggernaut immunity", () => {
       const { sim, attacker, victim } = vipDuel();
       victim.effects.push({ kind: "juggernaut", remaining: 3 });
@@ -347,7 +336,7 @@ describe("poaching", () => {
       expect(attacker.fare!.timeLeft).toBeCloseTo(fare.timeLeft - TICK_DT);
     });
 
-    it("also keeps unpaid legs when released via shockwave", () => {
+    it("also keeps unpaid legs when released onto the street by a full attacker", () => {
       const leg: Leg = {
         destination: buildTestCity().landmarks[1]!,
         destinationIndex: 1,
@@ -355,10 +344,13 @@ describe("poaching", () => {
       };
       const { sim, attacker, victim, fare } = duel();
       Object.assign(fare, { passenger: "group", later: [leg] });
-      park(attacker, [-10, 0]);
-      park(victim, [0, 0]);
-      sim.shockwave(attacker);
-      const released = sim.customers.all.at(-1)!;
+      victim.money = 100;
+      sim.step();
+      const active = carrying(sim, attacker);
+      attacker.fareQueue.push({ ...active, customerId: active.customerId + 100 });
+      attacker.fareQueue.push({ ...active, customerId: active.customerId + 101 });
+      const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
+      const released = sim.customers.all.find((c) => c.id === poach!.customerId)!;
       expect(released).toMatchObject({
         passenger: "group",
         later: [leg],
@@ -475,11 +467,6 @@ describe("poaching", () => {
       const ramEvents = sim.step();
       expect(ofKind(ramEvents, "poach")).toEqual([]);
       expect(ofKind(ramEvents, "shakedown")).toEqual([]);
-      expect(victim.fare).not.toBeNull();
-
-      // Shockwave poach is blocked
-      park(attacker, [victim.car.x - 10, victim.car.y]);
-      sim.shockwave(attacker);
       expect(victim.fare).not.toBeNull();
 
       // Drift Storm arc shakedown is blocked

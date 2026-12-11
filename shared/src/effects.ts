@@ -19,6 +19,8 @@ export const EFFECT_KINDS = [
   "hyper",
   "hyperGrip",
   "lowGrav",
+  "superBumper",
+  "oily",
 ] as const;
 export type EffectKind = (typeof EFFECT_KINDS)[number];
 
@@ -28,6 +30,8 @@ export interface ActiveEffect {
 }
 
 export const DOUBLE_DECKER_MASS_FACTOR = 4;
+export const HEAVY_TRAFFIC_FLING_SPEED = 32;
+export const SUPER_BUMPER_MASS_FACTOR = 3;
 export const OVERDRIVE_MAX_SPEED_FACTOR = 1.45;
 export const OVERDRIVE_ACCELERATION_FACTOR = 2.2;
 export const SPIN_STEER_HZ = 1.5;
@@ -36,13 +40,18 @@ export const KAIJU_RADIUS_FACTOR = 1.4;
 export const KAIJU_VISUAL_SCALE = 1.85;
 export const RC_RADIUS_FACTOR = 0.6;
 export const RC_VISUAL_SCALE = 0.5;
-export const RC_TURN_RATE_FACTOR = 1.35;
-export const RC_ACCEL_FACTOR = 1.3;
-export const RC_MAX_SPEED_FACTOR = 1.08;
+export const RC_TURN_RATE_FACTOR = 1.55;
+export const RC_ACCEL_FACTOR = 1.55;
+export const RC_MAX_SPEED_FACTOR = 1.15;
+export const RC_GRIP_FACTOR = 1.5;
 export const SOAPY_GRIP_FACTOR = 0.08;
 export const SOAPY_DRIFT_GRIP_FACTOR = 0.1;
 export const SOAPY_TURN_RATE_FACTOR = 1.35;
 export const SOAPY_BRAKING_FACTOR = 0.45;
+export const OILY_GRIP_FACTOR = 0.05;
+export const OILY_DRIFT_GRIP_FACTOR = 0.06;
+export const OILY_TURN_RATE_FACTOR = 1.5;
+export const OILY_BRAKING_FACTOR = 0.3;
 export const SIREN_PLOW_MASS_FACTOR = 2.5;
 export const SIREN_PLOW_SPEED_FACTOR = 1.15;
 export const SIREN_PLOW_ACCEL_FACTOR = 1.25;
@@ -78,6 +87,7 @@ export function applyEffects(
     modified.acceleration *= OVERDRIVE_ACCELERATION_FACTOR;
   }
   if (hasEffect(effects, "juggernaut")) modified.mass *= DOUBLE_DECKER_MASS_FACTOR;
+  if (hasEffect(effects, "superBumper")) modified.mass *= SUPER_BUMPER_MASS_FACTOR;
   if (hasEffect(effects, "kaiju")) {
     modified.mass *= KAIJU_MASS_FACTOR;
     modified.radius *= KAIJU_RADIUS_FACTOR;
@@ -87,8 +97,16 @@ export function applyEffects(
     modified.turnRate *= RC_TURN_RATE_FACTOR;
     modified.acceleration *= RC_ACCEL_FACTOR;
     modified.maxSpeed *= RC_MAX_SPEED_FACTOR;
+    modified.grip *= RC_GRIP_FACTOR;
+    modified.driftGrip *= RC_GRIP_FACTOR;
   }
-  if (hasEffect(effects, "soapy")) {
+  if (hasEffect(effects, "oily")) {
+    modified.grip *= OILY_GRIP_FACTOR;
+    modified.driftGrip *= OILY_DRIFT_GRIP_FACTOR;
+    modified.turnRate *= OILY_TURN_RATE_FACTOR;
+    modified.braking *= OILY_BRAKING_FACTOR;
+    driven = { ...driven, soapy: true };
+  } else if (hasEffect(effects, "soapy")) {
     modified.grip *= SOAPY_GRIP_FACTOR;
     modified.driftGrip *= SOAPY_DRIFT_GRIP_FACTOR;
     modified.turnRate *= SOAPY_TURN_RATE_FACTOR;
@@ -146,4 +164,15 @@ export function addEffect(effects: ActiveEffect[], kind: EffectKind, seconds: nu
   const current = effects.find((effect) => effect.kind === kind);
   if (current) current.remaining = Math.max(current.remaining, seconds);
   else effects.push({ kind, remaining: seconds });
+}
+
+/** Returns true when `(targetX, targetY)` lies within the cab's front 180-degree half-circle arc. */
+export function inFrontArc(
+  originX: number,
+  originY: number,
+  heading: number,
+  targetX: number,
+  targetY: number,
+): boolean {
+  return (targetX - originX) * Math.cos(heading) + (targetY - originY) * Math.sin(heading) >= 0;
 }
