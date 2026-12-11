@@ -1,0 +1,2362 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Taxiworld End-Round Prototype 2 — Trophy Polaroid Stage</title>
+    <style>
+      @font-face {
+        font-display: swap;
+        font-family: "Lilita One";
+        font-style: normal;
+        font-weight: 400;
+        src:
+          url("../public/fonts/lilita-one-latin.woff2") format("woff2"),
+          url("/fonts/lilita-one-latin.woff2") format("woff2");
+      }
+
+      :root {
+        --ink: #161518;
+        --ink-soft: #4c4640;
+        --white: #ffffff;
+        --paper: #fffdf7;
+        --paper-warm: #f3e8d2;
+        --asphalt: #1b1a1d;
+        --asphalt-hi: #2b292e;
+        --asphalt-line: #3d3940;
+        --cream: #fff7e6;
+        --crimson: #e2231a;
+        --crimson-dark: #ae1710;
+        --taxi: #ffc42e;
+        --taxi-bright: #ffe169;
+        --taxi-shade: #d99400;
+        --orange: #ff6b00;
+        --orange-deep: #cc4c00;
+        --cash-dark: #15803d;
+        --cash-bright: #2ee66b;
+        --cash-deep: #16a34a;
+        --silver: #e2e8f0;
+        --bronze: #f59e0b;
+        --display: "Lilita One", "Arial Black", system-ui, sans-serif;
+        --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      ::selection {
+        background: var(--taxi);
+        color: var(--ink);
+      }
+
+      :focus-visible {
+        outline: 3px solid var(--taxi);
+        outline-offset: 2px;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: #121114;
+        color: var(--cream);
+        font: 15px/1.35 var(--body);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .stroked {
+        -webkit-text-stroke: var(--stroke, 0.14em) var(--ink);
+        paint-order: stroke fill;
+        text-shadow: 0 0.08em 0 var(--ink);
+      }
+
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .viewport-shell {
+        display: grid;
+        height: 100%;
+        place-items: center;
+        width: 100%;
+        background: radial-gradient(circle at 50% 42%, #292626, #100f12 76%);
+      }
+
+      .stage {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #2b2826;
+        transition:
+          width 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+          height 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+          border-radius 0.25s ease;
+      }
+
+      .stage.is-mobile {
+        width: min(844px, 96vw);
+        height: min(390px, 88vh);
+        border: 4px solid var(--ink);
+        border-radius: 20px;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72);
+      }
+
+      .stage-bg {
+        position: absolute;
+        inset: 0;
+        background: url("./assets/westminster-stage.jpg") 50% 44% / cover no-repeat;
+        transform: scale(1.01);
+        transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .stage[data-bg="street"] .stage-bg {
+        background-image: url("./assets/london-street.jpg");
+      }
+
+      /* Warm sunlit vignette only at bottom edge so bottom bar sits cleanly without dark blue mud */
+      .stage-shade {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          linear-gradient(180deg, rgba(22, 21, 24, 0.34) 0%, transparent 18%),
+          linear-gradient(
+            0deg,
+            rgba(22, 21, 24, 0.62) 0%,
+            rgba(22, 21, 24, 0.12) 26%,
+            transparent 44%
+          );
+      }
+
+      /* 3D safe-zone guides */
+      .stage-guides {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        display: none;
+        z-index: 4;
+      }
+
+      .stage.show-guides .stage-guides {
+        display: block;
+      }
+
+      .guide-zone {
+        position: absolute;
+        border: 2.5px dashed var(--taxi);
+        border-radius: 14px;
+        background: rgba(255, 196, 46, 0.1);
+        display: grid;
+        place-items: center;
+        font: 800 11px/1.2 var(--body);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--taxi-bright);
+        text-shadow: 0 1px 3px #000;
+      }
+
+      .guide-podium {
+        left: 28%;
+        top: 16%;
+        width: 44%;
+        height: 54%;
+      }
+
+      .guide-bigben {
+        left: 44%;
+        top: 4%;
+        width: 14%;
+        height: 36%;
+        border-color: var(--cash-bright);
+        background: rgba(46, 230, 107, 0.1);
+        color: var(--cash-bright);
+      }
+
+      /* ── FLYOVER PHASE (Warm Taxi-Yellow Drone Camera Viewfinder) ── */
+      .flyover-layer {
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+        pointer-events: none;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 20px 24px 26px;
+        opacity: 0;
+        transition: opacity 0.28s ease;
+      }
+
+      .stage[data-phase="flyover"] .flyover-layer {
+        opacity: 1;
+      }
+
+      .stage[data-phase="flyover"] .results-layer {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .viewfinder-corners {
+        position: absolute;
+        inset: 18px;
+        pointer-events: none;
+      }
+
+      .vf-corner {
+        position: absolute;
+        width: 34px;
+        height: 34px;
+        border: 4px solid var(--taxi);
+        filter: drop-shadow(0 2px 0 var(--ink));
+      }
+
+      .vf-tl {
+        top: 0;
+        left: 0;
+        border-right: 0;
+        border-bottom: 0;
+        border-radius: 8px 0 0 0;
+      }
+      .vf-tr {
+        top: 0;
+        right: 0;
+        border-left: 0;
+        border-bottom: 0;
+        border-radius: 0 8px 0 0;
+      }
+      .vf-bl {
+        bottom: 0;
+        left: 0;
+        border-right: 0;
+        border-top: 0;
+        border-radius: 0 0 0 8px;
+      }
+      .vf-br {
+        bottom: 0;
+        right: 0;
+        border-left: 0;
+        border-top: 0;
+        border-radius: 0 0 8px 0;
+      }
+
+      .flyover-top {
+        display: flex;
+        justify-content: flex-start;
+        align-items: center;
+      }
+
+      .live-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--asphalt);
+        border: 3px solid var(--ink);
+        border-radius: 999px;
+        padding: 6px 14px;
+        box-shadow: 0 4px 0 var(--ink);
+        font: 800 12px/1 var(--body);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--cream);
+      }
+
+      .live-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--crimson);
+        box-shadow: 0 0 0 2px var(--white);
+        animation: pulse-dot 1s ease-in-out infinite;
+      }
+
+      @keyframes pulse-dot {
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.5;
+          transform: scale(0.84);
+        }
+      }
+
+      .flyover-bottom {
+        display: flex;
+        justify-content: center;
+      }
+
+      .flyover-plate {
+        display: inline-flex;
+        align-items: center;
+        gap: 14px;
+        background: var(--taxi);
+        border: 4px solid var(--ink);
+        border-radius: 14px;
+        padding: 10px 22px;
+        box-shadow: 0 6px 0 var(--ink);
+        transform: skewX(-6deg);
+      }
+
+      .flyover-plate > * {
+        transform: skewX(6deg);
+      }
+
+      .flyover-title {
+        font: italic 400 clamp(22px, 3vw, 32px) / 1 var(--display);
+        color: var(--ink);
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+      }
+
+      .flyover-rank {
+        background: var(--crimson);
+        color: var(--white);
+        border: 3px solid var(--ink);
+        border-radius: 10px;
+        padding: 4px 12px;
+        font: italic 400 clamp(20px, 2.4vw, 28px) / 1 var(--display);
+        box-shadow: 0 3px 0 var(--ink);
+      }
+
+      /* ── RESULTS LAYER ── */
+      .results-layer {
+        position: absolute;
+        inset: 0;
+        z-index: 12;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 14px 18px 14px;
+        gap: 10px;
+        transition: opacity 0.25s ease;
+      }
+
+      /* Top Center Podium Banner */
+      .top-band {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 7px;
+        pointer-events: none;
+        z-index: 15;
+      }
+
+      .podium-strip {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        pointer-events: auto;
+      }
+
+      .podium-strip[hidden] {
+        display: none;
+      }
+
+      .podium-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--asphalt);
+        border: 3px solid var(--ink);
+        border-radius: 999px;
+        padding: 5px 13px 5px 7px;
+        box-shadow: 0 4px 0 var(--ink);
+        color: var(--cream);
+        font: 800 13px/1 var(--body);
+      }
+
+      .podium-pill.is-self {
+        background: var(--taxi);
+        color: var(--ink);
+        transform: scale(1.06);
+      }
+
+      .podium-rank {
+        display: inline-grid;
+        place-items: center;
+        min-width: 30px;
+        height: 22px;
+        padding: 0 6px;
+        border-radius: 999px;
+        border: 2px solid var(--ink);
+        font: italic 400 13px/1 var(--display);
+        color: var(--ink);
+      }
+
+      .podium-pill.is-r1 .podium-rank {
+        background: var(--taxi-bright);
+      }
+      .podium-pill.is-r2 .podium-rank {
+        background: var(--silver);
+      }
+      .podium-pill.is-r3 .podium-rank {
+        background: var(--bronze);
+      }
+      .podium-pill.is-self .podium-rank {
+        background: var(--crimson);
+        color: var(--white);
+      }
+
+      .podium-cash {
+        color: var(--cash-bright);
+        font-weight: 800;
+      }
+
+      .podium-pill.is-self .podium-cash {
+        color: var(--cash-dark);
+      }
+
+      .callout-banner {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 16px;
+        border: 3px solid var(--ink);
+        border-radius: 999px;
+        box-shadow: 0 4px 0 var(--ink);
+        background: var(--cream);
+        color: var(--ink);
+        font: 800 13px/1.1 var(--body);
+        letter-spacing: 0.02em;
+        pointer-events: auto;
+      }
+
+      .callout-banner[data-tone="best"] {
+        background: var(--taxi);
+        color: var(--ink);
+      }
+      .callout-banner[data-tone="tier"] {
+        background: var(--orange);
+        color: var(--white);
+      }
+      .callout-banner[data-tone="near"] {
+        background: var(--cream);
+        color: var(--ink);
+      }
+
+      .callout-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--crimson);
+        border: 2px solid var(--ink);
+        flex-shrink: 0;
+      }
+
+      /* ── MIDDLE HERO STAGE: TWO GIANT FRAMING POLAROIDS AROUND OPEN 3D PODIUM ── */
+      .polaroid-arena {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 6px;
+        pointer-events: none;
+      }
+
+      .polaroid-slot {
+        position: relative;
+        pointer-events: auto;
+        width: clamp(248px, 26vw, 336px);
+        max-height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+
+      .polaroid-slot[hidden] {
+        display: none;
+      }
+
+      .polaroid-card {
+        position: relative;
+        appearance: none;
+        width: 100%;
+        background: var(--paper);
+        border: 4px solid var(--ink);
+        border-radius: 12px;
+        padding: 11px 11px 13px;
+        box-shadow:
+          0 10px 0 var(--ink),
+          0 20px 36px rgba(0, 0, 0, 0.45);
+        text-align: left;
+        cursor: pointer;
+        transition:
+          transform 0.22s cubic-bezier(0.2, 1.5, 0.35, 1),
+          box-shadow 0.2s ease;
+      }
+
+      .polaroid-slot.is-left .polaroid-card {
+        transform: rotate(-3.4deg);
+      }
+
+      .polaroid-slot.is-right .polaroid-card {
+        transform: rotate(3.2deg);
+      }
+
+      .polaroid-card:hover {
+        transform: rotate(0deg) translateY(-6px) scale(1.03) !important;
+        box-shadow:
+          0 14px 0 var(--ink),
+          0 26px 44px rgba(0, 0, 0, 0.52);
+        z-index: 25;
+      }
+
+      /* Physical Masking Tape Strip on Top Edge */
+      .tape-strip {
+        position: absolute;
+        top: -13px;
+        left: 50%;
+        transform: translateX(-50%) rotate(-2deg);
+        padding: 3px 14px;
+        border: 2.5px solid var(--ink);
+        border-radius: 4px;
+        font: 900 10.5px/1.1 var(--body);
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        box-shadow: 0 2px 0 var(--ink);
+        white-space: nowrap;
+        z-index: 4;
+      }
+
+      .tape-strip.is-red {
+        background: var(--crimson);
+        color: var(--white);
+      }
+
+      .tape-strip.is-taxi {
+        background: var(--taxi);
+        color: var(--ink);
+        transform: translateX(-50%) rotate(2.5deg);
+      }
+
+      .polaroid-frame {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 10;
+        border: 3px solid var(--ink);
+        border-radius: 6px;
+        overflow: hidden;
+        background: #222;
+      }
+
+      .polaroid-frame img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+
+      .photo-sticker {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        padding: 4px 10px;
+        border: 2.5px solid var(--ink);
+        border-radius: 7px;
+        box-shadow: 0 3px 0 var(--ink);
+        font: italic 400 17px/1 var(--display);
+        letter-spacing: 0.03em;
+        transform: rotate(3deg);
+      }
+
+      .photo-sticker.is-speed {
+        background: var(--crimson);
+        color: var(--white);
+      }
+
+      .photo-sticker.is-post {
+        background: var(--cash-bright);
+        color: var(--ink);
+        transform: rotate(-3deg);
+      }
+
+      .zoom-hint {
+        position: absolute;
+        bottom: 7px;
+        left: 7px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 7px;
+        border-radius: 6px;
+        background: rgba(22, 21, 24, 0.86);
+        border: 1.5px solid var(--paper);
+        color: var(--paper);
+        font: 800 10px/1 var(--body);
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+
+      .polaroid-foot {
+        padding-top: 9px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .polaroid-slot.is-left .polaroid-foot {
+        padding-right: 76px;
+      }
+
+      .polaroid-title {
+        font: italic 400 clamp(19px, 1.9vw, 24px) / 1 var(--display);
+        letter-spacing: 0.02em;
+        color: var(--ink);
+        text-transform: uppercase;
+      }
+
+      .polaroid-slot.is-left .polaroid-title {
+        color: var(--crimson-dark);
+      }
+
+      .polaroid-sub {
+        font: 800 11px/1.15 var(--body);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--ink-soft);
+      }
+
+      /* Slammed Rotating-Sunburst Licence Grade Medallion */
+      .grade-medallion {
+        position: absolute;
+        right: -28px;
+        bottom: -24px;
+        width: 106px;
+        height: 106px;
+        z-index: 28;
+        display: grid;
+        place-items: center;
+        pointer-events: none;
+      }
+
+      .grade-burst {
+        position: absolute;
+        inset: -12px;
+        border-radius: 50%;
+        background: repeating-conic-gradient(
+          from 0deg,
+          var(--taxi) 0deg 15deg,
+          transparent 15deg 30deg
+        );
+        opacity: 0.92;
+        animation: spin-slow 16s linear infinite;
+        filter: drop-shadow(0 0 2px var(--ink));
+      }
+
+      @keyframes spin-slow {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .grade-disc {
+        position: relative;
+        width: 92px;
+        height: 92px;
+        border-radius: 50%;
+        background: var(--asphalt);
+        border: 4px solid var(--ink);
+        box-shadow:
+          0 0 0 3px var(--taxi),
+          0 0 0 6px var(--ink),
+          0 6px 0 4px var(--ink);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        transform: rotate(-8deg);
+      }
+
+      .grade-letter {
+        --stroke: 0.1em;
+        font: italic 400 58px/0.82 var(--display);
+        color: var(--cash-bright);
+      }
+
+      .grade-letter[data-grade="S"] {
+        color: var(--taxi-bright);
+      }
+      .grade-letter[data-grade="A"] {
+        color: var(--cash-bright);
+      }
+      .grade-letter[data-grade="B"] {
+        color: var(--cream);
+      }
+      .grade-letter[data-grade="C"] {
+        color: var(--taxi);
+      }
+      .grade-letter[data-grade="D"] {
+        color: var(--orange);
+      }
+
+      .grade-lbl {
+        font: 900 9px/1 var(--body);
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--taxi);
+        margin-top: 2px;
+      }
+
+      /* Challenge Sticker pinned below right Polaroid */
+      .challenge-sticker {
+        margin-top: 10px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        background: var(--cash-bright);
+        color: var(--ink);
+        border: 3px solid var(--ink);
+        border-radius: 999px;
+        box-shadow: 0 4px 0 var(--ink);
+        font: 800 12px/1 var(--body);
+        transform: rotate(-1.5deg);
+      }
+
+      .challenge-sticker[hidden] {
+        display: none;
+      }
+
+      /* Docked Grade badge when Photos are turned Off */
+      .dock-grade {
+        display: none;
+        width: 58px;
+        height: 58px;
+        border-radius: 50%;
+        background: var(--taxi);
+        border: 3px solid var(--ink);
+        box-shadow: 0 4px 0 var(--ink);
+        flex-shrink: 0;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .stage.no-photos .dock-grade {
+        display: flex;
+      }
+
+      .dock-grade-letter {
+        --stroke: 0.1em;
+        font: italic 400 34px/0.85 var(--display);
+        color: var(--white);
+      }
+
+      .dock-grade-lbl {
+        font: 900 8px/1 var(--body);
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--ink);
+      }
+
+      /* ── BOTTOM CHUNKY TAXI-CHECKER ARCADE BAR (Warm Charcoal + Taxi Yellow, ZERO BLUE) ── */
+      .bottom-dock {
+        position: relative;
+        z-index: 20;
+        background: var(--asphalt);
+        border: 4px solid var(--ink);
+        border-radius: 18px;
+        box-shadow:
+          0 8px 0 var(--ink),
+          0 16px 34px rgba(0, 0, 0, 0.55);
+        overflow: hidden;
+      }
+
+      .checker-rail {
+        height: 12px;
+        width: 100%;
+        background: repeating-linear-gradient(90deg, var(--taxi) 0 18px, var(--ink) 18px 36px);
+        border-bottom: 3px solid var(--ink);
+      }
+
+      .dock-grid {
+        display: grid;
+        grid-template-columns: auto minmax(260px, 1fr) auto;
+        align-items: center;
+        gap: 18px;
+        padding: 12px 18px 13px;
+      }
+
+      /* Left: Shift Title + Giant Cash Counter */
+      .dock-score {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding-right: 16px;
+        border-right: 1px solid var(--asphalt-line);
+      }
+
+      .score-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .title-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .shift-title {
+        margin: 0;
+        font: italic 400 clamp(21px, 2vw, 26px) / 1 var(--display);
+        color: var(--taxi-bright);
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+
+      .rank-chip {
+        background: var(--crimson);
+        color: var(--white);
+        border: 2px solid var(--ink);
+        border-radius: 7px;
+        padding: 3px 8px;
+        font: italic 400 15px/1 var(--display);
+        white-space: nowrap;
+      }
+
+      .rank-chip.is-off-podium {
+        background: var(--asphalt-hi);
+        color: var(--cream);
+      }
+
+      .money-big {
+        --stroke: 0.09em;
+        font: italic 400 clamp(38px, 3.8vw, 50px) / 0.92 var(--display);
+        color: var(--cash-bright);
+        white-space: nowrap;
+      }
+
+      /* Center: Stats + Next Cab Goal + Notice */
+      .dock-mid {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .stat-strip {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .stat-chip {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 5px;
+        background: var(--asphalt-hi);
+        border: 2px solid var(--ink);
+        border-radius: 9px;
+        padding: 4px 10px;
+      }
+
+      .stat-val {
+        font: italic 400 20px/1 var(--display);
+        color: var(--cream);
+      }
+
+      .stat-val.is-coins {
+        color: var(--taxi-bright);
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .stat-lbl {
+        font: 800 10px/1 var(--body);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #c7bfb3;
+      }
+
+      .rep-pill {
+        background: var(--cream);
+        color: var(--ink);
+        border: 2px solid var(--ink);
+        border-radius: 8px;
+        padding: 4px 9px;
+        font: 900 11px/1 var(--body);
+        white-space: nowrap;
+      }
+
+      .medal-strip {
+        display: inline-flex;
+        gap: 5px;
+      }
+
+      .medal-strip[hidden] {
+        display: none;
+      }
+
+      .medal-pill {
+        background: var(--asphalt-hi);
+        border: 2px solid var(--ink);
+        border-radius: 6px;
+        padding: 3px 8px;
+        font: italic 400 12px/1 var(--display);
+        text-transform: uppercase;
+        color: #c7bfb3;
+      }
+
+      .medal-pill.is-earned {
+        background: var(--taxi);
+        color: var(--ink);
+      }
+      .medal-pill.is-new {
+        background: var(--cash-bright);
+        color: var(--ink);
+      }
+
+      .goal-block {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .goal-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        font: 800 12px/1.1 var(--body);
+        color: var(--cream);
+      }
+
+      .goal-meta {
+        color: var(--taxi-bright);
+      }
+
+      .goal-block.is-ready .goal-head,
+      .goal-block.is-ready .goal-meta {
+        color: var(--cash-bright);
+      }
+
+      .goal-track {
+        height: 11px;
+        border-radius: 999px;
+        background: #100f12;
+        border: 2px solid var(--ink);
+        overflow: hidden;
+      }
+
+      .goal-fill {
+        display: block;
+        height: 100%;
+        width: 100%;
+        background: linear-gradient(90deg, var(--taxi), var(--orange));
+        transform-origin: left center;
+        transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .goal-block.is-ready .goal-fill {
+        background: var(--cash-bright);
+      }
+
+      .dock-foot-line {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .footnote {
+        margin: 0;
+        font: 700 11px/1.15 var(--body);
+        color: #b7afa4;
+      }
+
+      .notice-inline {
+        margin: 0;
+        padding: 3px 9px;
+        border-radius: 7px;
+        background: var(--cash-bright);
+        color: var(--ink);
+        border: 2px solid var(--ink);
+        font: 900 11px/1.15 var(--body);
+      }
+
+      .notice-inline:empty {
+        display: none;
+      }
+
+      /* Right: Action Cluster */
+      .dock-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        min-width: 274px;
+      }
+
+      .btn {
+        appearance: none;
+        border: 3px solid var(--ink);
+        border-radius: 12px;
+        cursor: pointer;
+        font: italic 400 20px/1 var(--display);
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 11px 16px;
+        box-shadow: 0 5px 0 var(--ink);
+        transition:
+          transform 0.1s ease,
+          box-shadow 0.1s ease;
+        white-space: nowrap;
+      }
+
+      .btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 7px 0 var(--ink);
+      }
+
+      .btn:active {
+        transform: translateY(3px);
+        box-shadow: 0 2px 0 var(--ink);
+      }
+
+      .btn-primary {
+        background: var(--taxi);
+        color: var(--ink);
+        font-size: 24px;
+        padding: 12px 18px;
+      }
+
+      .keycap {
+        font: 900 10px/1 var(--body);
+        background: var(--ink);
+        color: var(--taxi-bright);
+        padding: 4px 7px;
+        border-radius: 5px;
+        letter-spacing: 0.06em;
+      }
+
+      .action-sub {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 7px;
+      }
+
+      .action-sub.is-solo {
+        grid-template-columns: 1fr;
+      }
+
+      .btn-reward {
+        background: var(--orange);
+        color: var(--white);
+        font-size: 15px;
+        padding: 9px 12px;
+      }
+
+      .btn-garage {
+        background: var(--cream);
+        color: var(--ink);
+        font-size: 15px;
+        padding: 9px 14px;
+      }
+
+      /* Entrance choreography */
+      .stage.is-animating .polaroid-slot.is-left {
+        animation: slam-left 0.42s cubic-bezier(0.2, 1.45, 0.35, 1) both;
+      }
+
+      .stage.is-animating .polaroid-slot.is-right {
+        animation: slam-right 0.46s 0.08s cubic-bezier(0.2, 1.45, 0.35, 1) both;
+      }
+
+      .stage.is-animating .grade-medallion {
+        animation: stamp-in 0.38s 0.28s cubic-bezier(0.2, 1.6, 0.35, 1) both;
+      }
+
+      .stage.is-animating .bottom-dock {
+        animation: dock-up 0.36s 0.06s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+
+      @keyframes slam-left {
+        from {
+          opacity: 0;
+          transform: translateX(-48px) rotate(-10deg) scale(0.92);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+
+      @keyframes slam-right {
+        from {
+          opacity: 0;
+          transform: translateX(48px) rotate(10deg) scale(0.92);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+
+      @keyframes stamp-in {
+        from {
+          opacity: 0;
+          transform: scale(1.7) rotate(-25deg);
+        }
+        to {
+          opacity: 1;
+          transform: scale(1) rotate(0deg);
+        }
+      }
+
+      @keyframes dock-up {
+        from {
+          opacity: 0;
+          transform: translateY(34px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+
+      .stage.is-reduced *,
+      .stage.is-reduced *::before,
+      .stage.is-reduced *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+
+      /* ── PHOTO LIGHTBOX WITH CAMERA SHUTTER FLASH ── */
+      .lightbox {
+        position: absolute;
+        inset: 0;
+        z-index: 60;
+        background: rgba(16, 15, 18, 0.88);
+        display: grid;
+        place-items: center;
+        padding: 24px;
+      }
+
+      .lightbox[hidden] {
+        display: none;
+      }
+
+      .lightbox-flash {
+        position: absolute;
+        inset: 0;
+        background: var(--white);
+        pointer-events: none;
+        opacity: 0;
+      }
+
+      .lightbox.is-flashing .lightbox-flash {
+        animation: cam-flash 0.28s ease-out;
+      }
+
+      @keyframes cam-flash {
+        0% {
+          opacity: 0.72;
+        }
+        100% {
+          opacity: 0;
+        }
+      }
+
+      .lightbox-card {
+        width: min(740px, 92%);
+        background: var(--paper);
+        border: 4px solid var(--ink);
+        border-radius: 16px;
+        padding: 14px 14px 16px;
+        box-shadow: 0 12px 0 var(--ink);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .lightbox-card img {
+        width: 100%;
+        aspect-ratio: 16 / 10;
+        object-fit: cover;
+        border: 3px solid var(--ink);
+        border-radius: 8px;
+        display: block;
+      }
+
+      .lightbox-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .lightbox-cap {
+        font: italic 400 24px/1.05 var(--display);
+        color: var(--ink);
+        text-transform: uppercase;
+      }
+
+      .lightbox-close {
+        appearance: none;
+        background: var(--crimson);
+        color: var(--white);
+        border: 3px solid var(--ink);
+        border-radius: 10px;
+        padding: 8px 16px;
+        font: italic 400 17px/1 var(--display);
+        text-transform: uppercase;
+        cursor: pointer;
+        box-shadow: 0 4px 0 var(--ink);
+      }
+
+      /* ── COLLAPSIBLE PROTOTYPE LAB ── */
+      .lab-toggle {
+        position: fixed;
+        top: 12px;
+        right: 12px;
+        z-index: 90;
+        appearance: none;
+        background: var(--asphalt);
+        color: var(--taxi-bright);
+        border: 2.5px solid var(--ink);
+        border-radius: 999px;
+        padding: 6px 12px;
+        font: 800 12px/1 var(--body);
+        letter-spacing: 0.05em;
+        cursor: pointer;
+        box-shadow: 0 3px 0 var(--ink);
+      }
+
+      .lab-drawer {
+        position: fixed;
+        top: 48px;
+        right: 12px;
+        z-index: 90;
+        width: 280px;
+        background: var(--asphalt);
+        color: var(--cream);
+        border: 3px solid var(--ink);
+        border-radius: 14px;
+        padding: 12px;
+        box-shadow: 0 8px 0 var(--ink);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .lab-drawer[hidden] {
+        display: none;
+      }
+
+      .lab-title {
+        margin: 0;
+        font: italic 400 17px/1 var(--display);
+        color: var(--taxi-bright);
+        text-transform: uppercase;
+      }
+
+      .lab-group {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .lab-label {
+        font: 800 10px/1 var(--body);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #c7bfb3;
+      }
+
+      .lab-row,
+      .lab-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+
+      .lab-btn,
+      .lab-link {
+        appearance: none;
+        text-decoration: none;
+        background: var(--asphalt-hi);
+        color: var(--cream);
+        border: 2px solid var(--ink);
+        border-radius: 8px;
+        padding: 5px 8px;
+        font: 700 11px/1 var(--body);
+        cursor: pointer;
+      }
+
+      .lab-btn.is-active,
+      .lab-link.is-current {
+        background: var(--taxi);
+        color: var(--ink);
+      }
+
+      /* ── MOBILE LANDSCAPE (844×390) ADAPTATION ── */
+      .stage.is-mobile .results-layer {
+        padding: 8px 10px 8px;
+        gap: 6px;
+      }
+
+      .stage.is-mobile .top-band {
+        flex-direction: column;
+        justify-content: center;
+        gap: 4px;
+      }
+      .stage.is-mobile .podium-pill {
+        padding: 3px 9px 3px 5px;
+        font-size: 11px;
+        border-width: 2px;
+        box-shadow: 0 2px 0 var(--ink);
+      }
+      .stage.is-mobile .podium-rank {
+        min-width: 24px;
+        height: 18px;
+        font-size: 11px;
+      }
+      .stage.is-mobile .callout-banner {
+        padding: 3px 10px;
+        font-size: 11px;
+        border-width: 2px;
+        box-shadow: 0 2px 0 var(--ink);
+      }
+      .stage.is-mobile .polaroid-arena {
+        padding: 0 2px;
+      }
+      .stage.is-mobile .polaroid-slot {
+        width: 196px;
+      }
+      .stage.is-mobile .polaroid-card {
+        padding: 6px 6px 7px;
+        border-width: 3px;
+        border-radius: 9px;
+        box-shadow: 0 5px 0 var(--ink);
+      }
+      .stage.is-mobile .tape-strip {
+        top: -9px;
+        padding: 2px 8px;
+        font-size: 8.5px;
+        border-width: 2px;
+      }
+      .stage.is-mobile .polaroid-frame {
+        border-width: 2px;
+      }
+      .stage.is-mobile .photo-sticker {
+        top: 5px;
+        right: 5px;
+        padding: 2px 6px;
+        font-size: 12px;
+        border-width: 2px;
+      }
+      .stage.is-mobile .zoom-hint {
+        display: none;
+      }
+      .stage.is-mobile .polaroid-foot {
+        padding-top: 5px;
+      }
+      .stage.is-mobile .polaroid-slot.is-left .polaroid-foot {
+        padding-right: 46px;
+      }
+      .stage.is-mobile .polaroid-title {
+        font-size: 14px;
+      }
+      .stage.is-mobile .polaroid-sub {
+        font-size: 9px;
+      }
+      .stage.is-mobile .grade-medallion {
+        width: 66px;
+        height: 66px;
+        right: -16px;
+        bottom: -14px;
+      }
+      .stage.is-mobile .grade-burst {
+        inset: -7px;
+      }
+      .stage.is-mobile .grade-disc {
+        width: 58px;
+        height: 58px;
+        border-width: 3px;
+        box-shadow:
+          0 0 0 2px var(--taxi),
+          0 0 0 4px var(--ink),
+          0 4px 0 2px var(--ink);
+      }
+      .stage.is-mobile .grade-letter {
+        font-size: 36px;
+      }
+      .stage.is-mobile .grade-lbl {
+        font-size: 7px;
+      }
+      .stage.is-mobile .challenge-sticker {
+        margin-top: 5px;
+        padding: 3px 8px;
+        font-size: 9.5px;
+        border-width: 2px;
+      }
+      .stage.is-mobile .bottom-dock {
+        border-width: 3px;
+        border-radius: 13px;
+        box-shadow: 0 5px 0 var(--ink);
+      }
+      .stage.is-mobile .checker-rail {
+        height: 7px;
+        border-bottom-width: 2px;
+      }
+      .stage.is-mobile .dock-grid {
+        grid-template-columns: auto minmax(180px, 1fr) auto;
+        gap: 10px;
+        padding: 7px 11px 8px;
+      }
+      .stage.is-mobile .dock-score {
+        padding-right: 10px;
+        gap: 8px;
+      }
+      .stage.is-mobile .shift-title {
+        font-size: 16px;
+      }
+      .stage.is-mobile .rank-chip {
+        font-size: 11px;
+        padding: 2px 6px;
+      }
+      .stage.is-mobile .money-big {
+        font-size: 29px;
+      }
+      .stage.is-mobile .dock-mid {
+        gap: 4px;
+      }
+      .stage.is-mobile .stat-strip {
+        gap: 4px;
+      }
+      .stage.is-mobile .stat-chip {
+        padding: 2px 6px;
+        border-radius: 6px;
+      }
+      .stage.is-mobile .stat-val {
+        font-size: 14px;
+      }
+      .stage.is-mobile .stat-lbl {
+        font-size: 8.5px;
+      }
+      .stage.is-mobile .rep-pill {
+        font-size: 9.5px;
+        padding: 2px 6px;
+      }
+      .stage.is-mobile .goal-head {
+        font-size: 10px;
+      }
+      .stage.is-mobile .goal-track {
+        height: 7px;
+      }
+      .stage.is-mobile .footnote {
+        display: none;
+      }
+      .stage.is-mobile .dock-actions {
+        min-width: 205px;
+        gap: 4px;
+      }
+      .stage.is-mobile .btn {
+        border-width: 2.5px;
+        border-radius: 9px;
+        box-shadow: 0 3px 0 var(--ink);
+      }
+      .stage.is-mobile .btn-primary {
+        font-size: 16px;
+        padding: 7px 10px;
+      }
+      .stage.is-mobile .keycap {
+        display: none;
+      }
+      .stage.is-mobile .btn-reward,
+      .stage.is-mobile .btn-garage {
+        font-size: 12px;
+        padding: 6px 8px;
+      }
+
+      @media (max-height: 480px) {
+        .results-layer {
+          padding: 8px 10px 8px;
+          gap: 6px;
+        }
+        .top-band {
+          flex-direction: column;
+          justify-content: center;
+          gap: 4px;
+        }
+        .podium-pill {
+          padding: 3px 9px 3px 5px;
+          font-size: 11px;
+          border-width: 2px;
+          box-shadow: 0 2px 0 var(--ink);
+        }
+        .podium-rank {
+          min-width: 24px;
+          height: 18px;
+          font-size: 11px;
+        }
+        .callout-banner {
+          padding: 3px 10px;
+          font-size: 11px;
+          border-width: 2px;
+          box-shadow: 0 2px 0 var(--ink);
+        }
+        .polaroid-arena {
+          padding: 0 2px;
+        }
+        .polaroid-slot {
+          width: 196px;
+        }
+        .polaroid-card {
+          padding: 6px 6px 7px;
+          border-width: 3px;
+          border-radius: 9px;
+          box-shadow: 0 5px 0 var(--ink);
+        }
+        .tape-strip {
+          top: -9px;
+          padding: 2px 8px;
+          font-size: 8.5px;
+          border-width: 2px;
+        }
+        .polaroid-frame {
+          border-width: 2px;
+        }
+        .photo-sticker {
+          top: 5px;
+          right: 5px;
+          padding: 2px 6px;
+          font-size: 12px;
+          border-width: 2px;
+        }
+        .zoom-hint {
+          display: none;
+        }
+        .polaroid-foot {
+          padding-top: 5px;
+        }
+        .polaroid-slot.is-left .polaroid-foot {
+          padding-right: 46px;
+        }
+        .polaroid-title {
+          font-size: 14px;
+        }
+        .polaroid-sub {
+          font-size: 9px;
+        }
+        .grade-medallion {
+          width: 66px;
+          height: 66px;
+          right: -16px;
+          bottom: -14px;
+        }
+        .grade-burst {
+          inset: -7px;
+        }
+        .grade-disc {
+          width: 58px;
+          height: 58px;
+          border-width: 3px;
+          box-shadow:
+            0 0 0 2px var(--taxi),
+            0 0 0 4px var(--ink),
+            0 4px 0 2px var(--ink);
+        }
+        .grade-letter {
+          font-size: 36px;
+        }
+        .grade-lbl {
+          font-size: 7px;
+        }
+        .challenge-sticker {
+          margin-top: 5px;
+          padding: 3px 8px;
+          font-size: 9.5px;
+          border-width: 2px;
+        }
+        .bottom-dock {
+          border-width: 3px;
+          border-radius: 13px;
+          box-shadow: 0 5px 0 var(--ink);
+        }
+        .checker-rail {
+          height: 7px;
+          border-bottom-width: 2px;
+        }
+        .dock-grid {
+          grid-template-columns: auto minmax(180px, 1fr) auto;
+          gap: 10px;
+          padding: 7px 11px 8px;
+        }
+        .dock-score {
+          padding-right: 10px;
+          gap: 8px;
+        }
+        .shift-title {
+          font-size: 16px;
+        }
+        .rank-chip {
+          font-size: 11px;
+          padding: 2px 6px;
+        }
+        .money-big {
+          font-size: 29px;
+        }
+        .dock-mid {
+          gap: 4px;
+        }
+        .stat-strip {
+          gap: 4px;
+        }
+        .stat-chip {
+          padding: 2px 6px;
+          border-radius: 6px;
+        }
+        .stat-val {
+          font-size: 14px;
+        }
+        .stat-lbl {
+          font-size: 8.5px;
+        }
+        .rep-pill {
+          font-size: 9.5px;
+          padding: 2px 6px;
+        }
+        .goal-head {
+          font-size: 10px;
+        }
+        .goal-track {
+          height: 7px;
+        }
+        .footnote {
+          display: none;
+        }
+        .dock-actions {
+          min-width: 205px;
+          gap: 4px;
+        }
+        .btn {
+          border-width: 2.5px;
+          border-radius: 9px;
+          box-shadow: 0 3px 0 var(--ink);
+        }
+        .btn-primary {
+          font-size: 16px;
+          padding: 7px 10px;
+        }
+        .keycap {
+          display: none;
+        }
+        .btn-reward,
+        .btn-garage {
+          font-size: 12px;
+          padding: 6px 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="viewport-shell">
+      <main class="stage" id="stage" data-phase="results" data-bg="westminster">
+        <div class="stage-bg" aria-hidden="true"></div>
+        <div class="stage-shade" aria-hidden="true"></div>
+
+        <!-- Optional 3D Safe-Zone Guides -->
+        <div class="stage-guides" aria-hidden="true">
+          <div class="guide-zone guide-podium">Westminster Podium 3D Cars</div>
+          <div class="guide-zone guide-bigben">Big Ben</div>
+        </div>
+
+        <!-- FLYOVER LAYER -->
+        <section class="flyover-layer" aria-label="Drone flyover">
+          <div class="viewfinder-corners" aria-hidden="true">
+            <span class="vf-corner vf-tl"></span>
+            <span class="vf-corner vf-tr"></span>
+            <span class="vf-corner vf-bl"></span>
+            <span class="vf-corner vf-br"></span>
+          </div>
+          <div class="flyover-top">
+            <span class="live-chip">
+              <span class="live-dot" aria-hidden="true"></span>
+              LIVE DRONE CAM
+            </span>
+          </div>
+          <div class="flyover-bottom">
+            <div class="flyover-plate">
+              <span class="flyover-title">Westminster Podium</span>
+              <span class="flyover-rank num" id="flyoverRank">#1</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- RESULTS LAYER -->
+        <section class="results-layer" aria-label="Shift results">
+          <!-- Top Center Podium Strip & Dynamic Callout -->
+          <header class="top-band">
+            <div class="podium-strip" id="podiumStrip"></div>
+            <div class="callout-banner" id="calloutBanner" data-tone="best">
+              <span class="callout-dot" aria-hidden="true"></span>
+              <span id="calloutText">1ST PLACE! · Only £18.00 from Grade S</span>
+            </div>
+          </header>
+
+          <!-- Two Huge Framing Polaroids Flanking Open Westminster 3D Stage -->
+          <div class="polaroid-arena">
+            <!-- Left Hero Polaroid: Speed Camera + Slammed Grade Medallion -->
+            <div class="polaroid-slot is-left" id="leftPolaroidSlot">
+              <button
+                type="button"
+                class="polaroid-card"
+                id="speedPhotoBtn"
+                aria-label="Inspect speed camera photo"
+              >
+                <span class="tape-strip is-red">SPEED CAM</span>
+                <div class="polaroid-frame">
+                  <img
+                    src="./assets/snap-speedcam.jpg"
+                    alt="Flying yellow taxi caught on Whitehall radar"
+                  />
+                  <span class="photo-sticker is-speed num">94 MPH</span>
+                  <span class="zoom-hint">
+                    <svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="3"
+                      aria-hidden="true"
+                    >
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="M20 20l-4-4" />
+                    </svg>
+                    Zoom
+                  </span>
+                </div>
+                <div class="polaroid-foot">
+                  <span class="polaroid-title">CAUGHT! 94 MPH</span>
+                  <span class="polaroid-sub">Whitehall Radar</span>
+                </div>
+              </button>
+
+              <!-- Oversized Licence Grade Medallion -->
+              <div class="grade-medallion" aria-label="Licence grade">
+                <span class="grade-burst" aria-hidden="true"></span>
+                <div class="grade-disc">
+                  <span class="grade-letter stroked" id="gradeLetter" data-grade="A">A</span>
+                  <span class="grade-lbl">Licence</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Hero Polaroid: Landmark Postcard + Challenge Sticker -->
+            <div class="polaroid-slot is-right" id="rightPolaroidSlot">
+              <button
+                type="button"
+                class="polaroid-card"
+                id="postcardPhotoBtn"
+                aria-label="Inspect Big Ben postcard photo"
+              >
+                <span class="tape-strip is-taxi">DROP-OFF SNAP</span>
+                <div class="polaroid-frame">
+                  <img src="./assets/snap-postcard.jpg" alt="Yellow taxi speeding past Big Ben" />
+                  <span class="photo-sticker is-post">SPEEDY!</span>
+                  <span class="zoom-hint">
+                    <svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="3"
+                      aria-hidden="true"
+                    >
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="M20 20l-4-4" />
+                    </svg>
+                    Zoom
+                  </span>
+                </div>
+                <div class="polaroid-foot">
+                  <span class="polaroid-title">GREETINGS FROM BIG BEN!</span>
+                  <span class="polaroid-sub">Speedy Drop-Off · +£64 Tip</span>
+                </div>
+              </button>
+
+              <div class="challenge-sticker" id="challengeSticker">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.86L12 17.77 5.82 21 7 14.14 2 9.27l7.1-1.01L12 2z"
+                  />
+                </svg>
+                <span id="challengeText">2 daily challenges done!</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Chunky Taxi-Checker Arcade Bar -->
+          <footer class="bottom-dock">
+            <div class="checker-rail" aria-hidden="true"></div>
+            <div class="dock-grid">
+              <!-- Score & Rank -->
+              <div class="dock-score">
+                <div class="dock-grade" aria-hidden="true">
+                  <span class="dock-grade-letter stroked" id="dockGradeLetter">A</span>
+                  <span class="dock-grade-lbl">Grade</span>
+                </div>
+                <div class="score-stack">
+                  <div class="title-row">
+                    <h1 class="shift-title" id="resultsTitle">Shift Complete!</h1>
+                    <span class="rank-chip num" id="rankChip">#1 / 10</span>
+                  </div>
+                  <span class="money-big stroked num" id="moneyValue">£342.50</span>
+                </div>
+              </div>
+
+              <!-- Stats + Next Cab Goal -->
+              <div class="dock-mid">
+                <div class="stat-strip">
+                  <span class="stat-chip">
+                    <span class="stat-val num" id="faresValue">7</span>
+                    <span class="stat-lbl">Fares</span>
+                  </span>
+                  <span class="stat-chip">
+                    <span class="stat-val num" id="poachesValue">2</span>
+                    <span class="stat-lbl">Poaches</span>
+                  </span>
+                  <span class="stat-chip">
+                    <span class="stat-val is-coins num" id="payoutTotal">
+                      <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
+                        <circle
+                          cx="12"
+                          cy="12"
+                          r="10"
+                          fill="#ffc42e"
+                          stroke="#161518"
+                          stroke-width="2.5"
+                        />
+                        <circle cx="12" cy="12" r="5" fill="#ffe169" />
+                      </svg>
+                      +85
+                    </span>
+                    <span class="stat-lbl">Coins</span>
+                  </span>
+                  <span class="rep-pill num" id="repBadge">+45 REP</span>
+                  <div class="medal-strip" id="hotShiftRow" hidden></div>
+                </div>
+
+                <div class="goal-block" id="goalRow">
+                  <div class="goal-head">
+                    <span id="goalName">Next Cab: Cruiser</span>
+                    <span class="goal-meta num" id="goalMeta">40 more</span>
+                  </div>
+                  <div class="goal-track">
+                    <span class="goal-fill" id="goalFill" style="transform: scaleX(0.78)"></span>
+                  </div>
+                </div>
+
+                <div class="dock-foot-line">
+                  <p class="footnote" id="footnote">Saved to your London leaderboard.</p>
+                  <p class="notice-inline" id="noticeBanner" role="status"></p>
+                </div>
+              </div>
+
+              <!-- Explosive Arcade Buttons -->
+              <div class="dock-actions">
+                <button type="button" class="btn btn-primary" id="nextBtn">
+                  <span id="nextLabel">Next Round!</span>
+                  <span class="keycap">ENTER</span>
+                </button>
+                <div class="action-sub" id="subActions">
+                  <button type="button" class="btn btn-reward" id="rewardBtn">
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M4 6a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v3.5l4-2.5v10l-4-2.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6z"
+                      />
+                    </svg>
+                    <span id="rewardLabel">2× Coins · Unlocks Cruiser!</span>
+                  </button>
+                  <button type="button" class="btn btn-garage" id="garageBtn">Garage</button>
+                </div>
+              </div>
+            </div>
+          </footer>
+        </section>
+
+        <!-- Photo Lightbox -->
+        <div class="lightbox" id="lightbox" hidden>
+          <div class="lightbox-flash" aria-hidden="true"></div>
+          <div class="lightbox-card">
+            <img id="lightboxImg" src="./assets/snap-speedcam.jpg" alt="Enlarged shift photo" />
+            <div class="lightbox-foot">
+              <span class="lightbox-cap" id="lightboxCap">CAUGHT! 94 MPH — WHITEHALL RADAR</span>
+              <button type="button" class="lightbox-close" id="lightboxClose">Close</button>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- Collapsible Prototype Lab -->
+    <button type="button" class="lab-toggle" id="labToggle" aria-expanded="false">Lab (L)</button>
+    <aside class="lab-drawer" id="labDrawer" hidden>
+      <p class="lab-title">Proto 2 · Trophy Polaroids</p>
+      <div class="lab-group">
+        <span class="lab-label">Switch Prototype</span>
+        <div class="lab-links">
+          <a class="lab-link" href="./podium-proto-1-tabloid.html">1 Tabloid</a>
+          <a class="lab-link is-current" href="./podium-proto-2-polaroids.html">2 Polaroids</a>
+          <a class="lab-link" href="./podium-proto-3-postcard.html">3 Postcard</a>
+        </div>
+      </div>
+      <div class="lab-group">
+        <span class="lab-label">Phase</span>
+        <div class="lab-row">
+          <button type="button" class="lab-btn" data-set-phase="flyover">Flyover</button>
+          <button type="button" class="lab-btn is-active" data-set-phase="results">Results</button>
+          <button type="button" class="lab-btn" id="replayBtn">Replay Reveal</button>
+        </div>
+      </div>
+      <div class="lab-group">
+        <span class="lab-label">Scenario</span>
+        <div class="lab-row">
+          <button type="button" class="lab-btn is-active" data-scenario="champ">
+            1st · Grade A
+          </button>
+          <button type="button" class="lab-btn" data-scenario="gradeS">1st · Grade S</button>
+          <button type="button" class="lab-btn" data-scenario="tierup">4th · Tier Up</button>
+          <button type="button" class="lab-btn" data-scenario="hotshift">Hot Shift</button>
+          <button type="button" class="lab-btn" data-scenario="solo">Solo</button>
+        </div>
+      </div>
+      <div class="lab-group">
+        <span class="lab-label">Viewport &amp; Overlays</span>
+        <div class="lab-row">
+          <button type="button" class="lab-btn is-active" id="togglePhotos">Photos: 2</button>
+          <button type="button" class="lab-btn" id="toggleGuides">3D Guides</button>
+          <button type="button" class="lab-btn" id="toggleMobile">Mobile 844×390</button>
+          <button type="button" class="lab-btn" id="toggleBg">Alt Backdrop</button>
+          <button type="button" class="lab-btn" id="toggleReduced">Reduced Motion</button>
+        </div>
+      </div>
+    </aside>
+
+    <script>
+      const SHOTS = [
+        {
+          img: "./assets/snap-speedcam.jpg",
+          caption: "CAUGHT! 94 MPH — WHITEHALL RADAR MID-AIR SNAP",
+        },
+        {
+          img: "./assets/snap-postcard.jpg",
+          caption: "GREETINGS FROM BIG BEN! — SPEEDY DROP-OFF (+£64 TIP)",
+        },
+      ];
+
+      const SCENARIOS = {
+        champ: {
+          title: "Shift Complete!",
+          grade: "A",
+          money: 342.5,
+          fares: 7,
+          poaches: 2,
+          rank: 1,
+          ranked: 10,
+          payout: 85,
+          rep: 45,
+          balance: 140,
+          cabName: "Cruiser",
+          cabPrice: 180,
+          callout: { text: "1ST PLACE! · Only £18.00 from Grade S", tone: "best" },
+          challenges: "2 daily challenges done!",
+          footnote: "Saved to your London leaderboard.",
+          nextLabel: "Next Round!",
+          rewardLabel: "2× Coins · Cruiser!",
+          hotShift: null,
+          solo: false,
+          podium: [
+            { rank: 2, name: "Kev_LDN", money: 288, self: false },
+            { rank: 1, name: "Mati (YOU)", money: 342.5, self: true },
+            { rank: 3, name: "SohoDrift", money: 241, self: false },
+          ],
+        },
+        gradeS: {
+          title: "Shift Complete!",
+          grade: "S",
+          money: 486,
+          fares: 10,
+          poaches: 4,
+          rank: 1,
+          ranked: 12,
+          payout: 120,
+          rep: 70,
+          balance: 260,
+          cabName: "Limo",
+          cabPrice: 320,
+          callout: { text: "TOP LICENCE S EARNED!", tone: "best" },
+          challenges: "3 daily challenges done!",
+          footnote: "Saved to your London leaderboard.",
+          nextLabel: "Next Round!",
+          rewardLabel: "2× Coins · Limo!",
+          hotShift: null,
+          solo: false,
+          podium: [
+            { rank: 2, name: "PiccadillyX", money: 374, self: false },
+            { rank: 1, name: "Mati (YOU)", money: 486, self: true },
+            { rank: 3, name: "ThamesJet", money: 312, self: false },
+          ],
+        },
+        tierup: {
+          title: "Shift Complete!",
+          grade: "B",
+          money: 215.5,
+          fares: 5,
+          poaches: 1,
+          rank: 4,
+          ranked: 10,
+          payout: 55,
+          rep: 60,
+          balance: 150,
+          cabName: "Cruiser",
+          cabPrice: 180,
+          callout: { text: "TIER UP! Gold Driver — VIP fares unlocked", tone: "tier" },
+          challenges: "1 daily challenge done!",
+          footnote: "Saved to your London leaderboard.",
+          nextLabel: "Next Round!",
+          rewardLabel: "2× Coins · Cruiser!",
+          hotShift: null,
+          solo: false,
+          podium: [
+            { rank: 2, name: "Kev_LDN", money: 295, self: false },
+            { rank: 1, name: "BigBenAce", money: 368, self: false },
+            { rank: 3, name: "SohoDrift", money: 248, self: false },
+          ],
+        },
+        hotshift: {
+          title: "Hot Shift Done!",
+          grade: "A",
+          money: 390,
+          fares: 8,
+          poaches: 2,
+          rank: 2,
+          ranked: 10,
+          payout: 110,
+          rep: 55,
+          balance: 195,
+          cabName: "Roadster",
+          cabPrice: 240,
+          callout: { text: "Only £10.00 away from Grade S!", tone: "near" },
+          challenges: "",
+          footnote: "Saved to today's Daily Hot Shift leaderboard.",
+          nextLabel: "Retry Hot Shift",
+          rewardLabel: "2× Coins · Roadster!",
+          hotShift: [
+            { name: "Bronze", earned: true, fresh: false },
+            { name: "Silver", earned: true, fresh: false },
+            { name: "Gold", earned: true, fresh: true },
+          ],
+          solo: false,
+          podium: [
+            { rank: 2, name: "Mati (YOU)", money: 390, self: true },
+            { rank: 1, name: "WestminsterPro", money: 418, self: false },
+            { rank: 3, name: "CamdenVan", money: 304, self: false },
+          ],
+        },
+        solo: {
+          title: "Solo Complete!",
+          grade: "B",
+          money: 184,
+          fares: 4,
+          poaches: 0,
+          rank: 1,
+          ranked: 1,
+          payout: 0,
+          rep: 0,
+          balance: 140,
+          cabName: "",
+          cabPrice: 0,
+          callout: { text: "Play Live London to earn Cab Coins & climb!", tone: "near" },
+          challenges: "",
+          footnote: "Practice mode does not award Cab Coins.",
+          nextLabel: "Next Round!",
+          rewardLabel: "",
+          hotShift: null,
+          solo: true,
+          podium: [],
+        },
+      };
+
+      const state = {
+        scenarioKey: "champ",
+        phase: "results",
+        showPhotos: true,
+        claimed: false,
+        raf: 0,
+      };
+
+      const stage = document.getElementById("stage");
+      const fmtMoney = (n) =>
+        `£${n.toLocaleString("en-GB", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+
+      function animateCount(sc) {
+        cancelAnimationFrame(state.raf);
+        const reduced = stage.classList.contains("is-reduced");
+        const moneyEl = document.getElementById("moneyValue");
+        const faresEl = document.getElementById("faresValue");
+        const poachesEl = document.getElementById("poachesValue");
+        if (reduced) {
+          moneyEl.textContent = fmtMoney(sc.money);
+          faresEl.textContent = String(sc.fares);
+          poachesEl.textContent = String(sc.poaches);
+          return;
+        }
+        const t0 = performance.now();
+        const dur = 640;
+        const tick = (now) => {
+          const u = Math.min(1, (now - t0) / dur);
+          const e = 1 - Math.pow(1 - u, 3);
+          moneyEl.textContent = fmtMoney(Math.round(sc.money * e * 2) / 2);
+          faresEl.textContent = String(Math.round(sc.fares * e));
+          poachesEl.textContent = String(Math.round(sc.poaches * e));
+          if (u < 1) state.raf = requestAnimationFrame(tick);
+          else {
+            moneyEl.textContent = fmtMoney(sc.money);
+            faresEl.textContent = String(sc.fares);
+            poachesEl.textContent = String(sc.poaches);
+          }
+        };
+        state.raf = requestAnimationFrame(tick);
+      }
+
+      function renderScenario(replay = false) {
+        const sc = SCENARIOS[state.scenarioKey];
+        stage.dataset.phase = state.phase;
+        stage.classList.toggle("no-photos", !state.showPhotos);
+        document.getElementById("leftPolaroidSlot").hidden = !state.showPhotos;
+        document.getElementById("rightPolaroidSlot").hidden = !state.showPhotos;
+
+        document.getElementById("flyoverRank").textContent = `#${sc.rank}`;
+        document.getElementById("resultsTitle").textContent = sc.title;
+        const rankChip = document.getElementById("rankChip");
+        rankChip.textContent = `#${sc.rank} / ${sc.ranked}`;
+        rankChip.classList.toggle("is-off-podium", sc.rank > 3);
+
+        const gradeEl = document.getElementById("gradeLetter");
+        gradeEl.textContent = sc.grade;
+        gradeEl.dataset.grade = sc.grade;
+        document.getElementById("dockGradeLetter").textContent = sc.grade;
+
+        const calloutBanner = document.getElementById("calloutBanner");
+        calloutBanner.dataset.tone = sc.callout.tone;
+        document.getElementById("calloutText").textContent = sc.callout.text;
+
+        const challengeSticker = document.getElementById("challengeSticker");
+        challengeSticker.hidden = !sc.challenges;
+        document.getElementById("challengeText").textContent = sc.challenges;
+
+        const totalCoins = state.claimed ? sc.payout * 2 : sc.payout;
+        const balance = state.claimed ? sc.balance + sc.payout : sc.balance;
+        document.getElementById("payoutTotal").innerHTML = sc.solo
+          ? "0"
+          : `<svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffc42e" stroke="#161518" stroke-width="2.5"/><circle cx="12" cy="12" r="5" fill="#ffe169"/></svg>+${totalCoins}`;
+
+        const repBadge = document.getElementById("repBadge");
+        repBadge.hidden = sc.rep <= 0;
+        repBadge.textContent = `+${sc.rep} REP`;
+
+        const goalRow = document.getElementById("goalRow");
+        if (sc.solo || !sc.cabName) {
+          goalRow.hidden = true;
+        } else {
+          goalRow.hidden = false;
+          const short = Math.max(0, sc.cabPrice - balance);
+          const pct = Math.min(1, balance / Math.max(1, sc.cabPrice));
+          goalRow.classList.toggle("is-ready", short === 0);
+          document.getElementById("goalName").textContent =
+            short === 0 ? `Ready to buy: ${sc.cabName}!` : `Next Cab: ${sc.cabName}`;
+          document.getElementById("goalMeta").textContent =
+            short === 0 ? `${sc.cabPrice} Coins` : `${short} more`;
+          document.getElementById("goalFill").style.transform = `scaleX(${pct.toFixed(3)})`;
+        }
+
+        const rewardBtn = document.getElementById("rewardBtn");
+        const hideReward = sc.solo || state.claimed || !sc.rewardLabel;
+        rewardBtn.hidden = hideReward;
+        document.getElementById("subActions").classList.toggle("is-solo", hideReward);
+        document.getElementById("rewardLabel").textContent = sc.rewardLabel;
+        document.getElementById("nextLabel").textContent = sc.nextLabel;
+        document.getElementById("footnote").textContent = sc.footnote;
+
+        document.getElementById("noticeBanner").textContent = state.claimed
+          ? `2× Coins + Charged Start! Balance ${balance}`
+          : "";
+
+        const strip = document.getElementById("podiumStrip");
+        strip.replaceChildren();
+        strip.hidden = sc.podium.length === 0;
+        for (const p of sc.podium) {
+          const pill = document.createElement("div");
+          pill.className = `podium-pill is-r${p.rank}${p.self ? " is-self" : ""}`;
+          pill.innerHTML = `<span class="podium-rank">${p.rank === 1 ? "1ST" : p.rank === 2 ? "2ND" : "3RD"}</span><span>${p.name}</span><span class="podium-cash num">${fmtMoney(p.money)}</span>`;
+          strip.appendChild(pill);
+        }
+
+        const hsRow = document.getElementById("hotShiftRow");
+        hsRow.replaceChildren();
+        hsRow.hidden = !sc.hotShift;
+        if (sc.hotShift) {
+          for (const m of sc.hotShift) {
+            const tag = document.createElement("span");
+            tag.className = `medal-pill${m.earned ? " is-earned" : ""}${m.fresh ? " is-new" : ""}`;
+            tag.textContent = `${m.name}${m.fresh ? " NEW!" : ""}`;
+            hsRow.appendChild(tag);
+          }
+        }
+
+        if (replay) {
+          stage.classList.remove("is-animating");
+          void stage.offsetWidth;
+          stage.classList.add("is-animating");
+        }
+        animateCount(sc);
+      }
+
+      function openLightbox(idx) {
+        const shot = SHOTS[idx];
+        const lb = document.getElementById("lightbox");
+        document.getElementById("lightboxImg").src = shot.img;
+        document.getElementById("lightboxCap").textContent = shot.caption;
+        lb.hidden = false;
+        lb.classList.remove("is-flashing");
+        void lb.offsetWidth;
+        lb.classList.add("is-flashing");
+      }
+
+      document.getElementById("speedPhotoBtn").addEventListener("click", () => openLightbox(0));
+      document.getElementById("postcardPhotoBtn").addEventListener("click", () => openLightbox(1));
+
+      document.getElementById("lightboxClose").addEventListener("click", () => {
+        document.getElementById("lightbox").hidden = true;
+      });
+      document.getElementById("lightbox").addEventListener("click", (e) => {
+        if (e.target.id === "lightbox") document.getElementById("lightbox").hidden = true;
+      });
+
+      document.getElementById("rewardBtn").addEventListener("click", () => {
+        state.claimed = true;
+        renderScenario(false);
+      });
+
+      document.getElementById("nextBtn").addEventListener("click", () => {
+        state.claimed = false;
+        state.phase = "flyover";
+        renderScenario(false);
+        setTimeout(() => {
+          state.phase = "results";
+          renderScenario(true);
+        }, 1200);
+      });
+
+      document.getElementById("garageBtn").addEventListener("click", () => {
+        document.getElementById("noticeBanner").textContent = "Heading back to Garage…";
+      });
+
+      const labToggle = document.getElementById("labToggle");
+      const labDrawer = document.getElementById("labDrawer");
+      const toggleLab = () => {
+        const open = labDrawer.hidden;
+        labDrawer.hidden = !open;
+        labToggle.setAttribute("aria-expanded", String(open));
+      };
+      labToggle.addEventListener("click", toggleLab);
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "l" || e.key === "L") toggleLab();
+        if (e.key === "Escape") document.getElementById("lightbox").hidden = true;
+        if (
+          e.key === "Enter" &&
+          state.phase === "results" &&
+          document.getElementById("lightbox").hidden
+        ) {
+          document.getElementById("nextBtn").click();
+        }
+      });
+
+      document.querySelectorAll("[data-set-phase]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.phase = btn.dataset.setPhase;
+          document
+            .querySelectorAll("[data-set-phase]")
+            .forEach((b) => b.classList.toggle("is-active", b === btn));
+          renderScenario(state.phase === "results");
+        });
+      });
+
+      document.getElementById("replayBtn").addEventListener("click", () => {
+        state.phase = "results";
+        renderScenario(true);
+      });
+
+      document.querySelectorAll("[data-scenario]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.scenarioKey = btn.dataset.scenario;
+          state.claimed = false;
+          document
+            .querySelectorAll("[data-scenario]")
+            .forEach((b) => b.classList.toggle("is-active", b === btn));
+          renderScenario(true);
+        });
+      });
+
+      document.getElementById("togglePhotos").addEventListener("click", (e) => {
+        state.showPhotos = !state.showPhotos;
+        e.currentTarget.classList.toggle("is-active", state.showPhotos);
+        e.currentTarget.textContent = state.showPhotos ? "Photos: 2" : "Photos: Off";
+        renderScenario(false);
+      });
+
+      document.getElementById("toggleGuides").addEventListener("click", (e) => {
+        const on = stage.classList.toggle("show-guides");
+        e.currentTarget.classList.toggle("is-active", on);
+      });
+
+      document.getElementById("toggleMobile").addEventListener("click", (e) => {
+        const on = stage.classList.toggle("is-mobile");
+        e.currentTarget.classList.toggle("is-active", on);
+      });
+
+      document.getElementById("toggleBg").addEventListener("click", (e) => {
+        const next = stage.dataset.bg === "westminster" ? "street" : "westminster";
+        stage.dataset.bg = next;
+        e.currentTarget.classList.toggle("is-active", next === "street");
+      });
+
+      document.getElementById("toggleReduced").addEventListener("click", (e) => {
+        const on = stage.classList.toggle("is-reduced");
+        e.currentTarget.classList.toggle("is-active", on);
+      });
+
+      renderScenario(true);
+    </script>
+  </body>
+</html>

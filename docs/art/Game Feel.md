@@ -200,7 +200,7 @@ Hits are tested once per rendered frame for every cab in the interest radius; a 
 
 ## Results card
 
-Staged reveal (`RESULTS_STAGES`): money counts up from 0.35 s with ticks, fares and poaches follow, the licence grade slams in at 1.85 s with a flash ring and the spinning ray burst, rank at 2.25 s. Buttons are live from the start (Enter works immediately), once the flyover/car shot has landed ([[#Shift-end podium flyover & results]]); Enter is ignored during the flight. Screen readers get a one-line summary. With reduced motion everything shows at once. Three interactive bolder end-round UI prototypes live in `client/dev/podium-proto-1-broadcast.html`, `client/dev/podium-proto-2-wings.html`, and `client/dev/podium-proto-3-ribbon.html`.
+Staged reveal (`RESULTS_STAGES`): money counts up from 0.35 s with ticks, fares and poaches follow, the licence grade slams in at 1.85 s with a flash ring and the spinning ray burst, rank at 2.25 s. Buttons are live from the start (Enter works immediately), once the flyover/car shot has landed ([[#Shift-end podium flyover & results]]); Enter is ignored during the flight. Screen readers get a one-line summary. With reduced motion everything shows at once. Three interactive bolder end-round UI prototypes live in `client/dev/podium-proto-1-tabloid.html`, `client/dev/podium-proto-2-polaroids.html`, and `client/dev/podium-proto-3-postcard.html`.
 
 ## Loading screen
 
