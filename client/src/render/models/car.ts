@@ -45,7 +45,7 @@ import {
 import { passengerFigure, type Passenger, type Seating } from "../passengers.ts";
 import { PersonaFigure } from "../persona/figure.ts";
 import type { PersonaKit } from "../persona/kit.ts";
-import { BodyDynamics } from "../suspension.ts";
+import { BodyDynamics, type PunchKind } from "../suspension.ts";
 import { CAB_INTERIOR, cabinLayout, furnishCabin } from "./cabin.ts";
 import { modelNode } from "./library.ts";
 import { liveryTexture } from "./livery.ts";
@@ -230,6 +230,7 @@ export interface CarRig extends CabBounds {
   driver: PersonaFigure | undefined;
   update(dt: number, frame: CarFrame): void;
   seat(passengers: Seating): void;
+  punch(kind: PunchKind, strength?: number): void;
   celebrate(): void;
   swingDoor(): void;
   dispose(): void;
@@ -916,7 +917,10 @@ export function buildCar(
       const pose = suspension.update(frame, dt);
       chassis.rotation.set(pose.roll, 0, pose.pitch);
       chassis.position.y = BODY_PIVOT + stanceDrop + pose.heave;
-      chassis.scale.set(1 + pose.squash * 0.5, 1 - pose.squash, 1 + pose.squash * 0.5);
+      const sx = 1 + pose.squash * 0.5 + pose.stretchX;
+      const sy = 1 - pose.squash + pose.stretchY;
+      const sz = 1 + pose.squash * 0.5 - pose.stretchX * 0.45 - pose.stretchY * 0.35;
+      chassis.scale.set(sx, sy, sz);
 
       if (underglowMat && spectrumUnderglow) {
         glowTime += dt;
@@ -929,6 +933,9 @@ export function buildCar(
       doorTime += dt;
       figure?.update(dt);
       if (door) door.rotation.y = -doorSwing(doorTime);
+    },
+    punch(kind, strength) {
+      suspension.punch(kind, strength);
     },
     celebrate() {
       figure?.celebrate();

@@ -154,4 +154,30 @@ describe("BodyDynamics", () => {
       expect(worst).toBeLessThan(0.01);
     });
   });
+
+  describe("with kinetic punches", () => {
+    it("stretches longitudinally on boost, squashes on land, and settles back to rest", () => {
+      const body = new BodyDynamics();
+      body.punch("boost", 1);
+      const boosted = body.update(
+        { forward: 20, heading: 0, z: 0, airborne: false, drifting: false },
+        FRAME,
+      );
+      expect(boosted.stretchX).toBeGreaterThan(0.01);
+      expect(boosted.stretchY).toBeLessThan(-0.005);
+
+      body.reset();
+      body.punch("land", 1);
+      const landed = body.update(
+        { forward: 20, heading: 0, z: 0, airborne: false, drifting: false },
+        FRAME,
+      );
+      expect(landed.stretchY).toBeLessThan(-0.01);
+      expect(landed.stretchX).toBeGreaterThan(0.005);
+
+      const settled = drive(body, 2, () => ({ forward: 20 })).at(-1)!;
+      expect(Math.abs(settled.stretchX)).toBeLessThan(0.002);
+      expect(Math.abs(settled.stretchY)).toBeLessThan(0.002);
+    });
+  });
 });

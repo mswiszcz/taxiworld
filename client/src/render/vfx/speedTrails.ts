@@ -25,6 +25,12 @@ const MIN_LENGTH = 0.01;
 const HEX = /^#[0-9a-f]{6}$/i;
 const BOOST_STOPS = ["#fff9d6", "#ffbe2e", "#ff5e1a"].map((hex) => new Color(hex));
 const FAST_STOPS = ["#ffffff", "#9ef0ff"].map((hex) => new Color(hex));
+export const GOLD_TRAIL_STOPS: readonly Color[] = ["#ffffff", "#ffe866", "#ffb000"].map(
+  (hex) => new Color(hex),
+);
+export const CYAN_TRAIL_STOPS: readonly Color[] = ["#ffffff", "#66f2ff", "#00b8ff"].map(
+  (hex) => new Color(hex),
+);
 const WHITE = new Color(1, 1, 1);
 const UP = new Vector3(0, 1, 0);
 const HEAD_LIGHTEN = 0.65;

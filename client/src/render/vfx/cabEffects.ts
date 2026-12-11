@@ -11,17 +11,20 @@ import type { Particles } from "../particles.ts";
 import type { QualityProfile } from "../quality.ts";
 import type { Chunk } from "../shatter.ts";
 import type { CabFx } from "./cabFx.ts";
+import { ActionFlashes } from "./actionFlashes.ts";
 import { AirStripes } from "./airStripes.ts";
 import { BoostFlame } from "./boostFlame.ts";
 import { CheerPops } from "./cheerPops.ts";
 import { FxDirector, type FxPool } from "./fxDirector.ts";
+import { GroundGlow } from "./groundGlow.ts";
 import { SkidMarks } from "./skidMarks.ts";
 import { ShockRings } from "./shockRings.ts";
 import { SoftPoints } from "./softPoints.ts";
 import { SparkStreaks } from "./sparkStreaks.ts";
 import { RemoteTrails, REMOTE_RIBBONS, type RemoteSource } from "./remoteTrails.ts";
-import { SpeedTrails, trailGradient } from "./speedTrails.ts";
+import { CYAN_TRAIL_STOPS, GOLD_TRAIL_STOPS, SpeedTrails, trailGradient } from "./speedTrails.ts";
 import { coinTexture, confettiTexture, starTexture } from "./sprites.ts";
+import { MAX_REACH } from "./trailReach.ts";
 
 const SMOKE_LIFT = 0.2;
 const SPARK_LIFT = 0.1;
@@ -95,6 +98,10 @@ const CONFETTI = ["#ffc21a", "#ff5a3c", "#3be37a", "#2fd0ff", "#b98cff", "#fffff
 const MONEY_BILLS = ["#22c55e", "#16a34a", "#4ade80", "#facc15", "#fde047"];
 const MAGNET_SPARKS = ["#22d3ee", "#67e8f9", "#ffd23f", "#ffffff"];
 const AIR_CAPACITY = { desktop: 56, phone: 34, low: 22 } as const;
+const SHAVE_TRAIL_SECONDS = 0.95;
+const SHAVE_CALM_SECONDS = 0.5;
+const SHAVE_SPARK_RATE = 45;
+const DRIFT_BURST_SECONDS = { 1: 0.38, 2: 0.55 } as const;
 
 export function landingChunkCount(strength: number, vfx: number): number {
   return Math.max(CHUNK_MIN, Math.round((CHUNK_BASE + CHUNK_EXTRA * strength) * vfx));
@@ -167,6 +174,8 @@ export class CabEffects {
   private readonly streaks: SparkStreaks;
   private readonly air: AirStripes;
   private readonly flame: BoostFlame;
+  private readonly glow: GroundGlow;
+  private readonly flashes: ActionFlashes;
   private readonly exhausts = [new Vector3(), new Vector3()];
   private readonly sparkScale: number;
   private readonly coins: SoftPoints;
@@ -209,6 +218,8 @@ export class CabEffects {
   private readonly debrisPool: FxPool;
   private readonly popPool: FxPool;
   private readonly airPool: FxPool;
+  private readonly glowPool: FxPool;
+  private readonly flashPool: FxPool;
   private readonly scale: number;
   private readonly puffSize: number;
   private readonly smokeScale: number;
@@ -221,6 +232,11 @@ export class CabEffects {
   private dustDebt = 0;
   private sparkDebt = 0;
   private soapDebt = 0;
+  private shaveTrail = 0;
+  private shaveSide: 1 | -1 = 1;
+  private shaveSparkDebt = 0;
+  private driftBurstTrail = 0;
+  private driftBurstTier: 1 | 2 = 1;
 
   constructor(
     quality: QualityProfile,
@@ -238,6 +254,8 @@ export class CabEffects {
     this.air = new AirStripes(AIR_CAPACITY[quality.name], quality.vfx, random, reducedMotion);
     this.skids = new SkidMarks(quality.fxPools.skids);
     this.flame = new BoostFlame(random, reducedMotion);
+    this.glow = new GroundGlow(reducedMotion);
+    this.flashes = new ActionFlashes(random, reducedMotion);
     this.trails = new SpeedTrails(LOCAL_RIBBONS + REMOTE_RIBBONS, reducedMotion);
     this.remoteTrails = new RemoteTrails({
       isLive: (slot) => this.trails.isLive(LOCAL_RIBBONS + slot),
@@ -297,6 +315,8 @@ export class CabEffects {
     this.debrisPool = director.pool("ambient", this.debris.mesh, "debris", { rank: 1 });
     this.popPool = director.pool("ambient", this.pops.points, "pops", { rank: 2 });
     this.airPool = director.pool("ambient", this.air.mesh, "air", { rank: 3 });
+    this.glowPool = director.pool("ambient", this.glow.mesh, "glow", { rank: 4 });
+    this.flashPool = director.pool("ambient", this.flashes.mesh, "flashes", { rank: 5 });
     director.measure(this.skids.mesh, "skids");
     this.pops.admit = () => director.ask(this.popPool);
     this.root.add(
@@ -305,6 +325,8 @@ export class CabEffects {
       this.streaks.mesh,
       this.air.mesh,
       this.flame.root,
+      this.glow.mesh,
+      this.flashes.mesh,
       this.coins.points,
       this.confettiBits.points,
       this.trails.mesh,
@@ -328,6 +350,7 @@ export class CabEffects {
       this.smoke.count +
       this.streaks.count +
       this.air.count +
+      this.flashes.count +
       this.coins.count +
       this.confettiBits.count +
       this.rings.count +
@@ -341,12 +364,11 @@ export class CabEffects {
     const sin = Math.sin(pose.heading);
     const { exhaust, tail, wheel } = this.activeAnchors();
     const scale = this.bodyScale;
-    const burning = fx.boost && this.director.ask(this.flamePool);
-    const trailReach = this.trailing(fx.trailReach);
-    const smoking = (fx.smokeRate > 0 || fx.dustRate > 0) && this.director.ask(this.smokePool);
-    const sparking = fx.sparkRate > 0 && this.director.ask(this.sparkPool);
-
+    const reach = this.bodyReach();
+    this.shaveTrail = Math.max(0, this.shaveTrail - dt);
+    this.driftBurstTrail = Math.max(0, this.driftBurstTrail - dt);
     for (let side = LEFT; side <= RIGHT; side++) {
+      anchorPoint(pose, exhaust[side]!, scale, exhaust[side]!.y * scale, this.exhausts[side]!);
       const point = anchorPoint(
         pose,
         wheel[side]!,
@@ -357,6 +379,40 @@ export class CabEffects {
       if (fx.marking) this.skids.mark(side, point.x, point.y, point.z, fx.markStrength);
       else this.skids.lift(side);
     }
+    if (fx.backfire) {
+      if (this.director.ask(this.flamePool)) this.flame.backfire(1);
+      if (this.director.ask(this.sparkPool)) this.emitExhaustSparks(pose, 4, 0);
+      if (this.director.ask(this.smokePool)) {
+        const tip = this.flameTips[0]!;
+        this.puff(
+          tip.x,
+          tip.y + 0.08,
+          tip.z,
+          -cos * 4 + (this.random() - 0.5) * 1.4,
+          0.7 + this.random() * 0.6,
+          sin * 4 + (this.random() - 0.5) * 1.4,
+          SMOKE,
+          0.35,
+          0.42,
+        );
+      }
+      this.glow.flash("#ff7a18", 0.95, -0.45);
+    }
+    if (fx.driftTierUp === 1 || fx.driftTierUp === 2) {
+      this.driftTierPop(pose, fx.driftTierUp);
+    }
+    if (this.shaveTrail > 0.6 && !this.reducedMotion && this.director.ask(this.sparkPool)) {
+      this.shaveSparkDebt += SHAVE_SPARK_RATE * this.sparkScale * dt;
+      while (this.shaveSparkDebt >= 1) {
+        this.shaveSparkDebt -= 1;
+        this.emitShaveSpark(pose, reach, this.shaveSide);
+      }
+    } else {
+      this.shaveSparkDebt = 0;
+    }
+    const burning = fx.boost && this.director.ask(this.flamePool);
+    const smoking = (fx.smokeRate > 0 || fx.dustRate > 0) && this.director.ask(this.smokePool);
+    const sparking = fx.sparkRate > 0 && this.director.ask(this.sparkPool);
 
     const smokeRate = fx.smokeRate * this.smokeScale;
     const dustRate = fx.dustRate * this.smokeScale;
@@ -418,9 +474,6 @@ export class CabEffects {
 
     if (sparking) this.emitSparks(fx.sparkRate, pose, dt, fx.driftTier);
     else this.sparkDebt = 0;
-    for (let side = LEFT; side <= RIGHT; side++) {
-      anchorPoint(pose, exhaust[side]!, scale, exhaust[side]!.y * scale, this.exhausts[side]!);
-    }
     this.flame.update(
       this.doubleDecker ? this.exhausts : this.flameTips,
       pose.heading,
@@ -428,13 +481,40 @@ export class CabEffects {
       burning,
       fx.onset && burning,
     );
+    const glowWanted =
+      fx.boost || fx.driftTier > 0 || Boolean(fx.brakingGlow) || this.glow.hasFlash;
+    const glowActive = glowWanted && this.director.ask(this.glowPool);
+    this.glow.update(
+      pose,
+      {
+        boost: fx.boost,
+        driftTier: fx.driftTier,
+        braking: Boolean(fx.brakingGlow),
+        reachAlong: reach.along,
+        reachAcross: reach.across,
+        active: glowActive,
+      },
+      dt,
+    );
     if (fx.landedAfter > 0) {
       const strength = Math.min(1, fx.landedAfter / 1.5);
       this.dust(pose, strength);
       this.landing(pose, strength);
     }
 
-    const gradient = trailGradient(this.trailColor, fx.boost);
+    const shaveReach = this.shaveTrail > 0 ? MAX_REACH * Math.min(1, this.shaveTrail * 2.2) : 0;
+    const burstReach =
+      this.driftBurstTrail > 0 ? MAX_REACH * Math.min(1, this.driftBurstTrail * 2.6) : 0;
+    const trailReach = this.trailing(Math.max(fx.trailReach, shaveReach, burstReach));
+    const trailBoost = fx.boost || this.shaveTrail > 0 || this.driftBurstTrail > 0;
+    const gradient =
+      this.shaveTrail > 0
+        ? GOLD_TRAIL_STOPS
+        : this.driftBurstTrail > 0
+          ? this.driftBurstTier === 2
+            ? GOLD_TRAIL_STOPS
+            : CYAN_TRAIL_STOPS
+          : trailGradient(this.trailColor, fx.boost);
     for (let ribbon = 0; ribbon < LOCAL_RIBBONS; ribbon++) {
       this.trails.feed(
         ribbon,
@@ -443,7 +523,7 @@ export class CabEffects {
         fx.airborne,
         trailReach,
         gradient,
-        fx.boost,
+        trailBoost,
       );
     }
     this.remoteTrails.update(this.watched, camera.position, dt, this.watchedGround);
@@ -464,10 +544,10 @@ export class CabEffects {
     this.debris.update(dt);
     this.debris.mesh.visible = this.debris.count > 0;
     this.pops.update(dt, camera.position);
+    this.flashes.update(dt);
     const airing = fx.airborne && this.director.ask(this.airPool);
     this.ground.height = 0;
     if (airing) this.groundAt(pose.x, pose.y, pose.z, this.ground);
-    const reach = this.bodyReach();
     this.air.update(
       pose,
       {
@@ -498,10 +578,12 @@ export class CabEffects {
     const into = pose.vx * nx + pose.vy * ny;
     const vx = pose.vx - into * nx;
     const vy = pose.vy - into * ny;
+    const hitX = pose.x + cos * ahead - sin * side;
+    const hitY = pose.y + sin * ahead + cos * side;
     this.sparkBurst(
       {
-        x: pose.x + cos * ahead - sin * side,
-        y: pose.y + sin * ahead + cos * side,
+        x: hitX,
+        y: hitY,
         z: pose.z,
         vx,
         vy,
@@ -518,6 +600,7 @@ export class CabEffects {
         wall: { x: nx, y: ny },
       },
     );
+    this.impactFlash(hitX, hitY, pose.z, "#ffe49e", Math.min(1.2, 0.7 + speed / 35));
   }
 
   clash(at: SparkPoint, closing: number): void {
@@ -531,6 +614,42 @@ export class CabEffects {
       thickness: 1,
       stretch: 1,
     });
+    this.impactFlash(at.x, at.y, at.z, "#fff2b3", Math.min(1.25, 0.65 + closing / 25));
+  }
+
+  closeShave(pose: CabPoseFx, grazed?: { x: number; y: number; z: number }): void {
+    const cos = Math.cos(pose.heading);
+    const sin = Math.sin(pose.heading);
+    const rightX = sin;
+    const rightY = -cos;
+    const reach = this.bodyReach();
+    if (grazed) {
+      const sideDot = (grazed.x - pose.x) * rightX + (grazed.y - pose.y) * rightY;
+      this.shaveSide = sideDot >= 0 ? 1 : -1;
+    } else {
+      this.shaveSide = 1;
+    }
+    this.shaveTrail = this.reducedMotion ? SHAVE_CALM_SECONDS : SHAVE_TRAIL_SECONDS;
+    const fenderX = pose.x - cos * 0.6 + rightX * this.shaveSide * 1.05 * reach.across;
+    const fenderY = pose.y - sin * 0.6 + rightY * this.shaveSide * 1.05 * reach.across;
+    if (this.director.ask(this.flashPool)) {
+      this.flashes.emitStar(fenderX, fenderY, pose.z + 0.75, "#ffe46b", 1.85, 0.18);
+    }
+    if (this.director.ask(this.sparkPool)) {
+      const count = Math.max(4, Math.ceil(10 * this.sparkScale));
+      for (let i = 0; i < count; i++) {
+        this.emitShaveSpark(pose, reach, this.shaveSide);
+      }
+    }
+    this.glow.flash("#ffd83d", 0.95, 0);
+  }
+
+  impactFlash(x: number, y: number, z: number, color = "#fff4cc", scale = 1): void {
+    if (this.director.ask(this.flashPool)) {
+      this.flashes.emitStar(x, y, z + 0.7, color, 2.2 * scale, 0.16);
+      this.flashes.emitHalo(x, y, z + 0.6, color, 1.8 * scale, 0.14);
+    }
+    this.glow.flash(color, 0.9 * Math.min(1.2, scale), 0.1);
   }
 
   private sparkBurst(at: SparkPoint, spray: SparkSpray): void {
@@ -576,6 +695,9 @@ export class CabEffects {
 
   teleported(): void {
     for (let ribbon = 0; ribbon < LOCAL_RIBBONS; ribbon++) this.trails.release(ribbon);
+    this.shaveTrail = 0;
+    this.shaveSparkDebt = 0;
+    this.driftBurstTrail = 0;
     this.air.teleported();
     this.skids.lift(0);
     this.skids.lift(1);
@@ -585,6 +707,9 @@ export class CabEffects {
     this.smoke.expire();
     this.streaks.expire();
     this.air.expire();
+    this.flame.expire();
+    this.glow.expire();
+    this.flashes.expire();
     this.coins.expire();
     this.confettiBits.expire();
     this.debris.expire();
@@ -903,6 +1028,8 @@ export class CabEffects {
     this.streaks.dispose();
     this.air.dispose();
     this.flame.dispose();
+    this.glow.dispose();
+    this.flashes.dispose();
     this.coins.dispose();
     this.confettiBits.dispose();
     this.rings.dispose();
@@ -920,20 +1047,139 @@ export class CabEffects {
 
   /** Emits a rearward burst of sparks when releasing a charged drift mini-turbo. */
   driftBurst(pose: CabPoseFx, tier: 1 | 2): void {
-    if (!this.director.ask(this.sparkPool)) return;
-    const count = Math.ceil((tier === 2 ? 22 : 12) * this.sparkScale);
-    const sizeScale = tier === 2 ? 1.4 : 1.15;
-    const stretch = tier === 2 ? 1.5 : 1.2;
-    for (let i = 0; i < count; i++) {
-      const side = i % 2 === 0 ? 1 : -1;
-      this.emitWheelSpark(
-        pose,
-        side,
-        6 + this.random() * 6,
-        (this.random() - 0.25) * 4 * side,
-        sizeScale,
-        stretch,
-        tier,
+    const color = tier === 2 ? "#ffd83d" : "#38f2ff";
+    this.driftBurstTier = tier;
+    this.driftBurstTrail = DRIFT_BURST_SECONDS[tier];
+    if (this.director.ask(this.sparkPool)) {
+      const count = Math.ceil((tier === 2 ? 22 : 12) * this.sparkScale);
+      const sizeScale = tier === 2 ? 1.4 : 1.15;
+      const stretch = tier === 2 ? 1.5 : 1.2;
+      for (let i = 0; i < count; i++) {
+        const side = i % 2 === 0 ? 1 : -1;
+        this.emitWheelSpark(
+          pose,
+          side,
+          6 + this.random() * 6,
+          (this.random() - 0.25) * 4 * side,
+          sizeScale,
+          stretch,
+          tier,
+        );
+      }
+    }
+    if (this.director.ask(this.flamePool)) {
+      this.flame.backfire(tier === 2 ? 1.35 : 1.0);
+    }
+    if (this.director.ask(this.flashPool)) {
+      const { wheel } = this.activeAnchors();
+      for (let side = LEFT; side <= RIGHT; side++) {
+        const point = anchorPoint(
+          pose,
+          wheel[side]!,
+          this.bodyScale,
+          wheel[side]!.y * this.bodyScale,
+          this.emit,
+        );
+        this.flashes.emitStar(
+          point.x,
+          -point.z,
+          point.y + 0.35,
+          color,
+          tier === 2 ? 2.1 : 1.6,
+          0.18,
+        );
+      }
+    }
+    this.glow.flash(color, 1.15, -0.45);
+  }
+
+  private driftTierPop(pose: CabPoseFx, tier: 1 | 2): void {
+    const color = tier === 2 ? "#ffd83d" : "#38f2ff";
+    if (this.director.ask(this.flashPool)) {
+      for (let side = LEFT; side <= RIGHT; side++) {
+        const point = this.wheels[side]!;
+        this.flashes.emitStar(
+          point.x,
+          -point.z,
+          point.y + 0.35,
+          color,
+          tier === 2 ? 1.95 : 1.35,
+          0.16,
+        );
+      }
+    }
+    if (this.director.ask(this.sparkPool)) {
+      const count = Math.ceil((tier === 2 ? 22 : 14) * this.sparkScale);
+      for (let i = 0; i < count; i++) {
+        const side = i % 2 === 0 ? 1 : -1;
+        this.emitWheelSpark(
+          pose,
+          side,
+          5 + this.random() * 6,
+          (this.random() - 0.2) * 5 * side,
+          tier === 2 ? 1.35 : 1.1,
+          1.65,
+          tier,
+        );
+      }
+    }
+    if (tier === 2 && this.director.ask(this.flamePool)) {
+      this.flame.backfire(0.85);
+    }
+    this.glow.flash(color, 1.0, -0.25);
+  }
+
+  private emitShaveSpark(
+    pose: CabPoseFx,
+    reach: { along: number; across: number },
+    side: 1 | -1,
+  ): void {
+    const cos = Math.cos(pose.heading);
+    const sin = Math.sin(pose.heading);
+    const rightX = sin;
+    const rightY = -cos;
+    const along = (this.random() * 1.4 - 1.1) * reach.along;
+    const lateral = side * (0.9 + this.random() * 0.3) * reach.across;
+    const wx = pose.x + cos * along + rightX * lateral;
+    const wy = pose.y + sin * along + rightY * lateral;
+    const wz = pose.z + 0.35 + this.random() * 0.45;
+    const back = 7 + this.random() * 6;
+    const out = 0.5 + this.random() * 1.6;
+    this.streaks.emit(
+      wx,
+      wz,
+      -wy,
+      -cos * back + rightX * side * out,
+      1.2 + this.random() * 2.2,
+      sin * back - rightY * side * out,
+      0.16 + this.random() * 0.1,
+      pose.z,
+      0.95,
+      1.45,
+      2,
+    );
+  }
+
+  private emitExhaustSparks(pose: CabPoseFx, count: number, tone: 0 | 1 | 2): void {
+    const cos = Math.cos(pose.heading);
+    const sin = Math.sin(pose.heading);
+    const scaled = Math.max(1, Math.ceil(count * this.sparkScale));
+    for (let i = 0; i < scaled; i++) {
+      const tip = this.flameTips[i % this.flameTips.length]!;
+      const back = 5 + this.random() * 6;
+      const spread = (this.random() - 0.5) * 3;
+      this.streaks.emit(
+        tip.x,
+        tip.y,
+        tip.z,
+        -cos * back - sin * spread,
+        1 + this.random() * 2.5,
+        sin * back - cos * spread,
+        0.11 + this.random() * 0.09,
+        pose.z,
+        0.85,
+        1.35,
+        tone,
       );
     }
   }

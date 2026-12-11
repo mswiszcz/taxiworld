@@ -102,6 +102,7 @@ import type { PersonaKit } from "../render/persona/kit.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import { BumpWatch, type Bump } from "../render/vfx/comicWords.ts";
+import { isElectricCar } from "../render/vfx/cabFx.ts";
 import type { CabPose } from "../render/worldView.ts";
 import { BoostTint } from "../ui/boostTint.ts";
 import { el, setText } from "../ui/dom.ts";
@@ -367,6 +368,7 @@ export class SoloRun {
       .catch(() => undefined);
     const pickupRing = new PickupRing(undefined, markerEffects, this.colorblind);
     const feel = new CabFeel(scene, this.audio.sound, music);
+    feel.onPunch = (kind, strength) => cab.rig.punch(kind, strength);
     this.minimapStyle = loadMinimapMode();
     const initialMapMode: MinimapMode = isTouchMode() ? "mini" : this.minimapStyle;
     const minimap = new Minimap(city, level.events, initialMapMode, this.colorblind);
@@ -395,6 +397,7 @@ export class SoloRun {
       words: scene.words,
       effects: () => scene.effects,
       shake: (amount) => scene.camera.kick(0, amount),
+      onOwnSmash: (_at, heavy, time) => feel.smashHit(heavy, time),
       vfx: quality.vfx,
     });
     const props = new PropBreaks(city, world, scene, smash);
@@ -812,6 +815,7 @@ export class SoloRun {
         this.audio.sound.cue("horn");
         this.audio.sound.cue("doorOpen");
         scene.effects.pickupBurst(car.x, car.z, -car.y);
+        ready.feel.punch("pickup", 0.85);
         hud.shout({
           main: passengerLabel(event.passenger),
           tag: event.golden ? "FIRST FARE" : undefined,
@@ -842,6 +846,7 @@ export class SoloRun {
         if (event.rating === "speedy") this.audio.sound.speedyBonus();
         scene.effects.dropoffBurst(car.x, car.z, -car.y);
         scene.effects.confetti(car.x, car.z, -car.y, event.rating === "speedy" ? 1 : 0.6);
+        ready.feel.punch("pickup", 0.85);
         hud.shout({
           main: `+${formatMoney(total)}!`,
           tag: ratingLabel(event.rating),
@@ -866,6 +871,7 @@ export class SoloRun {
       case "tip":
         ready.cab.rig.celebrate();
         scene.worldView.cheer(this.time);
+        ready.feel.punch("pickup", 0.45);
         hud.tip(
           tipPanel(event.reason, event.amount, event.combo, {
             airTime: ready.feel.lastAirTime,
@@ -1229,9 +1235,10 @@ export class SoloRun {
     const bodyScale = morphPose.scaleXZ;
     cab.rig.root.visible = morphPose.cabVisible;
 
+    const placed = feel.placePose(pose, dt);
     cab.place(
-      pose,
-      dt,
+      placed.pose,
+      placed.dt,
       {
         forward,
         steer: this.lastInput.steer,
@@ -1370,6 +1377,8 @@ export class SoloRun {
         airTime: car.airTime,
         boosting: car.boosting,
         overdrive,
+        braking,
+        electric: isElectricCar(this.setup.loadout.car),
       },
       dt,
       this.time,

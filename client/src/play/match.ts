@@ -161,6 +161,7 @@ import { Stage } from "../render/stage.ts";
 import { BoostTint } from "../ui/boostTint.ts";
 import { passengerIntroView, pendingPassengerIntros } from "../ui/passengerIntro.ts";
 import { BumpWatch, TrafficHits, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
+import { isElectricCar } from "../render/vfx/cabFx.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import {
   JUGGERNAUT_CAMERA_HEIGHT,
@@ -185,7 +186,7 @@ import type { ResultsExtras } from "../ui/resultsCard.ts";
 import { TouchControls } from "../ui/touchControls.ts";
 import { Boarding } from "./boarding.ts";
 import { hailTarget } from "./chatter.ts";
-import { CabFeel, type BoostCues } from "./cabFeel.ts";
+import { CabFeel, nearestGrazedVehicle, type BoostCues } from "./cabFeel.ts";
 import { impactStrength } from "./impact.ts";
 import { CoinRun } from "./coinRun.ts";
 import { GameAudio } from "./gameAudio.ts";
@@ -332,6 +333,7 @@ export class Match {
   private selfNet = 0;
   private snapshot: Snapshot | undefined;
   private remotes = new Map<number, RemoteCab>();
+  private lastTraffic: ReadonlyMap<number, TrafficPose> = new Map();
   private readonly poachHolds = new Map<number, number>();
   private boarding: Boarding | undefined;
   private seq = 0;
@@ -515,6 +517,7 @@ export class Match {
       this.colorblind,
     ));
     this.feel = new CabFeel(scene, this.audio.sound, music);
+    this.feel.onPunch = (kind, strength) => this.ownCab?.rig.punch(kind, strength);
     const minimapStart = performance.now();
     this.minimapStyle = loadMinimapMode();
     const initialMapMode: MinimapMode = isTouchMode() ? "mini" : this.minimapStyle;
@@ -571,6 +574,7 @@ export class Match {
       words: scene.words,
       effects: () => this.scene?.effects,
       shake: (amount) => this.scene?.camera.kick(0, amount),
+      onOwnSmash: (_at, heavy, time) => this.feel?.smashHit(heavy, time),
       vfx: quality.vfx,
     });
     this.props = new PropBreaks(city, world, scene, this.smash);
@@ -954,6 +958,19 @@ export class Match {
       case "poach":
         this.onPoach(event);
         this.wordAtCab(event.victim, "poach", event.net);
+        if (mine || event.victim === this.selfNet) {
+          this.feel?.triggerHitstop(0.042, this.time);
+          const poachCar = this.predictor?.state;
+          if (poachCar) {
+            this.scene?.effects.impactFlash(
+              poachCar.x,
+              poachCar.y,
+              this.drawnHeight(poachCar.x, poachCar.y, poachCar.z),
+              "#ff4d5e",
+              1.3,
+            );
+          }
+        }
         return;
       case "shakedown":
         this.onShakedown(event);
@@ -1188,6 +1205,7 @@ export class Match {
         this.passengerName = nameFromSeed(event.customerId);
         this.announcePickup(event);
         this.effectAtCab((x, y, z) => this.scene?.effects.pickupBurst(x, y, z));
+        this.feel?.punch("pickup", 0.85);
         buzz(BUZZ_SHORT);
         return;
       case "dropoff": {
@@ -1252,6 +1270,7 @@ export class Match {
           this.scene?.effects.dropoffBurst(x, y, z);
           this.scene?.effects.confetti(x, y, z, event.rating === "speedy" ? 1 : 0.6);
         });
+        this.feel?.punch("pickup", 0.85);
         buzz(BUZZ_LONG);
         return;
       }
@@ -1275,6 +1294,19 @@ export class Match {
       case "tip":
         this.ownCab?.rig.celebrate();
         this.scene?.worldView.cheer(this.time);
+        if (event.tip === "nearMiss") {
+          const car = this.predictor?.state;
+          if (car) {
+            const grazed = nearestGrazedVehicle(
+              car,
+              this.lastTraffic.values(),
+              this.remotes.values(),
+            );
+            this.feel?.closeShave(this.ownCab?.drawnPose(car) ?? car, grazed);
+          }
+        } else {
+          this.feel?.punch("pickup", 0.45);
+        }
         hud.tip(
           tipPanel(event.tip, event.amount, event.combo, {
             airTime: this.feel?.lastAirTime ?? 0,
@@ -2215,6 +2247,7 @@ export class Match {
       lead: (this.predictor?.pendingCount ?? 0) * TICK_DT + this.accumulator,
       dt,
     });
+    this.lastTraffic = traffic;
     const pose = this.ownPose(city, world);
     const ownEffects = this.predictor?.activeEffects.map((effect) => effect.kind) ?? [];
     const forward = this.predictor
@@ -2243,9 +2276,10 @@ export class Match {
     const state = this.predictor?.state;
     const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
     const reversing = this.lastInput.throttle < 0 && forward < -0.5;
+    const placed = feel.placePose(pose, dt);
     ownCab.place(
-      pose,
-      dt,
+      placed.pose,
+      placed.dt,
       {
         forward,
         steer: this.lastInput.steer,
@@ -2372,6 +2406,8 @@ export class Match {
         airTime: state?.airTime ?? 0,
         boosting: state?.boosting ?? false,
         overdrive,
+        braking,
+        electric: isElectricCar(this.loadout.car),
       },
       dt,
       this.time,

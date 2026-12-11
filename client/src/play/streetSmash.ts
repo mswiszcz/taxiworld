@@ -107,6 +107,7 @@ export interface StreetSmashDeps {
   words: ComicWords;
   effects: () => CabEffects | undefined;
   shake: (amount: number) => void;
+  onOwnSmash?: (at: { x: number; y: number; z: number }, heavy: boolean, time: number) => void;
   chunks?: DebrisSink;
   vfx: number;
   random?: () => number;
@@ -209,6 +210,10 @@ export class StreetSmash {
     }
     this.crunch(AD_BREAK_RECIPES[slot.kind].sound, culprit, x, y, listener, time);
     if (!culprit) return;
+    if (culprit.own) {
+      effects?.impactFlash?.(x, y, base + 0.8, "#fff0b3", 1.15);
+      this.deps.onOwnSmash?.({ x, y, z: base + 0.8 }, true, time);
+    }
     const seed = adSlotProp(slot.id);
     this.deps.words.hit(
       { kind: "smash", seed, source: culprit.source, own: culprit.own, x, y, z: middle },
@@ -231,9 +236,23 @@ export class StreetSmash {
       this.chunks.emit(shatterChunks(item.kind, impact, vfx, this.random, size), base);
       this.deps.effects()?.debrisPuff(x, base + 0.4, -y, cab);
     }
+    const sound = BREAK_RECIPES[item.kind].sound;
     const kind = propHitKind(item.kind);
     words.hit({ kind, seed: index, source: cab.source, own: cab.own, x, y, z: base }, time);
-    this.crunch(BREAK_RECIPES[item.kind].sound, cab, x, y, listener, time);
+    if (cab.own) {
+      const heavy = sound !== "foliage";
+      this.deps
+        .effects()
+        ?.impactFlash?.(
+          x,
+          y,
+          base + 0.35,
+          sound === "glass" ? "#d6f4ff" : "#fff0b3",
+          heavy ? 1.0 : 0.65,
+        );
+      this.deps.onOwnSmash?.({ x, y, z: base + 0.35 }, heavy, time);
+    }
+    this.crunch(sound, cab, x, y, listener, time);
   }
 
   shatterSmashable(

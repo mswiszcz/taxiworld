@@ -43,11 +43,15 @@ export interface BodyInput {
   drifting: boolean;
 }
 
+export type PunchKind = "boost" | "jump" | "land" | "pickup" | "impact";
+
 export interface BodyPose {
   roll: number;
   pitch: number;
   heave: number;
   squash: number;
+  stretchX: number;
+  stretchY: number;
 }
 
 export interface BodyTuning {
@@ -69,6 +73,11 @@ export const CAB_BODY: BodyTuning = {
 const ROLL_SPRING: SpringSettings = { stiffness: 90, damping: 9 };
 const PITCH_SPRING: SpringSettings = { stiffness: 110, damping: 10 };
 const HEAVE_SPRING: SpringSettings = { stiffness: 160, damping: 9 };
+const STRETCH_X_SPRING: SpringSettings = { stiffness: 220, damping: 14 };
+const STRETCH_Y_SPRING: SpringSettings = { stiffness: 250, damping: 15 };
+const MAX_STRETCH_X = 0.12;
+const MAX_STRETCH_Y_UP = 0.14;
+const MAX_STRETCH_Y_DOWN = 0.16;
 const MAX_ACCEL = 30;
 const MAX_VERTICAL_ACCEL = 40;
 const HEAVE_PER_ACCEL = 0.004;
@@ -90,6 +99,8 @@ export class BodyDynamics {
   private readonly roll = new Spring(ROLL_SPRING);
   private readonly pitch = new Spring(PITCH_SPRING);
   private readonly heave = new Spring(HEAVE_SPRING);
+  private readonly stretchX = new Spring(STRETCH_X_SPRING);
+  private readonly stretchY = new Spring(STRETCH_Y_SPRING);
   private last: BodyInput | undefined;
   private pending = 0;
   private verticalSpeed = 0;
@@ -113,12 +124,47 @@ export class BodyDynamics {
     const roll = this.roll.step(rollTarget, dt);
     const pitch = this.pitch.step(pitchTarget, dt);
     const heave = clamp(this.heave.step(heaveTarget, dt), MAX_HEAVE * 1.5);
+    const stretchX = clamp(this.stretchX.step(0, dt), MAX_STRETCH_X);
+    const stretchY = Math.min(
+      MAX_STRETCH_Y_UP,
+      Math.max(-MAX_STRETCH_Y_DOWN, this.stretchY.step(0, dt)),
+    );
     return {
       roll: clamp(roll, tuning.maxRoll * 1.4),
       pitch: clamp(pitch, tuning.maxPitch * 1.4),
       heave,
       squash: clamp(-heave * SQUASH_PER_METRE, 0.14),
+      stretchX,
+      stretchY,
     };
+  }
+
+  punch(kind: PunchKind, strength = 1): void {
+    const s = Math.max(0, strength);
+    if (s === 0) return;
+    switch (kind) {
+      case "boost":
+        this.stretchX.impulse(1.4 * s);
+        this.stretchY.impulse(-0.8 * s);
+        this.pitch.impulse(-0.6 * s);
+        return;
+      case "jump":
+        this.stretchY.impulse(1.2 * s);
+        this.stretchX.impulse(-0.5 * s);
+        return;
+      case "land":
+        this.stretchY.impulse(-2.1 * s);
+        this.stretchX.impulse(1.1 * s);
+        return;
+      case "pickup":
+        this.stretchY.impulse(1.3 * s);
+        this.stretchX.impulse(-0.5 * s);
+        return;
+      case "impact":
+        this.stretchX.impulse(-1.7 * s);
+        this.stretchY.impulse(1.0 * s);
+        return;
+    }
   }
 
   get lateralAccel(): number {
@@ -129,6 +175,8 @@ export class BodyDynamics {
     this.roll.reset();
     this.pitch.reset();
     this.heave.reset();
+    this.stretchX.reset();
+    this.stretchY.reset();
     this.last = undefined;
     this.pending = 0;
     this.verticalSpeed = 0;

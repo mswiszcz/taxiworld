@@ -1206,4 +1206,31 @@ describe("CabEffects reservations", () => {
       expect(liveCost(effects.root, { calls: 0, triangles: 0 }).calls).toBe(0);
     });
   });
+
+  describe("with snappy action flashes and ground glow", () => {
+    it("emits golden trail surge on closeShave and wheel starbursts without shock rings on driftTierUp", () => {
+      const effects = effectsOn(DESKTOP);
+      const moving = { ...pose };
+      effects.closeShave(moving, { x: 2, y: 2, z: 0 });
+      for (let i = 0; i < 4; i++) {
+        moving.x += 1.5;
+        effects.update(moving, quiet, STEP, camera, 900);
+      }
+      expect(poolOf(effects, "trails").state).toBe("reserved");
+      expect(liveCost(effects.root, { calls: 0, triangles: 0 }).calls).toBeGreaterThan(0);
+
+      effects.impactFlash(moving.x, 0, 0, "#fff4cc", 1);
+      effects.update(moving, { ...quiet, driftTierUp: 2, backfire: true }, STEP, camera, 900);
+      expect(effects.rings.count).toBe(0);
+      expect(effects.count).toBeGreaterThan(0);
+      expect(poolOf(effects, "flashes").state).toBe("reserved");
+      expect(poolOf(effects, "glow").state).toBe("reserved");
+
+      effects.expire();
+      effects.update(moving, quiet, STEP, camera, 900);
+      expect(effects.count).toBe(0);
+      expect(liveCost(effects.root, { calls: 0, triangles: 0 }).calls).toBe(0);
+      effects.dispose();
+    });
+  });
 });

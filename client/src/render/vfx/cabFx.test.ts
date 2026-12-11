@@ -432,4 +432,70 @@ describe("CabFxTracker", () => {
       expect(tracker.update(cruising, DT).markStrength).toBe(0);
     });
   });
+
+  describe("with drift tier-up edges, backfire, and brake glow", () => {
+    it("emits driftTierUp only on the frame the tier steps up", () => {
+      const tracker = new CabFxTracker();
+      expect(
+        tracker.update({ ...cruising, drifting: true, driftCharge: 0.4 }, DT).driftTierUp,
+      ).toBe(0);
+      expect(
+        tracker.update({ ...cruising, drifting: true, driftCharge: 0.85 }, DT).driftTierUp,
+      ).toBe(1);
+      expect(
+        tracker.update({ ...cruising, drifting: true, driftCharge: 0.9 }, DT).driftTierUp,
+      ).toBe(0);
+      expect(
+        tracker.update({ ...cruising, drifting: true, driftCharge: 1.65 }, DT).driftTierUp,
+      ).toBe(2);
+      expect(
+        tracker.update({ ...cruising, drifting: true, driftCharge: 1.8, airborne: true }, DT)
+          .driftTierUp,
+      ).toBe(0);
+    });
+
+    it("pops backfire on upshift under throttle, but never on electric cars or airborne", () => {
+      const combustion = new CabFxTracker();
+      combustion.update({ ...cruising, speed: 5, forwardSpeed: 5, throttle: 1 }, DT);
+      const upshift = combustion.update(
+        { ...cruising, speed: 12, forwardSpeed: 12, throttle: 1 },
+        DT,
+      );
+      expect(upshift.backfire).toBe(true);
+
+      const electric = new CabFxTracker();
+      electric.update({ ...cruising, speed: 5, forwardSpeed: 5, throttle: 1, electric: true }, DT);
+      expect(
+        electric.update(
+          { ...cruising, speed: 12, forwardSpeed: 12, throttle: 1, electric: true },
+          DT,
+        ).backfire,
+      ).toBe(false);
+
+      const airborne = new CabFxTracker();
+      airborne.update({ ...cruising, speed: 5, forwardSpeed: 5, throttle: 1, airborne: true }, DT);
+      expect(
+        airborne.update(
+          { ...cruising, speed: 12, forwardSpeed: 12, throttle: 1, airborne: true },
+          DT,
+        ).backfire,
+      ).toBe(false);
+    });
+
+    it("lights brakingGlow only while braking forward on the ground", () => {
+      const tracker = new CabFxTracker();
+      expect(
+        tracker.update({ ...cruising, speed: 20, forwardSpeed: 20, braking: true }, DT).brakingGlow,
+      ).toBe(true);
+      expect(
+        tracker.update({ ...cruising, speed: 4, forwardSpeed: 4, braking: true }, DT).brakingGlow,
+      ).toBe(false);
+      expect(
+        tracker.update(
+          { ...cruising, speed: 20, forwardSpeed: 20, braking: true, airborne: true },
+          DT,
+        ).brakingGlow,
+      ).toBe(false);
+    });
+  });
 });

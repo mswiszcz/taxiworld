@@ -39,6 +39,7 @@ import { CameraMoments } from "../render/cameraMoments.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { LessonMarkers } from "../render/lessonMarkers.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
+import { isElectricCar } from "../render/vfx/cabFx.ts";
 import type { CabPose } from "../render/worldView.ts";
 import { BoostTint } from "../ui/boostTint.ts";
 import { el } from "../ui/dom.ts";
@@ -191,6 +192,7 @@ export class SchoolRun {
       words: scene.words,
       effects: () => scene.effects,
       shake: (amount) => scene.camera.kick(0, amount),
+      onOwnSmash: (_at, heavy, time) => this.ready?.feel.smashHit(heavy, time),
       vfx: level.quality.vfx,
     });
     scene.effects.director.measure(markers.root, "lesson markers");
@@ -207,12 +209,14 @@ export class SchoolRun {
     this.audio.sound.setCar(ride.spec.id);
     scene.effects.setTrailColor(ride.look.trail);
     const touch = new TouchControls(this.touchPad, { items: false });
+    const feel = new CabFeel(scene, this.audio.sound, music);
+    feel.onPunch = (kind, strength) => cab.rig.punch(kind, strength);
     this.ready = {
       spec: ride.spec,
       attribution: level.city.attribution,
       scene,
       cab,
-      feel: new CabFeel(scene, this.audio.sound, music),
+      feel,
       markers,
       touch,
       smash,
@@ -381,12 +385,14 @@ export class SchoolRun {
         sound.cue("horn");
         sound.cue("doorOpen");
         effects.pickupBurst(x, y, z);
+        ready.feel.punch("pickup", 0.85);
         buzz(BUZZ_SHORT);
         return;
       case "dropoff":
         sound.cue("kaching");
         sound.cue("doorClose");
         effects.dropoffBurst(x, y, z);
+        ready.feel.punch("pickup", 0.85);
         buzz(BUZZ_LONG);
         return;
       case "launch":
@@ -561,7 +567,8 @@ export class SchoolRun {
     const speed = speedOf(car);
     const braking = input.handbrake || (input.throttle < 0 && forward > 0.5);
     const reversing = input.throttle < 0 && forward < -0.5;
-    cab.place(pose, dt, {
+    const placed = feel.placePose(pose, dt);
+    cab.place(placed.pose, placed.dt, {
       forward,
       steer: input.steer,
       braking,
@@ -625,6 +632,8 @@ export class SchoolRun {
         airTime: car.airTime,
         boosting: car.boosting,
         overdrive: false,
+        braking,
+        electric: isElectricCar(spec.id),
       },
       dt,
       this.time,

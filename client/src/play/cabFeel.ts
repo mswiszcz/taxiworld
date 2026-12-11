@@ -2,11 +2,12 @@ import type { CarState, StepResult } from "@taxiworld/shared";
 import type { MusicPlayer } from "../audio/musicPlayer.ts";
 import type { ImpactKind, Sound } from "../audio/sound.ts";
 import type { Pose } from "../net/interpolation.ts";
+import type { PunchKind } from "../render/suspension.ts";
 import { CabFxTracker, type CabFx, type CabFxInput } from "../render/vfx/cabFx.ts";
 import { speedLineLevel } from "../ui/boostTint.ts";
 import { WallWatch, type Bump } from "../render/vfx/comicWords.ts";
 import { SplashWatch } from "../render/vfx/splashWatch.ts";
-import { IMPACT_SHAKE, ImpactCooldown, impactJolt, impactStrength } from "./impact.ts";
+import { Hitstop, IMPACT_SHAKE, ImpactCooldown, impactJolt, impactStrength } from "./impact.ts";
 import type { LevelScene } from "./levelScene.ts";
 
 const TELEPORT_METRES = 12;
@@ -14,6 +15,33 @@ const BOOST_KICK: [number, number] = [1, 0.35];
 const DRIFT_TURBO_KICK: [number, number] = [0.65, 0.22];
 const WALL_WORD_AHEAD = 2;
 const BIG_LANDING = 0.8;
+const TAKEOFF_MIN_SPEED = 12;
+
+export interface VehiclePoint {
+  x: number;
+  y: number;
+  z?: number;
+}
+
+export function nearestGrazedVehicle(
+  own: { x: number; y: number },
+  traffic: Iterable<VehiclePoint>,
+  remotes: Iterable<VehiclePoint>,
+  maxDistance = 12,
+): { x: number; y: number; z: number } | undefined {
+  let best: { x: number; y: number; z: number } | undefined;
+  let bestDist = maxDistance;
+  for (const list of [traffic, remotes]) {
+    for (const v of list) {
+      const dist = Math.hypot(v.x - own.x, v.y - own.y);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = { x: v.x, y: v.y, z: v.z ?? 0 };
+      }
+    }
+  }
+  return best;
+}
 
 export interface BoostCues {
   grade: number;
@@ -26,9 +54,13 @@ export class CabFeel {
   private readonly wallWatch = new WallWatch();
   private readonly splashWatch = new SplashWatch();
   private readonly cooldown = new ImpactCooldown();
+  private readonly hitstop = new Hitstop();
   private lastPose: Pose | undefined;
+  private frozenPose: Pose | undefined;
   private lastVelocity: { vx: number; vy: number } | undefined;
+  private wasAirborne = false;
   private airTime = 0;
+  onPunch?: (kind: PunchKind, strength?: number) => void;
 
   constructor(
     private readonly scene: LevelScene,
@@ -38,6 +70,36 @@ export class CabFeel {
 
   get lastAirTime(): number {
     return this.airTime;
+  }
+
+  stepHitstop(dt: number): boolean {
+    return this.hitstop.step(dt);
+  }
+
+  triggerHitstop(seconds: number, time: number): boolean {
+    return this.hitstop.trigger(seconds, time, Boolean(this.scene.reducedMotion));
+  }
+
+  punch(kind: PunchKind, strength = 1): void {
+    if (!this.scene.reducedMotion) this.onPunch?.(kind, strength);
+  }
+
+  placePose(pose: Pose, dt: number): { pose: Pose; dt: number } {
+    if (this.hitstop.step(dt) && this.frozenPose) {
+      return { pose: this.frozenPose, dt: 0 };
+    }
+    this.frozenPose = { ...pose };
+    return { pose, dt };
+  }
+
+  smashHit(heavy: boolean, time: number): void {
+    if (!this.scene.reducedMotion) this.onPunch?.("impact", heavy ? 0.55 : 0.3);
+    if (heavy) this.triggerHitstop(0.026, time);
+  }
+
+  closeShave(pose: Pose, grazed: { x: number; y: number; z: number } | undefined): void {
+    this.scene.effects.closeShave?.(pose, grazed);
+    if (!this.scene.reducedMotion) this.onPunch?.("pickup", 0.55);
   }
 
   boostCues(fx: CabFx, speedShare: number, dt: number): BoostCues {
@@ -58,6 +120,8 @@ export class CabFeel {
     const last = this.lastPose;
     if (last && Math.hypot(pose.x - last.x, pose.y - last.y) > TELEPORT_METRES) {
       this.scene.effects.teleported();
+      this.hitstop.reset();
+      this.frozenPose = undefined;
     }
     this.lastPose = pose;
     if (input.onGround === undefined) {
@@ -67,10 +131,19 @@ export class CabFeel {
       };
     }
     const fx = this.tracker.update(input, dt);
+    if (input.airborne && !this.wasAirborne && Math.abs(input.speed) > TAKEOFF_MIN_SPEED) {
+      if (!this.scene.reducedMotion) this.onPunch?.("jump", 0.7);
+    }
+    this.wasAirborne = input.airborne;
     if (fx.landedAfter > 0) {
       this.airTime = fx.landedAfter;
+      if (!this.scene.reducedMotion) {
+        this.onPunch?.("land", Math.min(1, fx.landedAfter / 1.2));
+      }
       if (fx.landedAfter >= BIG_LANDING) {
-        this.scene.words.hit({ kind: "landing", seed: 0, source, own: true, ...pose }, time);
+        this.wordsHit(pose, source, time);
+        this.triggerHitstop(0.032, time);
+        this.scene.effects.impactFlash?.(pose.x, pose.y, pose.z, "#ffe066", 1.15);
       }
       this.sound.thud(fx.landedAfter / 1.5);
       this.scene.camera.kick(
@@ -78,9 +151,16 @@ export class CabFeel {
         Math.min(1, fx.landedAfter * 0.6),
       );
     }
-    if (fx.onset) this.scene.camera.kick(...BOOST_KICK);
+    if (fx.onset) {
+      this.scene.camera.kick(...BOOST_KICK);
+      if (!this.scene.reducedMotion) this.onPunch?.("boost", 1);
+    }
     if (fx.ignited) this.sound.cue("whoosh");
     return fx;
+  }
+
+  private wordsHit(pose: Pose, source: number, time: number): void {
+    this.scene.words.hit({ kind: "landing", seed: 0, source, own: true, ...pose }, time);
   }
 
   step(
@@ -93,6 +173,9 @@ export class CabFeel {
     if (result.driftBoost === 1 || result.driftBoost === 2) {
       this.sound.driftTurbo(result.driftBoost);
       this.scene.effects.driftBurst(car, result.driftBoost);
+      if (!this.scene.reducedMotion) {
+        this.onPunch?.("boost", result.driftBoost === 2 ? 1 : 0.65);
+      }
       if (result.driftBoost === 2) this.scene.camera.kick(...DRIFT_TURBO_KICK);
     }
     const before = this.lastVelocity;
@@ -107,7 +190,10 @@ export class CabFeel {
     const bounceX = before ? car.vx - before.vx : -Math.cos(car.heading) * speedBefore;
     const bounceY = before ? car.vy - before.vy : -Math.sin(car.heading) * speedBefore;
     const strength = impactStrength("wall", Math.min(speedBefore, Math.hypot(bounceX, bounceY)));
-    this.impact("wall", strength, bounceX, bounceY, time);
+    if (this.impact("wall", strength, bounceX, bounceY, time)) {
+      if (!this.scene.reducedMotion) this.onPunch?.("impact", strength);
+      if (strength >= 0.6) this.triggerHitstop(0.032, time);
+    }
     this.scene.effects.scrape(car, speedBefore, { x: bounceX, y: bounceY });
     this.scene.words.hit(
       {
@@ -127,6 +213,8 @@ export class CabFeel {
     const strength = impactStrength("bump", bump.closing);
     if (this.impact("bump", strength, own.x - bump.x, own.y - bump.y, time)) {
       this.scene.effects.clash(bump, bump.closing);
+      if (!this.scene.reducedMotion) this.onPunch?.("impact", strength);
+      if (strength >= 0.55) this.triggerHitstop(0.036, time);
     }
   }
 

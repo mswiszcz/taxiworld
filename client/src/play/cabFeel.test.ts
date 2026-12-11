@@ -332,3 +332,84 @@ describe("CabFeel ground dust", () => {
     expect(feelOnGround(true).update(pose, input, DT, 0, 0).dustRate).toBe(0);
   });
 });
+
+describe("CabFeel closeShave and hitstop", () => {
+  it("triggers closeShave VFX and pickup punch without jolting the camera", () => {
+    const closeShave = vi.fn();
+    const jolt = vi.fn();
+    const punch = vi.fn();
+    const scene = {
+      camera: { kick: vi.fn(), jolt },
+      effects: {
+        teleported: vi.fn(),
+        scrape: vi.fn(),
+        clash: vi.fn(),
+        splash: vi.fn(),
+        driftBurst: vi.fn(),
+        closeShave,
+      },
+      words: { hit: vi.fn() },
+      waterSurface: () => 0,
+      reducedMotion: false,
+    } as unknown as LevelScene;
+    const feel = new CabFeel(
+      scene,
+      { cue: vi.fn(), impact: vi.fn(), thud: vi.fn(), driftTurbo: vi.fn() } as unknown as Sound,
+      { impact: vi.fn() },
+    );
+    feel.onPunch = punch;
+
+    const grazed = { x: 0, y: 2, z: 0 };
+    feel.closeShave(pose, grazed);
+    expect(closeShave).toHaveBeenCalledWith(pose, grazed);
+    expect(jolt).not.toHaveBeenCalled();
+    expect(punch).toHaveBeenCalledWith("pickup", 0.55);
+  });
+
+  it("holds pose during heavy impact hitstop then resumes, and skips under reducedMotion", () => {
+    const make = (reducedMotion: boolean) => {
+      const punch = vi.fn();
+      const scene = {
+        camera: { kick: vi.fn(), jolt: vi.fn() },
+        effects: {
+          teleported: vi.fn(),
+          scrape: vi.fn(),
+          clash: vi.fn(),
+          splash: vi.fn(),
+          driftBurst: vi.fn(),
+        },
+        words: { hit: vi.fn() },
+        waterSurface: () => 0,
+        reducedMotion,
+      } as unknown as LevelScene;
+      const feel = new CabFeel(
+        scene,
+        { cue: vi.fn(), impact: vi.fn(), thud: vi.fn(), driftTurbo: vi.fn() } as unknown as Sound,
+        { impact: vi.fn() },
+      );
+      feel.onPunch = punch;
+      return { feel, punch };
+    };
+
+    const active = make(false);
+    const first = active.feel.placePose(pose, DT);
+    expect(first.pose).toEqual(pose);
+    active.feel.bump(bump({ closing: 18 }), pose, 1);
+    expect(active.punch).toHaveBeenCalledWith("impact", 1);
+
+    const moved = { ...pose, x: 5 };
+    const frozen = active.feel.placePose(moved, 0.016);
+    expect(frozen.dt).toBe(0);
+    expect(frozen.pose).toEqual(pose);
+
+    const resumed = active.feel.placePose(moved, 0.05);
+    expect(resumed.dt).toBe(0.05);
+    expect(resumed.pose).toEqual(moved);
+
+    const calm = make(true);
+    calm.feel.placePose(pose, DT);
+    calm.feel.bump(bump({ closing: 18 }), pose, 1);
+    expect(calm.punch).not.toHaveBeenCalled();
+    expect(calm.feel.placePose(moved, 0.016).dt).toBe(0.016);
+  });
+});

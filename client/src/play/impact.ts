@@ -27,3 +27,30 @@ export class ImpactCooldown {
     return true;
   }
 }
+
+const HITSTOP_MAX = 0.045;
+const HITSTOP_COOLDOWN = 0.18;
+
+export class Hitstop {
+  private remaining = 0;
+  private lastAt = -Infinity;
+
+  trigger(seconds: number, time: number, reducedMotion: boolean): boolean {
+    if (reducedMotion || seconds <= 0) return false;
+    if (time - this.lastAt < HITSTOP_COOLDOWN) return false;
+    this.lastAt = time;
+    this.remaining = Math.min(HITSTOP_MAX, Math.max(this.remaining, seconds));
+    return true;
+  }
+
+  step(dt: number): boolean {
+    if (this.remaining <= 0) return false;
+    this.remaining = Math.max(0, this.remaining - Math.max(0, dt));
+    return this.remaining > 0;
+  }
+
+  reset(): void {
+    this.remaining = 0;
+    this.lastAt = -Infinity;
+  }
+}

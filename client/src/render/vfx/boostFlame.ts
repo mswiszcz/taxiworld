@@ -15,6 +15,7 @@ import {
 const RISE_PER_SECOND = 20;
 const FALL_PER_SECOND = 4;
 const POP_SECONDS = 0.2;
+const BACKFIRE_SECONDS = 0.11;
 const LENGTH = { min: 1, max: 2.2, pop: 1, cap: 2.8 } as const;
 const CORE_SHARE = 0.8;
 const RIM_RADIUS = 0.26;
@@ -28,6 +29,7 @@ const UP = new Vector3(0, 1, 0);
 
 function flameMaterial(
   time: { value: number },
+  backfire: { value: number },
   core: boolean,
   additive: boolean,
 ): MeshBasicMaterial {
@@ -40,6 +42,7 @@ function flameMaterial(
   material.customProgramCacheKey = () => (core ? "boost-flame-core" : "boost-flame-rim");
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uFlameTime = time;
+    shader.uniforms.uBackfire = backfire;
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -52,7 +55,7 @@ function flameMaterial(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
-        "#include <common>\nuniform float uFlameTime;\nvarying float vFlameY;\nvarying float vFlameAngle;",
+        "#include <common>\nuniform float uFlameTime;\nuniform float uBackfire;\nvarying float vFlameY;\nvarying float vFlameAngle;",
       )
       .replace(
         "#include <color_fragment>",
@@ -61,7 +64,9 @@ function flameMaterial(
           float wave = sin(vFlameY * 14.0 - uFlameTime * 28.0 + vFlameAngle * 3.0) * 0.5 + 0.5;
           float tipFade = smoothstep(1.0, ${core ? "0.38" : "0.18"} + wave * 0.18, vFlameY);
           float hdrGain = ${core ? "mix(2.0, 1.0, vFlameY)" : "mix(1.25, 0.45, vFlameY)"};
-          diffuseColor.rgb *= hdrGain * (0.85 + 0.30 * wave);
+          vec3 fireTint = ${core ? "vec3(3.2, 2.7, 1.4)" : "vec3(2.4, 1.05, 0.22)"};
+          diffuseColor.rgb = mix(diffuseColor.rgb * hdrGain, fireTint, clamp(uBackfire, 0.0, 1.0));
+          diffuseColor.rgb *= (0.85 + 0.30 * wave);
           diffuseColor.a *= tipFade;
           if (diffuseColor.a < 0.02) discard;
         }`,
@@ -130,7 +135,10 @@ export class BoostFlame {
   private readonly direction = new Vector3();
   private readonly size = new Vector3();
   private readonly flameTime = { value: 0 };
+  private readonly backfireUniform = { value: 0 };
   private clock = 0;
+  private backfireLeft = 0;
+  private backfirePeak = 0;
 
   constructor(
     private readonly random: () => number,
@@ -139,12 +147,12 @@ export class BoostFlame {
   ) {
     this.core = new InstancedMesh<BufferGeometry, MeshBasicMaterial>(
       cone(CORE_COLORS.base, CORE_COLORS.tip),
-      flameMaterial(this.flameTime, true, false),
+      flameMaterial(this.flameTime, this.backfireUniform, true, false),
       exhausts,
     );
     this.rim = new InstancedMesh<BufferGeometry, MeshBasicMaterial>(
       cone(RIM_COLORS.base, RIM_COLORS.tip),
-      flameMaterial(this.flameTime, false, true),
+      flameMaterial(this.flameTime, this.backfireUniform, false, true),
       exhausts,
     );
     for (const mesh of [this.rim, this.core]) {
@@ -159,11 +167,21 @@ export class BoostFlame {
   }
 
   get active(): boolean {
-    return this.envelope.strength > 0;
+    return this.envelope.strength > 0 || this.backfireLeft > 0;
+  }
+
+  get backfiring(): boolean {
+    return this.backfireLeft > 0;
   }
 
   get pop(): number {
     return this.envelope.pop;
+  }
+
+  backfire(strength = 1): void {
+    if (this.reducedMotion) return;
+    this.backfireLeft = BACKFIRE_SECONDS;
+    this.backfirePeak = Math.max(this.backfirePeak, strength);
   }
 
   update(
@@ -176,26 +194,45 @@ export class BoostFlame {
     this.envelope.update(boost, onset, dt, this.reducedMotion);
     this.clock += dt;
     this.flameTime.value = this.reducedMotion ? 0 : this.clock;
+    this.backfireLeft = Math.max(0, this.backfireLeft - dt);
+    if (this.backfireLeft <= 0) this.backfirePeak = 0;
+    const backfireAmount =
+      this.backfireLeft > 0 ? (this.backfireLeft / BACKFIRE_SECONDS) * this.backfirePeak : 0;
     const { strength, pop } = this.envelope;
-    this.root.visible = strength > 0;
-    if (strength <= 0) return;
+    this.root.visible = strength > 0 || backfireAmount > 0;
+    if (!this.root.visible) {
+      this.backfireUniform.value = 0;
+      return;
+    }
+    this.backfireUniform.value = strength > 0 ? Math.min(1, backfireAmount * 0.65) : 1;
     this.rim.count = this.core.count = exhausts.length;
     this.direction.set(-Math.cos(heading), 0, Math.sin(heading));
     this.orientation.setFromUnitVectors(UP, this.direction);
-    const width = strength * (1 + (this.reducedMotion ? 0 : pop * 0.5));
+    const width =
+      strength > 0
+        ? strength * (1 + (this.reducedMotion ? 0 : pop * 0.5))
+        : Math.min(1.25, backfireAmount) * 1.15;
     for (let i = 0; i < exhausts.length; i++) {
       const exhaust = exhausts[i]!;
-      const length = flameLength(
-        strength,
-        pop,
-        flicker(this.clock, this.phases[i]!),
-        this.reducedMotion,
-      );
+      const flick = flicker(this.clock, this.phases[i]!);
+      const length =
+        strength > 0
+          ? flameLength(strength, pop, flick, this.reducedMotion)
+          : Math.min(LENGTH.cap, (0.95 + 0.35 * flick) * Math.min(1.4, backfireAmount));
       this.place(this.rim, i, exhaust, RIM_RADIUS * width, length);
       this.place(this.core, i, exhaust, CORE_RADIUS * width, length * CORE_SHARE);
     }
     this.rim.instanceMatrix.needsUpdate = true;
     this.core.instanceMatrix.needsUpdate = true;
+  }
+
+  expire(): void {
+    this.envelope.strength = 0;
+    this.envelope.pop = 0;
+    this.backfireLeft = 0;
+    this.backfirePeak = 0;
+    this.backfireUniform.value = 0;
+    this.root.visible = false;
   }
 
   dispose(): void {
