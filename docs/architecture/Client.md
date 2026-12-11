@@ -793,6 +793,13 @@ The cab box comes from a second render of the preset cab alone: its meshes sit o
 
 Production builds leave it out: `vite build` only takes `index.html` as input, and nothing in `src/` imports `src/dev/`. It is served by the dev server only.
 
+## Dev tools index & 3D model previewer
+
+- **`/dev/` index (`client/dev/index.html`)**: standalone directory page listing every interactive dev tool (`models.html`, `city-editor.html`, `car-sheet.html`, `crowd.html`) and UI preview/prototype (`results-preview.html`, `podium-proto-*.html`) under `client/dev/`. Requests to `/dev` redirect (`302`) to `/dev/` via `devIndexRedirectUrl` in `src/dev/cityEditorEndpoint.ts`.
+- **3D Model Previewer (`client/dev/models.html`, `src/dev/modelViewer/`)**: interactive inspector for every 3D model and sub-asset **used** in the game, discovered directly from the runtime model registries in `src/dev/modelViewer/catalog.ts` (`CAR_MODEL_FILES`, `TRAFFIC_VARIANTS`, `SPECIES`, `LONDON_LANDMARKS` / `CITY_MODELS`, `SCATTER_KINDS`, `FAR_LOD_KINDS`, `SIGNAL_LAMPS`, `SMASHABLE_MODELS`, `CLOSURE_MODELS`, `TRIM_PIECES`, `GARAGE_ITEMS`, `CHAOS_ORB_KINDS`, `CROWD_PARTS`, `PERSONA_BODIES`, `PERSONA_ITEM_IDS`, plus podium & speed-camera sub-nodes).
+  - **True in-game shading & Raw GLB toggle**: renders each asset using its actual production pipeline (`buildCar`, `trafficGeometry` + `createTintMaterial`, `bakeAnimal` + VAT `AnimalLayer`, `LandmarkView` facade/atlas/water baking, `StreetLife` atlases, `StreetTrimView` shop neon, `ShowroomRoom`, `PodiumStage`, `ChaosOrbBeacon`, `SpeedCameraView`, `crowdMaterial` + `crowdRig`, `PersonaFigure`) or switches to an untouched `Raw GLB` clone.
+  - **Inspection & URL sharing**: shows live geometry metrics (triangles, vertices, meshes, materials, `W×H×D` bounds, authored GLB nodes & materials), Studio / Golden / Night lighting presets, orbit & view presets, wireframe/grid/axes/bbox/turntable toggles, model-specific controls (body kits, lights, animations, tints, flash trigger), and `?model=<id>` URL round-tripping (`catalog.test.ts` asserts full runtime & disk parity).
+
 ## Dev city editor
 
 `client/dev/city-editor.html` (entry `src/dev/cityEditor/main.ts`) is the unified Dev Camera & interactive 3D City Editor served during `npm run dev` (also reachable via **Open City Editor** in the in-game Dev Panel's Inspect tab, carrying the exact city and camera pose). Like `crowd.html`, it is excluded from production `vite build`. Legacy `/dev/camera.html` requests redirect (`302`) here with query parameters preserved.

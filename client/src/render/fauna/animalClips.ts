@@ -99,6 +99,10 @@ const CLIP_DEFS: Record<Species, { name: AnimalClipName; duration: number; loop:
   ],
 };
 
+export function speciesClips(species: Species): readonly AnimalClipName[] {
+  return CLIP_DEFS[species].map((def) => def.name);
+}
+
 interface PoseInput {
   hipOffset: Vector3;
   rot: Euler[];

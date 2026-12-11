@@ -48,6 +48,15 @@ export function legacyCameraRedirectUrl(url: string | undefined): string | null 
   return `/dev/city-editor.html${query}`;
 }
 
+export function devIndexRedirectUrl(url: string | undefined): string | null {
+  if (!url) return null;
+  const qIndex = url.indexOf("?");
+  const pathOnly = qIndex >= 0 ? url.slice(0, qIndex) : url;
+  if (pathOnly !== "/dev") return null;
+  const query = qIndex >= 0 ? url.slice(qIndex) : "";
+  return `/dev/${query}`;
+}
+
 export interface CityEditorSaveRequest {
   method: string | undefined;
   contentType: string | undefined;
@@ -97,7 +106,8 @@ export function cityEditorPlugin(dataDir: string, rootDir: string): Plugin {
     apply: "serve",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        const redirectTarget = legacyCameraRedirectUrl(request.url);
+        const redirectTarget =
+          devIndexRedirectUrl(request.url) ?? legacyCameraRedirectUrl(request.url);
         if (redirectTarget) {
           response.statusCode = 302;
           response.setHeader("Location", redirectTarget);

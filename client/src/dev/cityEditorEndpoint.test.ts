@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyCityEdits } from "@taxiworld/shared";
 import {
+  devIndexRedirectUrl,
   legacyCameraRedirectUrl,
   parseCityEditorRoute,
   validateCityEditorSave,
@@ -48,6 +49,19 @@ describe("legacyCameraRedirectUrl", () => {
     expect(legacyCameraRedirectUrl("/dev/city-editor.html?city=london")).toBeNull();
     expect(legacyCameraRedirectUrl("/dev/camera.html/extra")).toBeNull();
     expect(legacyCameraRedirectUrl(undefined)).toBeNull();
+  });
+});
+
+describe("devIndexRedirectUrl", () => {
+  it("redirects /dev to /dev/ preserving query params", () => {
+    expect(devIndexRedirectUrl("/dev")).toBe("/dev/");
+    expect(devIndexRedirectUrl("/dev?foo=bar")).toBe("/dev/?foo=bar");
+  });
+
+  it("ignores /dev/ and other routes", () => {
+    expect(devIndexRedirectUrl("/dev/")).toBeNull();
+    expect(devIndexRedirectUrl("/dev/models.html")).toBeNull();
+    expect(devIndexRedirectUrl(undefined)).toBeNull();
   });
 });
 
