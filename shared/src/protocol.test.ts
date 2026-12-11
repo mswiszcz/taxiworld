@@ -73,7 +73,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
         timeLeft: 10.25,
         timeLimit: 30,
         tips: 2.5,
-        passenger: "nervous",
+        passenger: "drifter",
         bonus: 7.5,
         stopsLeft: 0,
       },

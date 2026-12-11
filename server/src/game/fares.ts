@@ -1,15 +1,13 @@
 import {
   BONUS_POOL,
+  DRIFTER,
   GROUP,
-  NERVOUS,
+  MENACE,
   PASSENGERS,
   SURGE,
   TIME_BONUS,
-  TOURIST,
   baseFare,
   type FareRating,
-  type Landmark,
-  type Vec2,
 } from "@taxiworld/shared";
 import type { Fare } from "./cab.ts";
 import type { Customer } from "./customers.ts";
@@ -26,20 +24,7 @@ export function roundCents(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-export function landmarksNear(landmarks: readonly Landmark[], [x, y]: Vec2): number[] {
-  return landmarks.flatMap((landmark, index) =>
-    Math.hypot(landmark.position[0] - x, landmark.position[1] - y) <= TOURIST.sightRadius
-      ? [index]
-      : [],
-  );
-}
-
-export function openFare(
-  customer: Customer,
-  routeTime: () => number,
-  landmarks: readonly Landmark[],
-  at: Vec2,
-): Fare {
+export function openFare(customer: Customer, routeTime: () => number): Fare {
   const { passenger, later, distance } = customer;
   const timeLimit = customer.carried?.timeLimit ?? routeTime() * PASSENGERS[passenger].timeFactor;
   return {
@@ -52,11 +37,12 @@ export function openFare(
     tips: 0,
     aboardSeconds: 0,
     passenger,
-    bonus: passenger === "nervous" ? roundCents(baseFare(distance) * NERVOUS.calmShare) : 0,
+    bonus: 0,
     later: [...later],
     stops: 1 + later.length,
-    lastScareAt: -Infinity,
-    seen: new Set(passenger === "tourist" ? landmarksNear(landmarks, at) : []),
+    driftStacks: 0,
+    knockedTraffic: new Map(),
+    lastDriftSparkAt: new Map(),
     surge: Boolean(customer.surge),
     ...(customer.megaSurge && { megaSurge: true }),
     dropoffShieldTriggered: false,
@@ -72,33 +58,20 @@ export function fareTip(fare: Fare, award: TipAward): TipAward {
   return { ...award, amount: roundCents(award.amount * tipFactor(fare)) };
 }
 
-export function scare(fare: Fare, now: number): boolean {
-  if (fare.passenger !== "nervous" || fare.bonus <= 0) return false;
-  if (now - fare.lastScareAt < NERVOUS.scareCooldownSeconds) return false;
-  fare.lastScareAt = now;
-  const loss = roundCents(baseFare(fare.distance) * NERVOUS.scareShare);
-  fare.bonus = Math.max(0, roundCents(fare.bonus - loss));
-  return true;
+export function recordDriftStack(fare: Fare): { stacks: number; bonus: number } | null {
+  if (fare.passenger !== "drifter" || fare.driftStacks >= DRIFTER.maxStacks) return null;
+  fare.driftStacks++;
+  fare.bonus = roundCents(baseFare(fare.distance) * DRIFTER.fareBonusPerRelease * fare.driftStacks);
+  return { stacks: fare.driftStacks, bonus: fare.bonus };
 }
 
-export function sight(
-  fare: Fare,
-  landmarks: readonly Landmark[],
-  at: Vec2,
-  tipMultiplier = 1,
-): number[] {
-  if (fare.passenger !== "tourist") return [];
-  const tip = roundCents(TOURIST.sightTip * tipMultiplier);
-  const cap = roundCents(tip * TOURIST.maxSights);
-  const paid: number[] = [];
-  for (const index of landmarksNear(landmarks, at)) {
-    if (index === fare.destinationIndex || fare.seen.has(index)) continue;
-    fare.seen.add(index);
-    if (fare.bonus >= cap) continue;
-    fare.bonus = roundCents(fare.bonus + tip);
-    paid.push(index);
-  }
-  return paid;
+export function recordWreck(fare: Fare, trafficId: number, now: number): boolean {
+  if (fare.passenger !== "menace") return false;
+  const last = fare.knockedTraffic.get(trafficId) ?? -Infinity;
+  if (now - last < MENACE.knockCooldownSeconds) return false;
+  fare.knockedTraffic.set(trafficId, now);
+  fare.bonus = roundCents(fare.bonus + MENACE.knockMoney);
+  return true;
 }
 
 export interface SettleBonusOptions {
@@ -153,6 +126,9 @@ export function nextLeg(fare: Fare, timeLimit: (from: number, to: number) => num
     timeLeft: limit,
     tips: 0,
     bonus: 0,
+    driftStacks: 0,
+    knockedTraffic: new Map(),
+    lastDriftSparkAt: new Map(),
     dropoffShieldTriggered: false,
     dropoffShieldUntil: -Infinity,
   });

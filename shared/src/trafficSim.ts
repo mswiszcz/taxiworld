@@ -310,7 +310,7 @@ export class Traffic {
     this.jostle();
   }
 
-  hit(car: TrafficCar, other: CarState, body: ContactBody): boolean {
+  hit(car: TrafficCar, other: CarState, body: ContactBody, flingMultiplier = 1): boolean {
     if ((car.knock?.lift ?? 0) > TRAFFIC_CONTACT_BODY.airborne) return false;
     const own = trafficBodies(car.id);
     const reach = body.radius + own.knocked.radius + 0.01;
@@ -322,6 +322,11 @@ export class Traffic {
     if (!resolveCarPair(pushed, body, trial, own.knocked)) return false;
     const kick = Math.hypot(trial.vx - car.state.vx, trial.vy - car.state.vy);
     if (kick < TRAFFIC_KNOCK.minKick) {
+      if (flingMultiplier > 1) {
+        this.flingOutward(car, other.x, other.y, 16);
+        Object.assign(other, pushed);
+        return true;
+      }
       if (car.knock) {
         Object.assign(car.state, { x: trial.x, y: trial.y, vx: trial.vx, vy: trial.vy });
         Object.assign(other, pushed);
@@ -331,6 +336,15 @@ export class Traffic {
       return true;
     }
     this.knock(car, trial, other);
+    if (flingMultiplier > 1) {
+      const vx = car.state.vx * flingMultiplier;
+      const vy = car.state.vy * flingMultiplier;
+      const speed = Math.hypot(vx, vy);
+      const maxSpeed = TRAFFIC_FLING.maxSpeed * flingMultiplier;
+      const cap = speed > maxSpeed ? maxSpeed / speed : 1;
+      car.state.vx = vx * cap;
+      car.state.vy = vy * cap;
+    }
     Object.assign(other, pushed);
     return true;
   }

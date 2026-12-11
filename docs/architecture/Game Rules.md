@@ -82,26 +82,23 @@ Nobody is reserved for a cab. Ignored people disappear behind or beside the cab 
 
 ## Passenger types
 
-Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The roster is `PASSENGERS`. `regular` is the baseline; the other six change the timer, pay, tips or drive rules as set out below. The numbers are the values of the named constants.
+Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The roster is `PASSENGERS`. `regular` is the baseline; the other five change the timer, pay, physics or driving rules as set out below. All six kinds are open to every player from the start with no Rep-tier lock. The numbers are the values of the named constants.
 
-| Kind (`PASSENGERS` key) | Label         | Unlock Tier | `share` | `timeFactor` | `fareFactor` | `tipFactor` |
-| ----------------------- | ------------- | ----------- | ------- | ------------ | ------------ | ----------- |
-| `regular`               | Regular       | T1 (0 Rep)  | 44      | 1            | 1            | 1           |
-| `impatient`             | In a Hurry    | T1 (0 Rep)  | 12      | 0.7          | 2.5          | 1           |
-| `vip`                   | VIP           | T1 (0 Rep)  | 6       | 1            | 2            | 1           |
-| `thrill`                | Thrill-Seeker | T2 (250)    | 12      | 1            | 1            | 2           |
-| `tourist`               | Tourist       | T3 (800)    | 8       | 1.6          | 1            | 1           |
-| `group`                 | Group         | T4 (2000)   | 8       | 1            | 1            | 1           |
-| `nervous`               | Nervous       | T5 (4500)   | 10      | 1.2          | 1            | 0           |
+| Kind (`PASSENGERS` key) | Label         | `share` | `timeFactor` | `fareFactor` | `tipFactor` |
+| ----------------------- | ------------- | ------- | ------------ | ------------ | ----------- |
+| `regular`               | Regular       | 38      | 1            | 1            | 1           |
+| `impatient`             | In a Hurry    | 14      | 0.7          | 2.5          | 1           |
+| `vip`                   | VIP           | 8       | 1            | 2            | 1           |
+| `group`                 | Group         | 10      | 1            | 1            | 1           |
+| `menace`                | Wrecking Crew | 15      | 1.1          | 1            | 1           |
+| `drifter`               | Drift Sensei  | 15      | 1.1          | 1            | 1           |
 
-`share` is a weight; the seven weights add up to 100. Each kind's `pitch` string is shown on pickup, in the fare readout and in How to play. A customer's colour on the client reflects their `PassengerKind` (`PASSENGER_HEX[passenger]` in `client/src/render/models/people.ts`), as does their badge.
+`share` is a weight; the six weights add up to 100. Each kind's `pitch` string is shown on pickup (with a one-time `NEW!` tag the first time a player boards each specialist kind), in the fare readout and in How to play. A customer's colour on the client reflects their `PassengerKind` (`PASSENGER_HEX[passenger]` in `client/src/render/models/people.ts`), as does their badge.
 
-### Roll & rank gating
+### Open availability
 
-- `PASSENGER_UNLOCK_TIER` in `shared/src/passengers.ts` gates each kind behind a `GARAGE_TIERS` tier (Tier 1 starts with `regular`, `impatient`, and `vip`; Tiers 2–5 unlock `thrill`, `tourist`, `group`, and `nervous`). Private Parties bypass rank gating and enable all seven kinds at Tier 5.
-- `CustomerPool.spawnAt` rolls kinds with `pickPassenger(random(), allowed)`, renormalizing `share` weights across the eligible `PassengerKind[]` (`surround` / `surroundInView` use each empty cab's unlocked kinds so every player always sees eligible kerb fares nearby; world `replenish` uses the highest active human tier; bots mimic the median active human tier).
-- `SnapshotFrame` (`server/src/game/snapshots.ts`) hides waiting customers whose unlock tier exceeds the receiving cab's tier, and `Simulation.handleFares` (`takeNearest`) skips out-of-tier customers. A roll outside [0, 1) or NaN falls back to `regular` (or the first allowed kind).
-- When `shiftOver` increases a player's Garage Tier (`tierAfter > tierBefore`), the client plays a post-shift **New Passenger Unlocked!** spotlight modal (`client/src/ui/passengerIntro.ts`) explaining the newly unlocked mechanic once before the Results Card, and flags the first pickup of that kind with a `NEW!` shout tag.
+- All six `PASSENGER_KINDS` spawn, appear in snapshots, and board identically for every cab in public worlds, bots, and Private Parties (no Street Rep tier filtering). `CustomerPool.spawnAt` still supports an optional `allowed` filter (`pickPassenger(random(), allowed)`), used only by unit tests; live worlds pass all six kinds.
+- The first time a human client picks up each non-regular kind, `claimFirstPassengerPickup` (`client/src/app/storage.ts`) triggers a non-blocking `NEW!` tag and 1-line rule pitch on the pickup shout instead of a post-shift modal.
 
 ### Group legs
 
@@ -115,29 +112,23 @@ Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The ro
 ### Pickup
 
 - Fare time = the fare timer above × `PASSENGERS[kind].timeFactor`. A poached passenger keeps the time it had and gets no factor again.
-- Nervous: the calm bonus starts at the base fare for the fare distance × `NERVOUS.calmShare` = **1**, rounded to pennies.
-- Tourist: every landmark within `TOURIST.sightRadius` = **45 m** of the cab at pickup is marked as seen. Nothing is paid for them.
 
 ### Tips
 
-- Each style tip paid while carrying (drift, close shave, air, smash, shortcut) is multiplied by the fare's `tipFactor` and rounded to pennies, before it reaches the fare, the `tip` event and the stats. Thrill-Seeker doubles them.
-- `tipFactor` 0 (Nervous) makes the cab count as not carrying for tips. Nothing is awarded: no tip event, no combo step, no tip stats. Style events still refill nitro ([[#Nitro]]). A smash pays nothing either.
+- Each style tip paid while carrying (drift, close shave, air, smash, shortcut) is multiplied by the fare's `tipFactor` and rounded to pennies, before it reaches the fare, the `tip` event and the stats. With `menace` (Wrecking Crew), `smash` tips are multiplied by `MENACE.smashTipMultiplier` = **3** and traffic hits never reset the combo.
 - The Poach tip is never multiplied.
 
-### Scares (Nervous)
+### Wrecking Crew (`menace`)
 
-- A scare happens on a tick when a Nervous fare's cab touched a traffic car (a bump with another cab does not count), hit a wall, splashed, or landed after `TIPS.air.minAirSeconds` = **0.5 s** in the air.
-- At most one scare per `NERVOUS.scareCooldownSeconds` = **1.5 s**.
-- Each scare takes `NERVOUS.scareShare` = **25 %** of the base fare for the fare distance (rounded) off the calm bonus. The bonus does not go below £0. A scare with the bonus already at £0 does nothing and sends no event.
-- No effect (Juggernaut) stops a scare.
-- A fare taken by a ram in the same tick is already gone, so it cannot be scared.
-- Event: `scare { net, bonus }`.
+- Touching AI traffic never resets the combo while carrying `menace`.
+- Each traffic hit flings the car `MENACE.knockFlingMultiplier` = **1.5×** harder (or `16 m/s` outward on low-kick touches).
+- Once per `MENACE.knockCooldownSeconds` = **1 s** per traffic car, the cab gains `MENACE.knockMoney` = **£3** into `fare.bonus`, advances its combo, refills `MENACE.knockNitroRefill` = **0.10** nitro, and emits `wreck { net, amount, bonus, combo }`.
 
-### Sights (Tourist)
+### Drift Sensei (`drifter`)
 
-- On each tick, a landmark within `TOURIST.sightRadius` = **45 m** of the cab is checked. It counts once per fare when it is not the fare's destination and was not already seen.
-- A counted landmark adds `TOURIST.sightTip` = **£4** to the bonus while the bonus is below `TOURIST.sightTip × TOURIST.maxSights` = **£16**. Above that, the landmark is marked seen and nothing is paid.
-- Event: `sight { landmark, amount, bonus }`.
+- `applyPassengerPhysics` (`shared/src/passengers.ts`, shared with client prediction) multiplies `driftGrip` by `DRIFTER.driftGripMultiplier` = **0.9** and `driftChargeFactor` by `DRIFTER.driftChargeMultiplier` = **1.35**.
+- Each Tier-1 or Tier-2 Drift Mini-Turbo release increments `driftStacks` up to `DRIFTER.maxStacks` = **5**, setting `fare.bonus` to `roundCents(baseFare(distance) × DRIFTER.fareBonusPerRelease × stacks)` (`0.2` per stack, up to `+100 %`), and emits `driftStack { net, stacks, bonus }`.
+- On mini-turbo release, solid on-shift non-unstoppable rivals within `DRIFTER.sparkRadius` = **6 m** behind the cab (with `DRIFTER.sparkCooldownSeconds` = **2 s** cooldown per victim) receive `DRIFTER.sparkSoapySeconds` = **0.35 s** of `soapy`.
 
 ### Drop-off pay
 
@@ -147,7 +138,7 @@ For each drop-off:
 earned = roundCents(baseFare(distance) × fareFactor + tips + bonus)
 ```
 
-- `bonus` is the calm bonus left (Nervous), the sightseeing money earned (Tourist), or the group bonus (Group). Other kinds have no bonus.
+- `bonus` is the Wrecking Crew bonus (`menace`), Drift Sensei stack bonus (`drifter`), or the group bonus (`group`). Other kinds have no bonus.
 - Group bonus: `GROUP.bonusPerStop` = **£4** × stops, paid on the last drop-off only. Earlier drop-offs carry 0.
 - Time bonus: under shared/synchronized clocks (all public waves and shared-clock parties) personal shift time bonus is **0**; instead `SPEED_BONUS[rating]` pays cash (**+30 % / +10 % / +0 %**) and a Speedy drop-off refills Nitro. Unshared party rounds still add `TIME_BONUS[rating]` (× `GROUP.timeBonusFactor` = **0.5** for a group).
 
@@ -163,7 +154,7 @@ earned = roundCents(baseFare(distance) × fareFactor + tips + bonus)
 ### Poaching a passenger
 
 - The released passenger keeps its kind, its destination, its unpaid legs, and its carried time limit and time left.
-- It loses the fare's tips, bonus and seen landmarks. The next pickup starts them fresh, so a Nervous passenger gets a full calm bonus again.
+- It loses the fare's tips, bonus and stack counters. The next pickup starts them fresh.
 
 ### VIP
 
@@ -405,7 +396,7 @@ Fixed London Chaos Orb pedestals (`ChaosOrbDirector` and `resolveChaosPedestal` 
 
 Tips are paid only while carrying a fare (except the Poach tip, above). They accumulate in `fare.tips`, pay out at dropoff and are lost if the fare fails or is poached.
 
-Each kind multiplies the tips by its `tipFactor`: a Thrill-Seeker's tips are doubled, and a Nervous passenger pays none and builds no combo. Style events still refill nitro for a Nervous passenger ([[#Passenger types]], [[#Nitro]]).
+Style events refill nitro (`styleRefill`), with or without a fare. ([[#Passenger types]], [[#Nitro]]).
 
 | Tip                      | Trigger                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Base |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
@@ -460,10 +451,9 @@ Ten named shortcuts sit in London. Each is a hand-authored path that the road gr
 ### Pay rules
 
 - A tip needs a fare aboard when the run completes. A run that started before pickup still pays. With no fare there is no tip and no event.
-- A Nervous fare (tip factor 0) pays nothing and does not use up the shortcut's claim. A Thrill-Seeker doubles the amount. Other kinds pay once.
 - Each customer is paid once per shortcut per cab. The cab remembers only the customer it last paid: paying a different customer clears the record, so a customer who comes back later can be paid again once the 60 s cooldown has passed.
 - Each shortcut has a **60 s** cooldown per cab. It applies across customers: a new customer 59 s after a payment is refused.
-- Amount: `TIPS.shortcut.amount` = **£4**, times the passenger's tip factor, rounded to pennies, then the combo multiplier. A paid shortcut refills `styleRefill` of nitro and counts toward the combo like the other tips. A Nervous fare refills nothing here.
+- Amount: `TIPS.shortcut.amount` = **£4**, times the passenger's tip factor, rounded to pennies, then the combo multiplier. A paid shortcut refills `styleRefill` of nitro and counts toward the combo like the other tips.
 - A group fare pays once for the whole group, because the group keeps one customer id across its legs.
 - The tip goes onto the fare's tips, so it is lost if the fare fails or is poached.
 - Event: `tip` with `tip: "shortcut"`, `amount`, `combo` and `shortcut: <id>` ([[Protocol#Events]]).
@@ -641,17 +631,18 @@ Paid at bank time by `shiftPayout(grade, rank, ranked, fares)` in `shared/src/ec
 
 All unlockable cabs sit on a gentle `+4.2% → +7.0%` performance-index curve above the best free starter (`CARS` and `CAB_PERKS` in `shared/src/roster.ts`), unlocked purely with earned Cab Coins:
 
-| Cab                            | Unlock (`Cab Coins`)         | Signature perk                                                                     |
-| ------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------- |
-| `roadster`                     | `Thames Roadster` (`Free`)   | Fastest free starter (`maxSpeed: 52.8`), loose handling                            |
-| `cabbie` / `cruiser` / `hatch` | Free starters (`Free`)       | Balanced all-rounders                                                              |
-| `float`                        | `Dawn Float` (`240`)         | **Silent Sneak** — Nervous riders never scare + `1.4×` pickup radius               |
-| `tuktuk`                       | `Brick Lane Tuk-Tuk` (`400`) | **Alley Rat** — `2×` Shortcut tips + quickest reverse/turn                         |
-| `cabrio`                       | `Chelsea Cabrio` (`550`)     | **Show-Off** — `+25%` on all stunt & style tips                                    |
-| `icecream`                     | `Ninety-Nine Van` (`700`)    | **Jingle Magnet** — `1.6×` street coin reach + idle customers drift closer         |
-| `ecar`                         | `Shoreditch Volt` (`850`)    | **Regen Drift** — `1.75×` Nitro refill from every stunt & style tip                |
-| `pickup`                       | `Big Tex` (`1000`)           | **Battering Ram** — Boost-poach & shakedown at `25%` lower closing speed (`9 m/s`) |
-| `limo`                         | `Mayfair Stretch` (`1200`)   | **VIP Magnet** — `+25%` VIP & Group fare bonus + higher nearby VIP spawn bias      |
+| Cab                            | Unlock (`Cab Coins`)         | Signature perk                                                                      |
+| ------------------------------ | ---------------------------- | ----------------------------------------------------------------------------------- |
+| `roadster`                     | `Thames Roadster` (`Free`)   | Fastest free starter (`maxSpeed: 52.8`), loose handling                             |
+| `cabbie` / `cruiser` / `hatch` | Free starters (`Free`)       | Balanced all-rounders                                                               |
+| `float`                        | `Dawn Float` (`240`)         | **Kerb Glide** — `1.4×` pickup radius + `+20%` bigger Speed Bonus on fast drop-offs |
+| `cart`                         | `Hyde Park Cart` (`320`)     | **Combo Caddy** — `+30%` bigger streak bonus + `+1.5 s` longer combo window         |
+| `tuktuk`                       | `Brick Lane Tuk-Tuk` (`400`) | **Alley Rat** — `2×` Shortcut tips + quickest reverse/turn                          |
+| `cabrio`                       | `Chelsea Cabrio` (`550`)     | **Show-Off** — `+25%` on all stunt & style tips                                     |
+| `icecream`                     | `Ninety-Nine Van` (`700`)    | **Jingle Magnet** — `1.6×` street coin reach + idle customers drift closer          |
+| `ecar`                         | `Shoreditch Volt` (`850`)    | **Regen Drift** — `1.75×` Nitro refill from every stunt & style tip                 |
+| `pickup`                       | `Big Tex` (`1000`)           | **Battering Ram** — Boost-poach & shakedown at `25%` lower closing speed (`9 m/s`)  |
+| `limo`                         | `Mayfair Stretch` (`1200`)   | **VIP Magnet** — `+25%` VIP & Group fare bonus + higher nearby VIP spawn bias       |
 
 ## Nitro
 
@@ -677,9 +668,8 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
 - Refill sources (`server/src/game/simulation.ts`):
   - Style events (drift, close shave, air time) refill `styleRefill` each, with or without a fare. Only the tip money needs a paying fare.
   - Smash refills `styleRefill` at most once per `SMASH_REFILL_COOLDOWN_SECONDS` = 1 s per cab, with or without a fare.
-  - A paid shortcut refills `styleRefill`. A Nervous fare gets no shortcut tip and no refill.
+  - A paid shortcut refills `styleRefill`.
   - Poach refills `styleRefill` for the attacker.
-  - The Tourist sight tip refills nothing.
   - **Drift Mini-Turbo** (`DRIFT_BOOST` in `shared/src/physics.ts`): releasing a clean drift refills `+0.10` nitro (Tier 1, `0.8–1.6 s`) or `+0.20` nitro (Tier 2, `≥ 1.6 s`), capped at `1`, with or without a fare.
 - A style event without a paying fare refills the meter and does nothing else: no money, no combo step and no tip stats.
 - Wire: `self.nitro` is the meter (0 to 1, four decimals) and `self.boosting` is whether a burn is lit ([[Protocol#Snapshot]]).

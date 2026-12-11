@@ -198,7 +198,7 @@ describe("bots", () => {
       const { sim } = setup({ botTarget: 1 });
       const [bot] = [...sim.cabs()];
       const { graph, dropoffs } = buildTestRuntime();
-      const fare = openFare(waitingCustomer(sim), () => 60, [], [0, 0]);
+      const fare = openFare(waitingCustomer(sim), () => 60);
       bot!.fare = fare;
       park(bot!, [0, 50]);
       const path = vi.spyOn(graph, "path");

@@ -1,33 +1,38 @@
 import { describe, expect, it } from "vitest";
+import { CARS } from "./roster.ts";
+import { IDLE_INPUT } from "./physics.ts";
 import {
+  DRIFTER,
   PASSENGER_KINDS,
-  PASSENGER_UNLOCK_TIER,
   PASSENGERS,
-  isPassengerUnlocked,
-  newlyUnlockedPassengers,
+  applyPassengerPhysics,
   pickPassenger,
-  unlockedPassengersForTier,
   type PassengerKind,
 } from "./passengers.ts";
 
 describe("pickPassenger", () => {
   it.each<[number, PassengerKind]>([
     [0, "regular"],
-    [0.4399, "regular"],
-    [0.44, "impatient"],
-    [0.5599, "impatient"],
-    [0.56, "thrill"],
-    [0.68, "nervous"],
-    [0.78, "group"],
-    [0.86, "tourist"],
-    [0.94, "vip"],
-    [0.9999, "vip"],
+    [0.3799, "regular"],
+    [0.38, "impatient"],
+    [0.5199, "impatient"],
+    [0.52, "vip"],
+    [0.6, "group"],
+    [0.7, "menace"],
+    [0.85, "drifter"],
+    [0.9999, "drifter"],
   ])("when the roll is %s picks %s", (roll, kind) => {
     expect(pickPassenger(roll)).toBe(kind);
   });
 
   it.each([1, -0.1, Number.NaN])("when the roll is %s falls back to regular", (roll) => {
     expect(pickPassenger(roll)).toBe("regular");
+  });
+
+  it("keeps shares summing to 100 across the 6 passenger kinds", () => {
+    const total = PASSENGER_KINDS.reduce((sum, kind) => sum + PASSENGERS[kind].share, 0);
+    expect(PASSENGER_KINDS).toEqual(["regular", "impatient", "vip", "group", "menace", "drifter"]);
+    expect(total).toBe(100);
   });
 
   it("when rolls are evenly spread picks each kind in proportion to its share", () => {
@@ -40,67 +45,30 @@ describe("pickPassenger", () => {
       expect(counts.get(kind)).toBe(PASSENGERS[kind].share * 100);
     }
   });
-
-  it("renormalizes shares cleanly across a restricted tier pool", () => {
-    const tier1 = unlockedPassengersForTier(1);
-    const totalShare = tier1.reduce((sum, kind) => sum + PASSENGERS[kind].share, 0);
-    expect(totalShare).toBe(62);
-    const counts = new Map<PassengerKind, number>();
-    for (let i = 0; i < 6200; i++) {
-      const kind = pickPassenger(i / 6200, tier1);
-      expect(tier1).toContain(kind);
-      counts.set(kind, (counts.get(kind) ?? 0) + 1);
-    }
-    expect(counts.get("regular")).toBe(4400);
-    expect(counts.get("impatient")).toBe(1200);
-    expect(counts.get("vip")).toBe(600);
-    expect(counts.get("thrill")).toBeUndefined();
-  });
 });
 
-describe("passenger rank unlocks", () => {
-  it("maps all 7 passenger kinds across tiers 1 to 5", () => {
-    expect(PASSENGER_UNLOCK_TIER).toEqual({
-      regular: 1,
-      impatient: 1,
-      vip: 1,
-      thrill: 2,
-      tourist: 3,
-      group: 4,
-      nervous: 5,
-    });
-    expect(unlockedPassengersForTier(1)).toEqual(["regular", "impatient", "vip"]);
-    expect(unlockedPassengersForTier(2)).toEqual(["regular", "impatient", "thrill", "vip"]);
-    expect(unlockedPassengersForTier(3)).toEqual([
+describe("applyPassengerPhysics", () => {
+  it("leaves spec and input unchanged for non-drifter passengers", () => {
+    const spec = CARS.cabbie;
+    const input = { ...IDLE_INPUT, throttle: 1 };
+    for (const kind of [
       "regular",
       "impatient",
-      "thrill",
-      "tourist",
       "vip",
-    ]);
-    expect(unlockedPassengersForTier(4)).toEqual([
-      "regular",
-      "impatient",
-      "thrill",
       "group",
-      "tourist",
-      "vip",
-    ]);
-    expect(unlockedPassengersForTier(5)).toEqual(PASSENGER_KINDS);
+      "menace",
+      null,
+      undefined,
+    ] as const) {
+      expect(applyPassengerPhysics(spec, input, kind)).toEqual({ spec, input });
+    }
   });
 
-  it("checks whether a kind is unlocked at a given tier", () => {
-    expect(isPassengerUnlocked("vip", 1)).toBe(true);
-    expect(isPassengerUnlocked("thrill", 1)).toBe(false);
-    expect(isPassengerUnlocked("thrill", 2)).toBe(true);
-    expect(isPassengerUnlocked("nervous", 4)).toBe(false);
-    expect(isPassengerUnlocked("nervous", 5)).toBe(true);
-  });
-
-  it("lists newly unlocked passengers ordered by tier for single and multi-tier jumps", () => {
-    expect(newlyUnlockedPassengers(2, 2)).toEqual([]);
-    expect(newlyUnlockedPassengers(1, 2)).toEqual(["thrill"]);
-    expect(newlyUnlockedPassengers(1, 4)).toEqual(["thrill", "tourist", "group"]);
-    expect(newlyUnlockedPassengers(1, 5)).toEqual(["thrill", "tourist", "group", "nervous"]);
+  it("juices drift charge and loosens drift grip for Drift Sensei", () => {
+    const spec = CARS.cabbie;
+    const input = { ...IDLE_INPUT, handbrake: true, driftChargeFactor: 2 };
+    const out = applyPassengerPhysics(spec, input, "drifter");
+    expect(out.spec.driftGrip).toBeCloseTo(spec.driftGrip * DRIFTER.driftGripMultiplier);
+    expect(out.input.driftChargeFactor).toBeCloseTo(2 * DRIFTER.driftChargeMultiplier);
   });
 });

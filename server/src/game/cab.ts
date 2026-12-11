@@ -56,8 +56,9 @@ export interface Fare {
   bonus: number;
   later: Leg[];
   stops: number;
-  lastScareAt: number;
-  seen: Set<number>;
+  driftStacks: number;
+  knockedTraffic: Map<number, number>;
+  lastDriftSparkAt: Map<number, number>;
   surge: boolean;
   megaSurge?: boolean;
   golden?: boolean;

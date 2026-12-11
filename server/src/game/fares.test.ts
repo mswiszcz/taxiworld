@@ -1,9 +1,9 @@
 import {
+  DRIFTER,
   GROUP,
-  NERVOUS,
+  MENACE,
   SURGE,
   TIME_BONUS,
-  TOURIST,
   baseFare,
   type Landmark,
   type PassengerKind,
@@ -11,16 +11,20 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import type { Fare } from "./cab.ts";
 import type { Customer, Leg } from "./customers.ts";
-import { fareTip, nextLeg, openFare, roundCents, scare, settle, sight } from "./fares.ts";
+import {
+  fareTip,
+  nextLeg,
+  openFare,
+  recordDriftStack,
+  recordWreck,
+  roundCents,
+  settle,
+} from "./fares.ts";
 
 const landmarks: Landmark[] = [
   { id: "a", name: "A", position: [0, 0] },
   { id: "b", name: "B", position: [100, 0] },
   { id: "c", name: "C", position: [200, 0] },
-  { id: "d", name: "D", position: [300, 0] },
-  { id: "e", name: "E", position: [400, 0] },
-  { id: "f", name: "F", position: [500, 0] },
-  { id: "g", name: "G", position: [600, 0] },
 ];
 
 const leg: Leg = { destination: landmarks[2]!, destinationIndex: 2, distance: 300 };
@@ -44,7 +48,7 @@ function customer(passenger: PassengerKind, overrides: Partial<Customer> = {}): 
 }
 
 function fare(passenger: PassengerKind, overrides: Partial<Customer> = {}): Fare {
-  return openFare(customer(passenger, overrides), () => 100, landmarks, [0, -500]);
+  return openFare(customer(passenger, overrides), () => 100);
 }
 
 const base = baseFare(500);
@@ -53,8 +57,8 @@ describe("openFare", () => {
   it.each([
     ["regular", 100],
     ["impatient", 70],
-    ["nervous", 120],
-    ["tourist", 160],
+    ["menace", 110],
+    ["drifter", 110],
   ] as const)("times a %s trip", (passenger, limit) => {
     const opened = fare(passenger);
     expect(opened.timeLimit).toBeCloseTo(limit);
@@ -65,106 +69,54 @@ describe("openFare", () => {
     it("keeps it without a factor", () => {
       const routeTime = vi.fn(() => 100);
       const carried = { timeLimit: 70, timeLeft: 20 };
-      const opened = openFare(customer("impatient", { carried }), routeTime, landmarks, [0, -500]);
+      const opened = openFare(customer("impatient", { carried }), routeTime);
       expect(opened).toMatchObject(carried);
       expect(routeTime).not.toHaveBeenCalled();
     });
-
-    it("gives a nervous rider a fresh calm bonus", () => {
-      const carried = { timeLimit: 70, timeLeft: 20 };
-      expect(fare("nervous", { carried }).bonus).toBe(roundCents(base * NERVOUS.calmShare));
-    });
   });
 
-  it("starts the calm bonus at the base fare", () => {
-    expect(fare("nervous").bonus).toBe(roundCents(base));
-  });
-
-  it("starts every other bonus at 0", () => {
-    expect(fare("tourist").bonus).toBe(0);
+  it("starts bonus at 0", () => {
+    expect(fare("menace").bonus).toBe(0);
+    expect(fare("drifter").bonus).toBe(0);
   });
 
   it("counts stops from the legs", () => {
     expect(fare("group", { later: [leg] })).toMatchObject({ stops: 2, later: [leg] });
-  });
-
-  it("marks a tourist's nearby landmarks seen", () => {
-    const opened = openFare(customer("tourist"), () => 100, landmarks, [110, 30]);
-    expect([...opened.seen]).toEqual([1]);
   });
 });
 
 describe("fareTip", () => {
   const award = { tip: "drift", amount: 1.13, combo: 2 } as const;
 
-  it("doubles for a thrill-seeker", () => {
-    expect(fareTip(fare("thrill"), award)).toEqual({ ...award, amount: 2.26 });
-  });
-
-  it("keeps the amount for a regular", () => {
+  it("keeps the amount for active fare kinds", () => {
     expect(fareTip(fare("regular"), award)).toEqual({ ...award, amount: 1.13 });
+    expect(fareTip(fare("drifter"), award)).toEqual({ ...award, amount: 1.13 });
   });
 });
 
-describe("scare", () => {
-  const quarter = roundCents(base * NERVOUS.scareShare);
-
-  it("takes a quarter of the base fare", () => {
-    const nervous = fare("nervous");
-    expect(scare(nervous, 10)).toBe(true);
-    expect(nervous.bonus).toBe(roundCents(roundCents(base) - quarter));
-  });
-
-  it("counts twice inside the cooldown once", () => {
-    const nervous = fare("nervous");
-    scare(nervous, 10);
-    expect(scare(nervous, 10 + NERVOUS.scareCooldownSeconds - 0.05)).toBe(false);
-    expect(scare(nervous, 10 + NERVOUS.scareCooldownSeconds)).toBe(true);
-  });
-
-  it("floors at 0 and then stays quiet", () => {
-    const nervous = fare("nervous");
-    for (let i = 0; i < 5; i++) scare(nervous, i * 10);
-    expect(nervous.bonus).toBe(0);
-    expect(scare(nervous, 100)).toBe(false);
-  });
-
-  it("leaves other kinds alone", () => {
-    expect(scare(fare("regular"), 10)).toBe(false);
+describe("recordDriftStack", () => {
+  it("stacks up to maxStacks and computes bonus from baseFare", () => {
+    const drifter = fare("drifter");
+    for (let i = 1; i <= DRIFTER.maxStacks; i++) {
+      expect(recordDriftStack(drifter)).toEqual({
+        stacks: i,
+        bonus: roundCents(base * DRIFTER.fareBonusPerRelease * i),
+      });
+    }
+    expect(recordDriftStack(drifter)).toBeNull();
+    expect(recordDriftStack(fare("regular"))).toBeNull();
   });
 });
 
-describe("sight", () => {
-  const near = (index: number) => [landmarks[index]!.position[0], 20] as const;
-
-  it("pays a landmark once", () => {
-    const tourist = fare("tourist");
-    expect(sight(tourist, landmarks, [...near(1)])).toEqual([1]);
-    expect(sight(tourist, landmarks, [...near(1)])).toEqual([]);
-    expect(tourist.bonus).toBe(TOURIST.sightTip);
-  });
-
-  it("never pays the destination", () => {
-    const tourist = fare("tourist");
-    expect(sight(tourist, landmarks, [...near(0)])).toEqual([]);
-  });
-
-  it("stops paying after the cap", () => {
-    const tourist = fare("tourist");
-    const paid = [1, 2, 3, 4, 5].flatMap((index) => sight(tourist, landmarks, [...near(index)]));
-    expect(paid).toEqual([1, 2, 3, 4]);
-    expect(tourist.bonus).toBe(TOURIST.sightTip * TOURIST.maxSights);
-  });
-
-  it("scales landmark tips and cap when given a perk multiplier", () => {
-    const tourist = fare("tourist");
-    const paid = [1, 2, 3, 4, 5].flatMap((index) => sight(tourist, landmarks, [...near(index)], 2));
-    expect(paid).toEqual([1, 2, 3, 4]);
-    expect(tourist.bonus).toBe(roundCents(TOURIST.sightTip * 2 * TOURIST.maxSights));
-  });
-
-  it("ignores other kinds", () => {
-    expect(sight(fare("regular"), landmarks, [...near(1)])).toEqual([]);
+describe("recordWreck", () => {
+  it("pays knockMoney with per-traffic cooldown", () => {
+    const menace = fare("menace");
+    expect(recordWreck(menace, 4, 10)).toBe(true);
+    expect(menace.bonus).toBe(MENACE.knockMoney);
+    expect(recordWreck(menace, 4, 10 + MENACE.knockCooldownSeconds - 0.1)).toBe(false);
+    expect(recordWreck(menace, 5, 10.2)).toBe(true);
+    expect(menace.bonus).toBe(MENACE.knockMoney * 2);
+    expect(recordWreck(fare("regular"), 4, 20)).toBe(false);
   });
 });
 
@@ -184,19 +136,19 @@ describe("settle", () => {
     expect(settle(fare("vip"), "normal").fareMoney).toBe(roundCents(base * 2));
   });
 
-  it("adds a clean ride bonus", () => {
-    expect(settle(fare("nervous"), "normal")).toMatchObject({
-      fareMoney: roundCents(base * 2),
-      bonus: roundCents(base),
+  it("adds drift stack and wrecking bonuses", () => {
+    const drifter = fare("drifter");
+    recordDriftStack(drifter);
+    expect(settle(drifter, "normal")).toMatchObject({
+      fareMoney: roundCents(base + drifter.bonus),
+      bonus: drifter.bonus,
     });
-  });
 
-  it("adds sightseeing", () => {
-    const tourist = fare("tourist");
-    sight(tourist, landmarks, [100, 20]);
-    expect(settle(tourist, "slow")).toMatchObject({
-      fareMoney: roundCents(base + TOURIST.sightTip),
-      bonus: TOURIST.sightTip,
+    const menace = fare("menace");
+    recordWreck(menace, 1, 1);
+    expect(settle(menace, "slow")).toMatchObject({
+      fareMoney: roundCents(base + MENACE.knockMoney),
+      bonus: MENACE.knockMoney,
     });
   });
 
@@ -251,11 +203,10 @@ describe("nextLeg", () => {
     nextLeg(group, timeLimit);
     expect(timeLimit).toHaveBeenCalledWith(0, 2);
     expect(group).toMatchObject({
-      destination: leg.destination,
+      destination: landmarks[2],
       destinationIndex: 2,
       distance: 300,
       later: [],
-      stops: 2,
       timeLimit: 55,
       timeLeft: 55,
       tips: 0,

@@ -1336,32 +1336,27 @@ html.colorblind .hud-fare[data-rating="slow"] .hud-fare-rating {
 }
 
 .hud-fare[data-passenger="impatient"] .hud-fare-kind {
-  background: #ff5a36;
-  color: #1b1b1b;
+  background: #ff3b30;
+  color: #ffffff;
 }
 
-.hud-fare[data-passenger="thrill"] .hud-fare-kind {
-  background: #b04cff;
-  color: #000000;
-}
-
-.hud-fare[data-passenger="nervous"] .hud-fare-kind {
-  background: #3fb6ff;
+.hud-fare[data-passenger="vip"] .hud-fare-kind {
+  background: #ffd60a;
   color: #1b1b1b;
 }
 
 .hud-fare[data-passenger="group"] .hud-fare-kind {
-  background: #ffb300;
+  background: #a855f7;
+  color: #ffffff;
+}
+
+.hud-fare[data-passenger="menace"] .hud-fare-kind {
+  background: #ff7a1a;
   color: #1b1b1b;
 }
 
-.hud-fare[data-passenger="tourist"] .hud-fare-kind {
-  background: #19c37d;
-  color: #1b1b1b;
-}
-
-.hud-fare[data-passenger="vip"] .hud-fare-kind {
-  background: #ffd700;
+.hud-fare[data-passenger="drifter"] .hud-fare-kind {
+  background: #06b6d4;
   color: #1b1b1b;
 }
 
@@ -1614,12 +1609,26 @@ html.colorblind .hud-fare[data-rating="slow"] .hud-fare-rating {
   background: linear-gradient(90deg, transparent, var(--stop) 35%, var(--orange));
 }
 
-.hud-tip[data-kind="sight"] .hud-tip-title,
+.hud-tip[data-kind="wreck"] .hud-tip-title {
+  color: #ff9a3c;
+}
+
+.hud-tip[data-kind="wreck"]::after {
+  background: linear-gradient(90deg, transparent, #ff7a1a 35%, var(--taxi));
+}
+
+.hud-tip[data-kind="driftStack"] .hud-tip-title {
+  color: #5eead4;
+}
+
+.hud-tip[data-kind="driftStack"]::after {
+  background: linear-gradient(90deg, transparent, #06b6d4 35%, #ffffff);
+}
+
 .hud-tip[data-kind="coinTrail"] .hud-tip-title {
   color: #8fffb8;
 }
 
-.hud-tip[data-kind="sight"]::after,
 .hud-tip[data-kind="coinTrail"]::after {
   background: linear-gradient(90deg, transparent, var(--go) 35%, var(--taxi));
 }

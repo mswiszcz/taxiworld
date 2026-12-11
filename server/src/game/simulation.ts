@@ -18,10 +18,11 @@ import {
   FINAL_COUNTDOWN_SECONDS,
   IDLE_INPUT,
   INTEREST_RADIUS,
+  DRIFTER,
   ITEMS,
   LANDMARK_VIEWPOINTS,
+  MENACE,
   MISSIONS,
-  NERVOUS,
   NEXT_SHIFT_SECONDS,
   NITRO,
   PARTY,
@@ -48,7 +49,6 @@ import {
   TICK_DT,
   TICK_RATE,
   TIPS,
-  TOURIST,
   TRAFFIC_BODY,
   TRAFFIC_CONTACT_BODY,
   TRAFFIC_MAX_CARS,
@@ -66,8 +66,8 @@ import {
   applyBashImpulse,
   applyEffects,
   applyMoodPhysics,
+  applyPassengerPhysics,
   applyVaultImpulse,
-  baseFare,
   bashLockRange,
   bashLungeDirection,
   withFlatBridgesDemoted,
@@ -82,7 +82,6 @@ import {
   hotShiftMedalCoins,
   hotShiftNewlyEarnedMedals,
   isBlockade,
-  isPassengerUnlocked,
   levelDataId,
   mainStreetSpawns,
   mulberry32,
@@ -104,7 +103,6 @@ import {
   tickEffects,
   trafficBodies,
   trafficCuts,
-  unlockedPassengersForTier,
   viewpointApproaches,
   wrapAngle,
   type BashCandidate,
@@ -122,7 +120,6 @@ import {
   type EscortSource,
   type FareRating,
   type GameEvent,
-  type GarageTier,
   type HotShiftShiftSummary,
   type InputMessage,
   type ItemId,
@@ -167,13 +164,12 @@ import {
 import { FareTimes, fareTimeLimit, routeLength } from "./fareTime.ts";
 import {
   fareTip,
-  landmarksNear,
   nextLeg,
   openFare,
+  recordDriftStack,
+  recordWreck,
   roundCents,
-  scare,
   settle,
-  sight,
   tipFactor,
 } from "./fares.ts";
 import { ItemSystem, ParcelField, parcelTarget, type ItemContext } from "./items.ts";
@@ -205,7 +201,7 @@ import { PartyRound } from "./rounds.ts";
 import { farthestPoint, innerSpawnPoints } from "./spawns.ts";
 import { ShortcutTracker } from "./shortcuts.ts";
 import { SurgeDirector, type ActiveSurge } from "./surge.ts";
-import { TipTracker, fareComboMultiplier, type TipAward } from "./tips.ts";
+import { COMBO_WINDOW_SECONDS, TipTracker, fareComboMultiplier, type TipAward } from "./tips.ts";
 import { SpatialGrid } from "./spatialGrid.ts";
 
 const COLLIDE_GRID_CELL = 32;
@@ -571,7 +567,10 @@ export class Simulation implements ItemContext {
       streak: 0,
       fare: null,
       fareQueue: [],
-      tips: new TipTracker(),
+      tips: new TipTracker(
+        COMBO_WINDOW_SECONDS +
+          (CARS[profile.car].perk?.id === "comboCaddy" ? CAB_PERKS.comboCaddyWindowBonus : 0),
+      ),
       shortcuts: this.shortcutTracker(profile),
       item: null,
       itemRequested: false,
@@ -904,7 +903,6 @@ export class Simulation implements ItemContext {
     for (const cab of this.byNet.values()) {
       const collided = collisions.get(cab.net)!;
       this.observeTips(cab, collided);
-      this.observePassenger(cab, collided);
     }
     this.collectParcels();
     this.collectChaosOrb();
@@ -1381,50 +1379,21 @@ export class Simulation implements ItemContext {
     });
   }
 
-  passengerTier(cab: Cab): GarageTier {
-    if (this.options.party) return 5;
-    if (!cab.profile.bot) return tierForRep(cab.rep).tier;
-    const humanTiers = [...this.byNet.values()]
-      .filter((candidate) => !candidate.profile.bot)
-      .map((candidate) => tierForRep(candidate.rep).tier)
-      .sort((a, b) => a - b);
-    if (humanTiers.length === 0) return 5;
-    return humanTiers[Math.floor(humanTiers.length / 2)]!;
-  }
-
-  allowedPassengers(cab: Cab): PassengerKind[] {
-    if (this.options.hotShift) return [...PASSENGER_KINDS];
-    return unlockedPassengersForTier(this.passengerTier(cab));
+  allowedPassengers(_cab: Cab): PassengerKind[] {
+    return [...PASSENGER_KINDS];
   }
 
   private worldAllowedPassengers(): PassengerKind[] | undefined {
-    if (this.options.party) return undefined;
-    if (this.options.hotShift) return [...PASSENGER_KINDS];
-    const humanTiers = [...this.byNet.values()]
-      .filter((cab) => !cab.profile.bot)
-      .map((cab) => tierForRep(cab.rep).tier);
-    const tier = humanTiers.length === 0 ? 1 : (Math.max(...humanTiers) as GarageTier);
-    return unlockedPassengersForTier(tier);
+    return undefined;
   }
 
   private botWorld(): BotWorld {
     const surge = this.surge.active(this.now);
-    const botTier = this.options.party
-      ? 5
-      : (() => {
-          const tiers = [...this.byNet.values()]
-            .filter((cab) => !cab.profile.bot)
-            .map((cab) => tierForRep(cab.rep).tier)
-            .sort((a, b) => a - b);
-          return tiers.length === 0 ? 5 : tiers[Math.floor(tiers.length / 2)]!;
-        })();
     return {
       now: this.now,
       graph: this.options.city.graph,
       dropoffs: this.options.city.dropoffs,
-      customers: this.customers.all.filter((customer) =>
-        isPassengerUnlocked(customer.passenger, botTier),
-      ),
+      customers: this.customers.all,
       surge: surge && { position: surge.position, radius: SURGE.radius },
       chaosOrb: this.chaosOrbBots ? this.chaosOrb.raceTarget(this.now) : null,
       crownNet: this.standings.crown?.net ?? null,
@@ -1650,7 +1619,8 @@ export class Simulation implements ItemContext {
   private stepCab(cab: Cab): StepResult {
     if (cab.tubeExpress) return this.stepTubeExpress(cab);
     const effected = applyEffects(cab.spec, cab.input, cab.effects);
-    const { spec, input } = applyMoodPhysics(effected.spec, effected.input, this.mood);
+    const mooded = applyMoodPhysics(effected.spec, effected.input, this.mood);
+    const { spec, input } = applyPassengerPhysics(mooded.spec, mooded.input, cab.fare?.passenger);
     const { x, y, vx, vy } = cab.car;
     const juggernaut = hasEffect(cab.effects, "juggernaut");
     const heavySmash =
@@ -1664,6 +1634,32 @@ export class Simulation implements ItemContext {
       ...(isBashing(cab, this.now) && { bashing: true }),
     };
     const result = stepCar(cab.car, stepInput, spec, this.world, TICK_DT);
+    if (result.driftBoost > 0 && cab.fare?.passenger === "drifter") {
+      const stacked = recordDriftStack(cab.fare);
+      if (stacked) {
+        this.events.push({
+          kind: "driftStack",
+          net: cab.net,
+          stacks: stacked.stacks,
+          bonus: stacked.bonus,
+        });
+      }
+      const backX = -Math.cos(cab.car.heading);
+      const backY = -Math.sin(cab.car.heading);
+      for (const rival of this.byNet.values()) {
+        if (rival === cab || !rival.onShift || !this.solid(rival) || this.isUnstoppableCab(rival)) {
+          continue;
+        }
+        const dx = rival.car.x - cab.car.x;
+        const dy = rival.car.y - cab.car.y;
+        if (Math.hypot(dx, dy) > DRIFTER.sparkRadius) continue;
+        if (dx * backX + dy * backY < 0) continue;
+        const lastSpark = cab.fare.lastDriftSparkAt.get(rival.net) ?? -Infinity;
+        if (this.now - lastSpark < DRIFTER.sparkCooldownSeconds) continue;
+        cab.fare.lastDriftSparkAt.set(rival.net, this.now);
+        addEffect(rival.effects, "soapy", DRIFTER.sparkSoapySeconds);
+      }
+    }
     if (
       cab.car.boosting ||
       result.driftBoost > 0 ||
@@ -2249,7 +2245,8 @@ export class Simulation implements ItemContext {
         if (Math.abs(a.car.z - trafficCar.state.z) > VERTICAL_CLEARANCE) return;
         const { x, y, vx, vy } = a.car;
         const body = masses.get(a.net)!;
-        if (!this.traffic.hit(trafficCar, a.car, body)) return;
+        const flingMult = a.fare?.passenger === "menace" ? MENACE.knockFlingMultiplier : 1;
+        if (!this.traffic.hit(trafficCar, a.car, body, flingMult)) return;
         if (hasEffect(a.effects, "tubeExpress")) {
           this.traffic.flingOutward(trafficCar, x, y, ITEMS.tubeExpress.trafficFling);
           a.car.x = x;
@@ -2282,6 +2279,17 @@ export class Simulation implements ItemContext {
         }
         this.world.resolveShore(a.car, x, y, body.radius);
         collisions.get(a.net)!.add(`traffic:${trafficCar.id}`);
+        if (a.fare && recordWreck(a.fare, trafficCar.id, this.now)) {
+          const combo = a.tips.advanceCombo(this.now);
+          a.car.nitro = Math.min(1, a.car.nitro + MENACE.knockNitroRefill);
+          this.events.push({
+            kind: "wreck",
+            net: a.net,
+            amount: MENACE.knockMoney,
+            bonus: a.fare.bonus,
+            combo,
+          });
+        }
       });
     }
     return collisions;
@@ -2617,18 +2625,12 @@ export class Simulation implements ItemContext {
         tips: 0,
         aboardSeconds: 0,
         passenger: fare.passenger,
-        bonus:
-          fare.passenger === "nervous"
-            ? roundCents(baseFare(fare.distance) * NERVOUS.calmShare)
-            : 0,
+        bonus: 0,
         later: [...fare.later],
         stops: fare.stops,
-        lastScareAt: -Infinity,
-        seen: new Set(
-          fare.passenger === "tourist"
-            ? landmarksNear(this.options.city.data.landmarks, [attacker.car.x, attacker.car.y])
-            : [],
-        ),
+        driftStacks: 0,
+        knockedTraffic: new Map(),
+        lastDriftSparkAt: new Map(),
         surge: fare.surge,
         ...(fare.megaSurge && { megaSurge: true }),
         dropoffShieldTriggered: false,
@@ -2713,11 +2715,12 @@ export class Simulation implements ItemContext {
     next.timeLimit = limit;
     next.timeLeft = limit;
     next.tips = 0;
+    next.bonus = 0;
+    next.driftStacks = 0;
+    next.knockedTraffic = new Map();
+    next.lastDriftSparkAt = new Map();
     next.dropoffShieldTriggered = false;
     next.dropoffShieldUntil = -Infinity;
-    if (next.passenger === "tourist") {
-      next.seen = new Set(landmarksNear(this.options.city.data.landmarks, [cab.car.x, cab.car.y]));
-    }
     cab.fare = next;
     return next;
   }
@@ -2750,6 +2753,7 @@ export class Simulation implements ItemContext {
     const driftStorm = hasEffect(cab.effects, "driftStorm");
     if (
       touchedTraffic(collided) &&
+      cab.fare?.passenger !== "menace" &&
       !hasEffect(cab.effects, "juggernaut") &&
       !hasEffect(cab.effects, "overdrive") &&
       !hasEffect(cab.effects, "pinball") &&
@@ -2878,38 +2882,12 @@ export class Simulation implements ItemContext {
       (perkId === "showOff" ? CAB_PERKS.showOffTipMultiplier : 1) *
       (perkId === "alleyRat" && award.tip === "shortcut"
         ? CAB_PERKS.alleyRatShortcutMultiplier
-        : 1);
+        : 1) *
+      (fare.passenger === "menace" && award.tip === "smash" ? MENACE.smashTipMultiplier : 1);
     const tip = mult !== 1 ? { ...base, amount: roundCents(base.amount * mult) } : base;
     fare.tips = roundCents(fare.tips + tip.amount);
     this.events.push({ kind: "tip", net: cab.net, ...tip, ...(shortcut && { shortcut }) });
     this.rewardTip(cab, tip);
-  }
-
-  private observePassenger(cab: Cab, collided: ReadonlySet<string>): void {
-    const fare = cab.fare;
-    if (!fare) return;
-    const { hitWall, splashed, landed, airTime } = cab.lastStep;
-    const pinball = hasEffect(cab.effects, "pinball");
-    const shaken =
-      cab.spec.perk?.id !== "silentSneak" &&
-      ((!pinball && (touchedTraffic(collided) || hitWall)) ||
-        splashed ||
-        (landed && airTime >= TIPS.air.minAirSeconds));
-    if (shaken && scare(fare, this.now)) {
-      this.events.push({ kind: "scare", net: cab.net, bonus: fare.bonus });
-    }
-    const { landmarks } = this.options.city.data;
-    const sightMult = cab.spec.perk?.id === "sightseer" ? CAB_PERKS.sightseerSightMultiplier : 1;
-    const sightTip = roundCents(TOURIST.sightTip * sightMult);
-    for (const landmark of sight(fare, landmarks, [cab.car.x, cab.car.y], sightMult)) {
-      this.events.push({
-        kind: "sight",
-        net: cab.net,
-        landmark,
-        amount: sightTip,
-        bonus: fare.bonus,
-      });
-    }
   }
 
   private refillNitro(cab: Cab): void {
@@ -3231,7 +3209,7 @@ export class Simulation implements ItemContext {
 
   private pickupRadiusOf(cab: Cab): number {
     return (
-      PICKUP_RADIUS * (cab.spec.perk?.id === "silentSneak" ? CAB_PERKS.silentSneakPickupFactor : 1)
+      PICKUP_RADIUS * (cab.spec.perk?.id === "kerbGlide" ? CAB_PERKS.kerbGlidePickupFactor : 1)
     );
   }
 
@@ -3309,12 +3287,7 @@ export class Simulation implements ItemContext {
       if (activeSurge.mega) customer.megaSurge = true;
     }
     if (this.contested(cab, customer.position)) cab.contestedPickups++;
-    cab.fare = openFare(
-      customer,
-      () => this.fareTimeFor(customer),
-      this.options.city.data.landmarks,
-      [cab.car.x, cab.car.y],
-    );
+    cab.fare = openFare(customer, () => this.fareTimeFor(customer));
     this.events.push({
       kind: "pickup",
       net: cab.net,
@@ -3342,10 +3315,15 @@ export class Simulation implements ItemContext {
     const comboMult = fareComboMultiplier(combo);
     const baseStreak = streakBonus(cab.streak);
     const streak =
-      cab.spec.perk?.id === "sightseer"
-        ? roundCents(baseStreak * CAB_PERKS.sightseerStreakFactor)
+      cab.spec.perk?.id === "comboCaddy"
+        ? roundCents(baseStreak * CAB_PERKS.comboCaddyStreakFactor)
         : baseStreak;
-    const speedBonus = shared ? SPEED_BONUS[rating] : 0;
+    const speedBonus = shared
+      ? SPEED_BONUS[rating] +
+        (cab.spec.perk?.id === "kerbGlide" && (rating === "speedy" || rating === "normal")
+          ? CAB_PERKS.kerbGlideSpeedBonusExtra
+          : 0)
+      : 0;
     const rushHour = this.inRushHour(cab);
     const rushBonus = rushHour ? RUSH_HOUR.fareBonus : 0;
     const chaosRunning = this.chaosOrb.runningEffect();

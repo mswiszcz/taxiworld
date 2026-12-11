@@ -77,6 +77,14 @@ describe("TipTracker", () => {
       expect(tracker.currentCombo(12 + COMBO_WINDOW_SECONDS)).toBe(2);
       expect(tracker.currentCombo(12 + COMBO_WINDOW_SECONDS + 0.1)).toBe(0);
     });
+
+    it("supports custom combo windows and direct advanceCombo calls", () => {
+      const tracker = new TipTracker(COMBO_WINDOW_SECONDS + 1.5);
+      expect(tracker.advanceCombo(10)).toBe(1);
+      expect(tracker.advanceCombo(16)).toBe(2);
+      expect(tracker.currentCombo(16 + COMBO_WINDOW_SECONDS + 1.5)).toBe(2);
+      expect(tracker.currentCombo(16 + COMBO_WINDOW_SECONDS + 1.6)).toBe(0);
+    });
   });
 });
 

@@ -305,19 +305,19 @@ describe("WorldView crowd contact shadows", () => {
 });
 
 describe("WorldView passenger emblems", () => {
-  const thrill: CustomerView = { ...customer(1), passenger: "thrill" };
+  const drifter: CustomerView = { ...customer(1), passenger: "drifter" };
 
   it("shows one emblem for a waiting non-regular customer only", () => {
     const world = view();
-    world.update(frame({ customers: [thrill, customer(2)] }));
-    expect(world.drawnEmblems).toEqual({ thrill: 1 });
+    world.update(frame({ customers: [drifter, customer(2)] }));
+    expect(world.drawnEmblems).toEqual({ drifter: 1 });
     expect(world.drawnCustomerCues).toEqual({ rings: 2, markers: 1 });
   });
 
   it("replaces the generic pin with the type emblem for non-regular customers", () => {
     const world = view();
-    world.update(frame({ customers: [thrill] }));
-    expect(world.drawnEmblems).toEqual({ thrill: 1 });
+    world.update(frame({ customers: [drifter] }));
+    expect(world.drawnEmblems).toEqual({ drifter: 1 });
     expect(world.drawnCustomerCues).toEqual({ rings: 1, markers: 0 });
 
     world.update(frame({ customers: [customer(2)] }));
@@ -327,13 +327,13 @@ describe("WorldView passenger emblems", () => {
 
   it("shows no emblem while carrying a fare", () => {
     const world = view();
-    world.update(frame({ customers: [thrill, customer(2)], carrying: true }));
+    world.update(frame({ customers: [drifter, customer(2)], carrying: true }));
     expect(world.drawnEmblems).toEqual({});
   });
 
   it("shows no emblem for a customer already boarding", () => {
     const world = view();
-    world.update(frame({ customers: [thrill], hiddenCustomers: new Set([1]) }));
+    world.update(frame({ customers: [drifter], hiddenCustomers: new Set([1]) }));
     expect(world.drawnEmblems).toEqual({});
   });
 
@@ -1440,11 +1440,11 @@ describe("WorldView crowd focus", () => {
 describe("WorldView.hideUiForCapture", () => {
   it("hides customer rings, markers, emblems, and parcels during capture and restores prior visibility", () => {
     const world = view();
-    const thrill: CustomerView = { ...customer(1), passenger: "thrill" };
+    const drifter: CustomerView = { ...customer(1), passenger: "drifter" };
     const regular = customer(2);
     world.update(
       frame({
-        customers: [thrill, regular],
+        customers: [drifter, regular],
         parcels: [{ id: 1, x: 4, y: 0, item: "overdrive" }],
       }),
     );
@@ -1470,7 +1470,7 @@ describe("WorldView.hideUiForCapture", () => {
     expect(visibleBefore).toEqual([
       "customerMarkers",
       "customerRings",
-      "emblem:thrill",
+      "emblem:drifter",
       "parcelRings",
       "parcels",
     ]);

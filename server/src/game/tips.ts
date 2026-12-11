@@ -51,6 +51,8 @@ export class TipTracker {
   private readonly passes = new Map<string, Pass>();
   private readonly lastNearMissAt = new Map<string, number>();
 
+  constructor(private readonly comboWindowSeconds: number = COMBO_WINDOW_SECONDS) {}
+
   observe(observation: TipObservation): TipObservations {
     const style = [
       ...this.observeDrift(observation),
@@ -73,7 +75,13 @@ export class TipTracker {
   }
 
   currentCombo(now: number): number {
-    return now - this.lastTipAt <= COMBO_WINDOW_SECONDS ? this.combo : 0;
+    return now - this.lastTipAt <= this.comboWindowSeconds ? this.combo : 0;
+  }
+
+  advanceCombo(now: number): number {
+    this.combo = now - this.lastTipAt <= this.comboWindowSeconds ? this.combo + 1 : 1;
+    this.lastTipAt = now;
+    return this.combo;
   }
 
   private observeDrift({ car, dt }: TipObservation): TipKind[] {
@@ -121,9 +129,8 @@ export class TipTracker {
   }
 
   pay(tip: TipKind, now: number): TipAward {
-    this.combo = now - this.lastTipAt <= COMBO_WINDOW_SECONDS ? this.combo + 1 : 1;
-    this.lastTipAt = now;
-    const amount = Math.round(TIPS[tip].amount * comboMultiplier(this.combo) * 100) / 100;
-    return { tip, amount, combo: this.combo };
+    const combo = this.advanceCombo(now);
+    const amount = Math.round(TIPS[tip].amount * comboMultiplier(combo) * 100) / 100;
+    return { tip, amount, combo };
   }
 }

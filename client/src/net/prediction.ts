@@ -9,6 +9,7 @@ import {
   applyBashImpulse,
   applyEffects,
   applyMoodPhysics,
+  applyPassengerPhysics,
   applyVaultImpulse,
   createCarState,
   firstCarContact,
@@ -26,6 +27,7 @@ import {
   type CollisionWorld,
   type ContactBody,
   type DriveInput,
+  type PassengerKind,
   type StepResult,
   TRAFFIC_CONTACT_BODY,
   type TrafficView,
@@ -107,6 +109,7 @@ export class CarPredictor {
   private ackedKnocks: ReadonlyMap<number, number> = new Map();
   private touched: TrafficContact[] = [];
   private stopZone: ((x: number, y: number) => boolean) | undefined;
+  private passenger: PassengerKind | null = null;
   private bashTicks = 0;
   readonly offset: CorrectionOffset = { x: 0, y: 0, z: 0, heading: 0 };
 
@@ -156,6 +159,10 @@ export class CarPredictor {
 
   setStopZone(zone: ((x: number, y: number) => boolean) | undefined): void {
     this.stopZone = zone;
+  }
+
+  setPassenger(passenger: PassengerKind | null): void {
+    this.passenger = passenger;
   }
 
   holdBrake(): void {
@@ -219,7 +226,8 @@ export class CarPredictor {
 
   private step(input: DriveInput, ticksAhead: number, touched?: TrafficContact[]): StepResult {
     const effected = applyEffects(this.spec, input, this.effects);
-    const driven = applyMoodPhysics(effected.spec, effected.input, this.mood);
+    const mooded = applyMoodPhysics(effected.spec, effected.input, this.mood);
+    const driven = applyPassengerPhysics(mooded.spec, mooded.input, this.passenger);
     const inStopZone = driven.input.inStopZone ?? this.stopZone?.(this.car.x, this.car.y) ?? false;
     const bashing = this.bashTicks > 0;
     if (this.bashTicks > 0) this.bashTicks--;

@@ -9,11 +9,10 @@ export const EMBLEM_KINDS: readonly EmblemKind[] = PASSENGER_KINDS.filter(
 
 export const EMBLEM_HEX: Record<EmblemKind, number> = {
   impatient: 0xff3b30,
-  thrill: 0xff7a1a,
-  nervous: 0x38bdf8,
-  group: 0xa855f7,
-  tourist: 0x14b8a6,
   vip: 0xffd60a,
+  group: 0xa855f7,
+  menace: 0xff7a1a,
+  drifter: 0x06b6d4,
 };
 
 const SIZE = 128;
@@ -44,25 +43,40 @@ function stopwatch(context: CanvasRenderingContext2D): void {
   context.stroke();
 }
 
-function bolt(context: CanvasRenderingContext2D): void {
+function burst(context: CanvasRenderingContext2D): void {
   context.fillStyle = WHITE;
+  const spikes = 8;
   context.beginPath();
-  context.moveTo(0.25, -1);
-  context.lineTo(-0.5, 0.1);
-  context.lineTo(-0.02, 0.1);
-  context.lineTo(-0.25, 1);
-  context.lineTo(0.5, -0.15);
-  context.lineTo(0.02, -0.15);
+  for (let i = 0; i < spikes * 2; i++) {
+    const angle = (i * Math.PI) / spikes - Math.PI / 2;
+    const radius = i % 2 === 0 ? 0.92 : 0.42;
+    const x = Math.cos(angle) * radius;
+    const y = Math.sin(angle) * radius;
+    if (i === 0) context.moveTo(x, y);
+    else context.lineTo(x, y);
+  }
   context.closePath();
   context.fill();
 }
 
-function heart(context: CanvasRenderingContext2D): void {
+function drift(context: CanvasRenderingContext2D): void {
+  context.strokeStyle = WHITE;
   context.fillStyle = WHITE;
+  context.lineCap = "round";
+  context.lineWidth = 0.2;
   context.beginPath();
-  context.moveTo(0, 0.85);
-  context.bezierCurveTo(-1.1, 0.2, -0.6, -0.9, 0, -0.35);
-  context.bezierCurveTo(0.6, -0.9, 1.1, 0.2, 0, 0.85);
+  context.moveTo(-0.68, 0.72);
+  context.bezierCurveTo(-0.55, -0.05, 0.15, -0.15, 0.55, -0.62);
+  context.stroke();
+  context.beginPath();
+  context.moveTo(-0.18, 0.82);
+  context.bezierCurveTo(-0.05, 0.15, 0.45, 0.05, 0.72, -0.25);
+  context.stroke();
+  context.beginPath();
+  context.moveTo(0.75, -0.78);
+  context.lineTo(0.22, -0.74);
+  context.lineTo(0.68, -0.28);
+  context.closePath();
   context.fill();
 }
 
@@ -92,22 +106,6 @@ function crowd(context: CanvasRenderingContext2D, color: string): void {
   silhouette(context, 0, -0.1, color);
 }
 
-function camera(context: CanvasRenderingContext2D, color: string): void {
-  context.fillStyle = WHITE;
-  context.beginPath();
-  context.roundRect(-0.85, -0.45, 1.7, 1.1, 0.18);
-  context.fill();
-  context.fillRect(-0.35, -0.7, 0.4, 0.28);
-  context.fillStyle = color;
-  context.beginPath();
-  context.arc(0, 0.1, 0.36, 0, Math.PI * 2);
-  context.fill();
-  context.fillStyle = WHITE;
-  context.beginPath();
-  context.arc(0, 0.1, 0.22, 0, Math.PI * 2);
-  context.fill();
-}
-
 function crown(context: CanvasRenderingContext2D): void {
   context.fillStyle = WHITE;
   context.beginPath();
@@ -125,11 +123,10 @@ function crown(context: CanvasRenderingContext2D): void {
 
 const GLYPHS: Record<EmblemKind, Glyph> = {
   impatient: stopwatch,
-  thrill: bolt,
-  nervous: heart,
-  group: crowd,
-  tourist: camera,
   vip: crown,
+  group: crowd,
+  menace: burst,
+  drifter: drift,
 };
 
 export function emblemTexture(kind: EmblemKind): CanvasTexture {

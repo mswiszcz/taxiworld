@@ -381,7 +381,7 @@ describe("using items", () => {
       const { sim } = setup({ city: { ...createCityRuntime("london", cityData), hotspots: [] } });
       const cab = join(sim, "a");
       const fare = carrying(sim, cab);
-      fare.passenger = "nervous";
+      fare.passenger = "regular";
       fare.bonus = 20;
       cab.tips.pay("drift", sim.now);
       expect(cab.tips.currentCombo(sim.now)).toBe(1);
@@ -392,7 +392,6 @@ describe("using items", () => {
       send(sim, "a", { throttle: 1 });
       const wallEvents = run(sim, 0.35);
       expect(ofKind(wallEvents, "pinballBounce").length).toBeGreaterThanOrEqual(1);
-      expect(ofKind(wallEvents, "scare")).toEqual([]);
       expect(fare.bonus).toBe(20);
 
       // Hit a traffic car on its lane and verify bounce, fling, preserved combo, and throttled tips
@@ -411,7 +410,6 @@ describe("using items", () => {
       }
       expect(trafficCar.knock).not.toBeNull();
       expect(cab.tips.currentCombo(sim.now)).toBeGreaterThanOrEqual(1);
-      expect(ofKind(hitEvents, "scare")).toEqual([]);
 
       // Throttled tip test: two immediate bounces within cooldown only emit one pinballBounce
       placeBehind(sim.traffic.cars[1]!);

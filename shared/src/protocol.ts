@@ -713,8 +713,8 @@ export type GameEvent =
       surge?: boolean;
       megaSurge?: boolean;
     }
-  | { kind: "scare"; net: number; bonus: number }
-  | { kind: "sight"; net: number; landmark: number; amount: number; bonus: number }
+  | { kind: "wreck"; net: number; amount: number; bonus: number; combo: number }
+  | { kind: "driftStack"; net: number; stacks: number; bonus: number }
   | { kind: "fareFailed"; net: number }
   | { kind: "tip"; net: number; tip: TipKind; amount: number; combo: number; shortcut?: string }
   | { kind: "splash"; net: number }

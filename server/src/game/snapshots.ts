@@ -9,7 +9,6 @@ import {
   encodeSelf,
   encodeTraffic,
   encodeTrap,
-  isPassengerUnlocked,
   type BoardTuple,
   type CarTuple,
   type ChaosOrbTuple,
@@ -78,7 +77,8 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
     return true;
   }
   if (event.net === viewer.net) return true;
-  if (event.kind === "shiftOver" || event.kind === "scare" || event.kind === "sight") return false;
+  if (event.kind === "shiftOver" || event.kind === "wreck" || event.kind === "driftStack")
+    return false;
   if (event.kind === "poach" && event.victim === viewer.net) return true;
   if (event.kind === "poach" && withinInterest(viewer, simulation.cab(event.victim))) return true;
   if (event.kind === "shakedown" && event.victim === viewer.net) return true;
@@ -174,7 +174,6 @@ export class SnapshotFrame {
 
   messageFor(cab: Cab): SnapshotMessage {
     const { x, y } = cab.car;
-    const tier = this.simulation.passengerTier(cab);
     const radiusSq = INTEREST_RADIUS * INTEREST_RADIUS;
     const cars: CarTuple[] = [];
     let seenSelf = false;
@@ -196,7 +195,6 @@ export class SnapshotFrame {
     const customers: CustomerTuple[] = [];
     if (!this.simulation.inPickupCutoff(cab)) {
       this.customers.query3x3(x, y, (entry) => {
-        if (!isPassengerUnlocked(entry.passenger, tier)) return;
         const dx = entry.x - x;
         const dy = entry.y - y;
         if (dx * dx + dy * dy <= radiusSq) customers.push(entry.tuple);

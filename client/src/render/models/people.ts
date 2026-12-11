@@ -34,22 +34,20 @@ import {
 
 export const PASSENGER_FACE: Record<PassengerKind, CrowdFace> = {
   regular: "ped_face_grin",
-  vip: "ped_face_smirk",
-  thrill: "ped_face_excited",
   impatient: "ped_face_impatient",
-  tourist: "ped_face_surprised",
+  vip: "ped_face_smirk",
   group: "ped_face_laugh",
-  nervous: "ped_face_surprised",
+  menace: "ped_face_excited",
+  drifter: "ped_face_smirk",
 };
 
 export const PASSENGER_HEX: Record<PassengerKind, string> = {
   regular: "#22c55e",
   impatient: "#ff3b30",
-  thrill: "#ff7a1a",
-  nervous: "#38bdf8",
-  group: "#a855f7",
-  tourist: "#14b8a6",
   vip: "#ffd60a",
+  group: "#a855f7",
+  menace: "#ff7a1a",
+  drifter: "#06b6d4",
 };
 
 export const TOP_HEX = [

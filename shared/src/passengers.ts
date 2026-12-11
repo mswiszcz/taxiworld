@@ -1,87 +1,53 @@
 import { FARE_BASE, FARE_PER_METER } from "./constants.ts";
-import type { GarageTier } from "./progression.ts";
+import type { DriveInput } from "./physics.ts";
+import type { CarSpec } from "./roster.ts";
 
 export const PASSENGERS = {
-  regular: { label: "Regular", pitch: "", share: 44, timeFactor: 1, fareFactor: 1, tipFactor: 1 },
+  regular: { label: "Regular", pitch: "", share: 38, timeFactor: 1, fareFactor: 1, tipFactor: 1 },
   impatient: {
     label: "In a Hurry",
     pitch: "Short timer, big pay",
-    share: 12,
+    share: 14,
     timeFactor: 0.7,
     fareFactor: 2.5,
-    tipFactor: 1,
-  },
-  thrill: {
-    label: "Thrill-Seeker",
-    pitch: "Tips doubled",
-    share: 12,
-    timeFactor: 1,
-    fareFactor: 1,
-    tipFactor: 2,
-  },
-  nervous: {
-    label: "Nervous",
-    pitch: "Clean ride bonus. No stunt tips",
-    share: 10,
-    timeFactor: 1.2,
-    fareFactor: 1,
-    tipFactor: 0,
-  },
-  group: {
-    label: "Group",
-    pitch: "Several drop-offs",
-    share: 8,
-    timeFactor: 1,
-    fareFactor: 1,
-    tipFactor: 1,
-  },
-  tourist: {
-    label: "Tourist",
-    pitch: "Pass landmarks for sightseeing tips",
-    share: 8,
-    timeFactor: 1.6,
-    fareFactor: 1,
     tipFactor: 1,
   },
   vip: {
     label: "VIP",
     pitch: "Double fare. Easy to steal",
-    share: 6,
+    share: 8,
     timeFactor: 1,
     fareFactor: 2,
+    tipFactor: 1,
+  },
+  group: {
+    label: "Group",
+    pitch: "Several drop-offs",
+    share: 10,
+    timeFactor: 1,
+    fareFactor: 1,
+    tipFactor: 1,
+  },
+  menace: {
+    label: "Wrecking Crew",
+    pitch: "Smash traffic for combo & bonus",
+    share: 15,
+    timeFactor: 1.1,
+    fareFactor: 1,
+    tipFactor: 1,
+  },
+  drifter: {
+    label: "Drift Sensei",
+    pitch: "Turbo drifts stack +20% fare",
+    share: 15,
+    timeFactor: 1.1,
+    fareFactor: 1,
     tipFactor: 1,
   },
 } as const;
 export type PassengerKind = keyof typeof PASSENGERS;
 export const PASSENGER_KINDS = Object.keys(PASSENGERS) as PassengerKind[];
 
-export const PASSENGER_UNLOCK_TIER: Record<PassengerKind, GarageTier> = {
-  regular: 1,
-  impatient: 1,
-  vip: 1,
-  thrill: 2,
-  tourist: 3,
-  group: 4,
-  nervous: 5,
-};
-
-export function isPassengerUnlocked(kind: PassengerKind, tier: GarageTier): boolean {
-  return PASSENGER_UNLOCK_TIER[kind] <= tier;
-}
-
-export function unlockedPassengersForTier(tier: GarageTier): PassengerKind[] {
-  return PASSENGER_KINDS.filter((kind) => PASSENGER_UNLOCK_TIER[kind] <= tier);
-}
-
-export function newlyUnlockedPassengers(tierBefore: number, tierAfter: number): PassengerKind[] {
-  if (!(tierAfter > tierBefore)) return [];
-  return PASSENGER_KINDS.filter(
-    (kind) => PASSENGER_UNLOCK_TIER[kind] > tierBefore && PASSENGER_UNLOCK_TIER[kind] <= tierAfter,
-  ).sort((a, b) => PASSENGER_UNLOCK_TIER[a] - PASSENGER_UNLOCK_TIER[b]);
-}
-
-export const NERVOUS = { calmShare: 1, scareShare: 0.25, scareCooldownSeconds: 1.5 } as const;
-export const TOURIST = { sightRadius: 45, sightTip: 4, maxSights: 4 } as const;
 export const GROUP = {
   minStops: 2,
   maxStops: 3,
@@ -91,6 +57,38 @@ export const GROUP = {
   timeBonusFactor: 0.5,
 } as const;
 export const VIP = { closingSpeedFactor: 0.5, pickupImmunitySeconds: 1 } as const;
+export const MENACE = {
+  knockMoney: 3,
+  knockNitroRefill: 0.1,
+  knockFlingMultiplier: 1.5,
+  smashTipMultiplier: 3,
+  knockCooldownSeconds: 1,
+} as const;
+export const DRIFTER = {
+  driftChargeMultiplier: 1.35,
+  driftGripMultiplier: 0.9,
+  fareBonusPerRelease: 0.2,
+  maxStacks: 5,
+  sparkRadius: 6,
+  sparkSoapySeconds: 0.35,
+  sparkCooldownSeconds: 2,
+} as const;
+
+/** Applies the active passenger's deterministic driving modifier (server + client predictor). */
+export function applyPassengerPhysics(
+  spec: CarSpec,
+  input: DriveInput,
+  passenger: PassengerKind | null | undefined,
+): { spec: CarSpec; input: DriveInput } {
+  if (passenger !== "drifter") return { spec, input };
+  return {
+    spec: { ...spec, driftGrip: spec.driftGrip * DRIFTER.driftGripMultiplier },
+    input: {
+      ...input,
+      driftChargeFactor: (input.driftChargeFactor ?? 1) * DRIFTER.driftChargeMultiplier,
+    },
+  };
+}
 
 export function pickPassenger(roll: number, allowed?: readonly PassengerKind[]): PassengerKind {
   const pool = allowed && allowed.length > 0 ? allowed : PASSENGER_KINDS;

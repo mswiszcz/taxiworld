@@ -113,21 +113,20 @@ Design level only. Formulas, amounts and thresholds: [[Game Rules#Customers]], [
 - Their **colour** and badge show their passenger type. Longer fares pay more and give more time.
 - **Pickup and drop-off** need a near-stop inside a ring, on the ground. A near-stop rather than a full stop suits analogue physics and network latency. Drop-off rings are larger because landmarks have no single door.
 - Every customer is visible to everyone. The first cab to stop gets them; on a tie, the slower cab wins.
-- **Pay** = a base fare fixed by distance at pickup, plus tips earned on the way. Taking the long way never pays more, except for a tourist, who pays for landmarks passed.
+- **Pay** = a base fare fixed by distance at pickup, plus tips earned on the way. Taking the long way never pays more.
 - The **fare timer** routes a brisk human drive (`route / 12.5 + 7.5`) with 10 % to spare. Finishing with > 50 % left earns **Speedy** (+30 % fare + Nitro refill).
 
 ### Passenger types
 
-Besides the regular passenger, six specialist customer kinds unlock progressively across Street Rep ranks (`T1`–`T5`; all seven are unlocked from the start in Private Parties). Their kerb colour and badge show the kind, and each rank-up introduces newly unlocked kinds with a post-shift spotlight card:
+Besides the regular passenger, five specialist customer kinds are open to every player from the start (no Rep-tier lock). Their kerb colour and badge show the kind, and the first pickup of each kind triggers a one-time `NEW!` pickup shout:
 
-| Type          | Unlock Tier             | What they want             | How it changes your driving                                                                                    |
-| ------------- | ----------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| In a Hurry    | T1 · Rookie             | A quick drop-off           | Less time on the fare timer, and the fare pays much more.                                                      |
-| VIP           | T1 · Rookie             | A premium ride             | The fare pays double. Rivals see a crown on your cab and can steal the passenger with a softer hit.            |
-| Thrill-Seeker | T2 · Cruiser (250)      | Style                      | Every style tip pays double.                                                                                   |
-| Tourist       | T3 · Tuner (800)        | Sightseeing                | Passing landmarks close by pays sightseeing tips. More time on the fare timer.                                 |
-| Group         | T4 · Outlaw (2000)      | Several drop-offs in a row | Each drop-off is a fare, with a bonus at the last one.                                                         |
-| Nervous       | T5 · Most Wanted (4500) | A smooth ride              | Hitting traffic, wall hits, splashes and hard landings shrink a calm bonus. No style tips at all, so no combo. |
+| Type          | Kerb Colour | What they want             | How it changes your driving                                                                                                 |
+| ------------- | ----------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| In a Hurry    | Red         | A quick drop-off           | Less time on the fare timer, and the fare pays 2.5× base.                                                                   |
+| VIP           | Gold        | A premium ride             | The fare pays double. Rivals see a crown on your cab and can steal the passenger with a softer hit.                         |
+| Group         | Purple      | Several drop-offs in a row | Each drop-off is a fare, with a bonus at the last one.                                                                      |
+| Wrecking Crew | Orange      | Smash traffic for bonus    | Touching traffic never resets your combo; traffic cars fling 1.5× harder (+£3/car + nitro) and props pay 3× Smash tips.     |
+| Drift Sensei  | Cyan        | Turbo-drift combos         | Drift mini-turbos charge 35% faster with a slicker slide; each release stacks +20% fare (up to +100%) and slips tailgaters. |
 
 Exact numbers: [[Game Rules#Passenger types]].
 
@@ -145,7 +144,7 @@ Tips are the style reward. They pay only while carrying (except Poach), build up
 | Poach       | Stealing a rival's passenger (see [[#Multiplayer (.io)]])         |
 
 - Labels come from `TIPS` in `shared/src/constants.ts`.
-- A Thrill-Seeker doubles every style tip. A Nervous passenger pays none.
+- With Wrecking Crew (`menace`), Smash tips pay triple and traffic hits advance your combo instead of breaking it.
 - Air only pays when it comes from the world: a terrain crest or a ramp.
 - **Combos:** tips close together raise a combo that multiplies each tip, capped. Hitting traffic, splashing, or the fare ending resets it. Walls and other cabs do not, so rivals cannot break your combo by bumping you.
 - Style must be **visible**: every tip pops in loud type with its amount, the combo counter grows, the driver fist-pumps and crowds cheer. A bigger combo should look and sound bigger.
@@ -302,7 +301,8 @@ The garage is where the wallet is spent, and it is the home screen. The cab sits
 
 Cars carry the handling and signature perks; the player's persona is cosmetic, and any persona drives any car. Eleven cabs, each with its own stats (`shared/src/roster.ts`). Four are free from the start: a balanced heavy cab that wins bumps (**Hackney Classic**), a fast but loose roadster (**Thames Roadster**), a steady cruiser (**Strand Cruiser**), and a quick, twitchy hatch for tight streets (**Soho Hopper**). Seven are bought purely with earned Cab Coins and add a specialist passive perk:
 
-- **Dawn Float** (240): whisper-quiet launch — **Silent Sneak** (nervous riders never scare + `1.4×` pickup radius).
+- **Dawn Float** (240): whisper-quiet launch — **Kerb Glide** (`1.4×` pickup radius + `+20%` extra Speed Bonus on fast drop-offs).
+- **Hyde Park Cart** (320): nimble park shuttle — **Combo Caddy** (`+30%` bigger streak bonus + `1.5 s` longer combo window).
 - **Brick Lane Tuk-Tuk** (400): agile alley crawler — **Alley Rat** (`2×` Shortcut tips + quickest reverse/turn).
 - **Chelsea Cabrio** (550): roof down, razor grip — **Show-Off** (`+25%` on all stunt & style tips).
 - **Camden Van** (700): wide-body panel van, born to slide — **Street Magnet** (`1.6×` street coin reach + nearby idle customers drift closer).

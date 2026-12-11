@@ -28,6 +28,7 @@ import {
   addEffect,
   applyEffects,
   applyMoodPhysics,
+  applyPassengerPhysics,
   applyVaultImpulse,
   baseFare,
   carContact,
@@ -111,7 +112,13 @@ const SOLO_PARCEL_ITEMS: readonly ItemId[] = [
   "tubeExpress",
   "driftStorm",
 ];
-const SOLO_PASSENGER_POOL: readonly PassengerKind[] = ["regular", "impatient", "vip", "thrill"];
+const SOLO_PASSENGER_POOL: readonly PassengerKind[] = [
+  "regular",
+  "impatient",
+  "vip",
+  "menace",
+  "drifter",
+];
 const BOT_WAYPOINT_REACH = 12;
 const BOT_STUCK_SECONDS = 2.5;
 const BOT_STUCK_MIN_STEP = 1.5;
@@ -462,7 +469,7 @@ export class SoloSession {
     this.mood = mood;
     this.timeLeft = mode === "rookie" ? ROOKIE_SHIFT_SECONDS : SOLO_SHIFT_SECONDS;
     this.pickupRadius =
-      PICKUP_RADIUS * (spec.perk?.id === "silentSneak" ? CAB_PERKS.silentSneakPickupFactor : 1);
+      PICKUP_RADIUS * (spec.perk?.id === "kerbGlide" ? CAB_PERKS.kerbGlidePickupFactor : 1);
 
     const rawDropoffs = dropoffPoints(city, world, graph);
     this.dropoffs = rawDropoffs.map(
@@ -693,7 +700,8 @@ export class SoloSession {
       this.effects.push(...activeEffects);
 
       const effected = applyEffects(this.spec, input, this.effects);
-      const applied = applyMoodPhysics(effected.spec, effected.input, this.mood);
+      const mooded = applyMoodPhysics(effected.spec, effected.input, this.mood);
+      const applied = applyPassengerPhysics(mooded.spec, mooded.input, this.fare?.passenger);
       effectiveSpec = applied.spec;
       const inStopZone = this.inStopZone();
       const stepInput = inStopZone ? { ...applied.input, inStopZone } : applied.input;
@@ -1461,7 +1469,7 @@ export class SoloSession {
         this.mode === "rookie"
           ? this.customers.length % 2 === 0
             ? "regular"
-            : "thrill"
+            : "drifter"
           : SOLO_PASSENGER_POOL[Math.floor(this.random() * SOLO_PASSENGER_POOL.length)]!;
       const destinationIndex = pickDestinationIndex(
         this.graph,

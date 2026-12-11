@@ -566,11 +566,11 @@ describe("viewpoint approaches", () => {
       const customers = pool();
       customers.replenish(1, [], 0);
       const first = customers.all[0]!;
-      first.passenger = "nervous";
+      first.passenger = "drifter";
       const [x, y] = first.position;
       expect(customers.nearestAvailable(x, y, 9, 1, 0, ["regular", "impatient", "vip"])).toBeNull();
       expect(customers.takeNearest(x, y, 9, 1, 0, ["regular", "impatient", "vip"])).toBeNull();
-      expect(customers.takeNearest(x, y, 9, 1, 0, ["nervous"])).toBe(first);
+      expect(customers.takeNearest(x, y, 9, 1, 0, ["drifter"])).toBe(first);
     });
   });
 });

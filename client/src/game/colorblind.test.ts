@@ -27,7 +27,8 @@ describe("passengerDotColor and customerMarkerShape", () => {
     expect(customerMarkerShape("regular")).toBe("circle");
     expect(customerMarkerShape("impatient")).toBe("triangle");
     expect(customerMarkerShape("vip")).toBe("diamond");
-    expect(customerMarkerShape("thrill")).toBe("square");
+    expect(customerMarkerShape("drifter")).toBe("square");
+    expect(customerMarkerShape("menace")).toBe("square");
   });
 });
 

@@ -193,23 +193,13 @@ describe("shortcut tip", () => {
     });
   });
 
-  describe("with a nervous fare", () => {
-    it("pays nothing", () => {
+  describe("with a specialist fare", () => {
+    it("pays the standard shortcut tip for Wrecking Crew and Drift Sensei", () => {
       const { sim } = world();
       const cab = join(sim, "a");
-      const fare = board(sim, cab, "nervous");
-      expect(driveFrom(sim, cab, START_X)).toEqual([]);
-      expect(fare.tips).toBe(0);
-    });
-  });
-
-  describe("with a thrill-seeker fare", () => {
-    it("pays double", () => {
-      const { sim } = world();
-      const cab = join(sim, "a");
-      board(sim, cab, "thrill");
+      board(sim, cab, "menace");
       const [tip] = driveFrom(sim, cab, START_X);
-      expect(tip?.amount).toBe(TIPS.shortcut.amount * 2);
+      expect(tip?.amount).toBe(TIPS.shortcut.amount);
     });
   });
 });

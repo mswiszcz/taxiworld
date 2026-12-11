@@ -70,14 +70,11 @@ import {
   postFirstDrive,
 } from "../app/api.ts";
 import {
-  addPendingNewPassenger,
-  consumePendingNewPassenger,
+  claimFirstPassengerPickup,
   loadColorblind,
   loadGps,
   loadGuideArrow,
   loadTouchLayout,
-  loadSeenPassengerIntros,
-  markPassengerIntroSeen,
   saveColorblind,
   saveGps,
   saveGuideArrow,
@@ -108,7 +105,7 @@ import {
   tipPanel,
 } from "../game/format.ts";
 import { inGameplay } from "../game/gameplay.ts";
-import { dropoffFollowUp, fareReadout, passengerLabel, scareToast } from "../game/passengerCopy.ts";
+import { dropoffFollowUp, fareReadout, passengerLabel } from "../game/passengerCopy.ts";
 import { fareQuote } from "../game/presentation.ts";
 import { ComboMeter } from "../game/tipStack.ts";
 import {
@@ -174,7 +171,6 @@ import {
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { Stage } from "../render/stage.ts";
 import { BoostTint } from "../ui/boostTint.ts";
-import { passengerIntroView, pendingPassengerIntros } from "../ui/passengerIntro.ts";
 import { BumpWatch, TrafficHits, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import { isElectricCar } from "../render/vfx/cabFx.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
@@ -388,7 +384,6 @@ export class Match {
   private rushMoodBlend = 0;
   private devRushOverride: number | undefined;
   private lastStreakTier: CabTier = "plain";
-  private passengerIntroContinue: (() => void) | undefined;
   private musicScene: MusicScene = "silent";
   private partyClockLow = false;
   private lastRemoteBump = -Infinity;
@@ -662,7 +657,6 @@ export class Match {
         Boolean(this.hud) &&
         !this.disposed &&
         !adBreakActive() &&
-        !this.passengerIntroContinue &&
         !(
           import.meta.env.DEV &&
           (Boolean(this.scene?.devFrozen) || Boolean(this.scene?.devCameraOwnsInput))
@@ -846,7 +840,6 @@ export class Match {
 
   dispose(): void {
     this.disposed = true;
-    this.passengerIntroContinue = undefined;
     cancelAnimationFrame(this.frame);
     platform.loadingStop();
     platform.gameplayStop();
@@ -1013,6 +1006,7 @@ export class Match {
       if (this.predictor) {
         this.predictor.setTraffic(traffic);
         this.predictor.setStopZone(stopZone);
+        this.predictor.setPassenger(snapshot.self.fare?.passenger ?? null);
         this.predictor.reconcile(server, snapshot.self.lastInputSeq, snapshot.self.effects);
       } else {
         this.predictor = new CarPredictor(
@@ -1023,6 +1017,7 @@ export class Match {
           this.mood,
         );
         this.predictor.setStopZone(stopZone);
+        this.predictor.setPassenger(snapshot.self.fare?.passenger ?? null);
         this.ownMorph?.reset(snapshot.self.effects.some((effect) => effect.kind === "juggernaut"));
         this.scene?.camera.reset();
         this.onDrivable?.();
@@ -1065,8 +1060,7 @@ export class Match {
     }
     if (self.timeLeft <= 0) return undefined;
     const radius =
-      PICKUP_RADIUS *
-      (this.spec?.perk?.id === "silentSneak" ? CAB_PERKS.silentSneakPickupFactor : 1);
+      PICKUP_RADIUS * (this.spec?.perk?.id === "kerbGlide" ? CAB_PERKS.kerbGlidePickupFactor : 1);
     const available = unheldCustomers(snapshot.customers, this.poachHolds, this.time);
     if (available.length === 0) return undefined;
     return (x, y) => available.some((c) => Math.hypot(c.x - x, c.y - y) <= radius);
@@ -1475,6 +1469,7 @@ export class Match {
     if (!mine) return;
     switch (event.kind) {
       case "pickup":
+        this.predictor?.setPassenger(event.passenger);
         this.passengerColor = PASSENGER_HEX[event.passenger];
         this.passengerName = nameFromSeed(event.customerId);
         this.announcePickup(event);
@@ -1534,6 +1529,7 @@ export class Match {
           durationMs: 2600,
         });
         const followUp = dropoffFollowUp(event, (index) => this.landmarkName(index));
+        if (event.stopsLeft === 0) this.predictor?.setPassenger(null);
         if (followUp.resetCombo) {
           this.comboAudio.reset();
           hud.resetCombo(false);
@@ -1553,20 +1549,29 @@ export class Match {
         buzz(BUZZ_LONG);
         return;
       }
-      case "scare":
-        hud.toast(scareToast(event.bonus, formatMoney), "bad");
-        this.show?.react(this.time, "scare", true, this.snapshot?.tick);
-        return;
-      case "sight":
+      case "wreck":
         hud.tip({
-          key: "sight",
-          title: (this.landmarkName(event.landmark) ?? "SIGHTSEEING").toUpperCase(),
+          key: "wreck",
+          title: "BOWLED!",
           value: `+${formatMoney(event.amount)}`,
+          combo: event.combo,
+        });
+        this.comboAudio.record(event.combo, this.time);
+        this.audio.sound.tipChime(event.combo);
+        this.show?.react(this.time, "wreck", true, this.snapshot?.tick);
+        return;
+      case "driftStack":
+        hud.tip({
+          key: "driftStack",
+          title: `DRIFT ×${event.stacks}!`,
+          value: `+${formatMoney(event.bonus)}`,
           combo: 0,
         });
-        this.show?.react(this.time, "sight", true, this.snapshot?.tick);
+        this.audio.sound.tipChime(event.stacks);
+        this.show?.react(this.time, "driftStack", true, this.snapshot?.tick);
         return;
       case "fareFailed":
+        this.predictor?.setPassenger(null);
         hud.toast("Too slow! Your customer bailed.", "bad");
         this.shatterCombo(hud);
         this.show?.cue("fail");
@@ -1729,38 +1734,6 @@ export class Match {
           shifts: shop.progress.shifts + 1,
         };
       }
-    }
-    const intros = pendingPassengerIntros(
-      event.tierBefore,
-      event.tierAfter,
-      loadSeenPassengerIntros(),
-    );
-    if (intros.length > 0) {
-      let idx = 0;
-      const showNext = () => {
-        if (this.disposed) return;
-        const kind = intros[idx++];
-        if (!kind) {
-          this.passengerIntroContinue = undefined;
-          this.presentResultsCard(hud, event, shop);
-          return;
-        }
-        markPassengerIntroSeen(kind);
-        addPendingNewPassenger(kind);
-        if (idx === 1) {
-          music.sting("goodResult");
-          this.audio.sound.cheer();
-        }
-        this.passengerIntroContinue = showNext;
-        const view = passengerIntroView(kind, {
-          index: idx - 1,
-          total: intros.length,
-          onContinue: showNext,
-        });
-        hud.modal.show(view.card, view.focus, view.dispose);
-      };
-      showNext();
-      return;
     }
     this.presentResultsCard(hud, event, shop);
   }
@@ -2025,7 +1998,7 @@ export class Match {
     const dest = this.dropoffs[destIndex] ?? from;
     const quote = fareQuote(from, dest, event.passenger);
     const destName = landmark?.name ?? "the destination";
-    const freshUnlock = consumePendingNewPassenger(event.passenger);
+    const freshUnlock = claimFirstPassengerPickup(event.passenger);
     const label = passengerLabel(event.passenger);
     const tag = freshUnlock ? (label ? `NEW! ${label}` : "NEW!") : label;
     const pitch = freshUnlock ? PASSENGERS[event.passenger].pitch : "";
@@ -2325,10 +2298,6 @@ export class Match {
   private runCommand(command: Action): void {
     const hud = this.hud;
     if (!hud) return;
-    if (this.passengerIntroContinue) {
-      if (command === "startShift" || command === "menu") this.passengerIntroContinue();
-      return;
-    }
     if (command === "menu" && this.quickChat?.open) {
       this.quickChat.close();
       return;

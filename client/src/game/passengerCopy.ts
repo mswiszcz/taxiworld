@@ -60,11 +60,11 @@ export function fareReadout(
     case "regular":
       base = undefined;
       break;
-    case "nervous":
-      base = `Calm bonus ${money(fare.bonus)}`;
+    case "menace":
+      base = fare.bonus > 0 ? `Wrecking +${money(fare.bonus)}` : PASSENGERS.menace.pitch;
       break;
-    case "tourist":
-      base = `Sightseeing ${money(fare.bonus)}`;
+    case "drifter":
+      base = fare.bonus > 0 ? `Drift bonus +${money(fare.bonus)}` : PASSENGERS.drifter.pitch;
       break;
     case "group":
       base = groupReadout(fare.stopsLeft);
@@ -78,23 +78,10 @@ export function fareReadout(
   return base ? `${base} · ${suffix}` : suffix;
 }
 
-export function scareToast(bonus: number, money: (amount: number) => string): string {
-  if (bonus > 0) return `Careful! Calm bonus down to ${money(bonus)}.`;
-  return "Your passenger is rattled. Calm bonus gone.";
-}
-
-export function sightToast(
-  amount: number,
-  landmark: string,
-  money: (amount: number) => string,
-): string {
-  return `Sightseeing +${money(amount)}: ${landmark}`;
-}
-
 const BONUS_LABELS: Partial<Record<PassengerKind, string>> = {
-  nervous: "Smooth ride",
-  tourist: "Sightseeing",
   group: "Group bonus",
+  menace: "Wrecking bonus",
+  drifter: "Drift bonus",
 };
 
 export function bonusLabel(passenger: PassengerKind): string | undefined {

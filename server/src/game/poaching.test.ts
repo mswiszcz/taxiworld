@@ -4,7 +4,6 @@ import {
   CARS,
   CAR_WIDTH_SHARE,
   KAIJU_RADIUS_FACTOR,
-  NERVOUS,
   POACH,
   PICKUP_RADIUS,
   TICK_DT,
@@ -12,7 +11,6 @@ import {
   TIPS,
   VIP,
   addEffect,
-  baseFare,
   type GameEvent,
 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
@@ -313,7 +311,7 @@ describe("poaching", () => {
   });
 
   describe("when the passenger transfers via instant yoink", () => {
-    function yoink(passenger: "nervous" | "impatient" | "group", later: Leg[] = []) {
+    function yoink(passenger: "drifter" | "impatient" | "group", later: Leg[] = []) {
       const setup = duel();
       Object.assign(setup.fare, { passenger, later, stops: 1 + later.length, bonus: 0.5 });
       setup.victim.money = 50;
@@ -332,11 +330,11 @@ describe("poaching", () => {
       expect(attacker.fare).toMatchObject({ passenger: "group", stops: 2, later: [leg] });
     });
 
-    it("calms a nervous rider afresh", () => {
-      const { attacker, fare } = yoink("nervous");
+    it("resets bonus afresh when yoinking a drifter", () => {
+      const { attacker } = yoink("drifter");
       expect(attacker.fare).toMatchObject({
-        passenger: "nervous",
-        bonus: Math.round(baseFare(fare.distance) * NERVOUS.calmShare * 100) / 100,
+        passenger: "drifter",
+        bonus: 0,
       });
     });
 
@@ -429,10 +427,10 @@ describe("poaching", () => {
     });
   });
 
-  describe("when the attacker carries a thrill-seeker", () => {
+  describe("when the attacker carries a non-VIP rider", () => {
     it("pays the plain poach tip", () => {
       const { sim, attacker, victim } = vipDuel();
-      attacker.fare = { ...victim.fare!, passenger: "thrill" };
+      attacker.fare = { ...victim.fare!, passenger: "menace" };
       const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
       expect(poach!.tip).toBe(TIPS.poach.amount);
       expect(attacker.stats.tipMoney).toBe(TIPS.poach.amount);

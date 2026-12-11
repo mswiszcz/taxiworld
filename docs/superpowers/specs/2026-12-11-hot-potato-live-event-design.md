@@ -34,14 +34,14 @@ export type LiveEventCategory = "vipGathering" | "heist" | "hotPotato";
 
 ### Rebalanced `LIVE_EVENTS` Weights (Sum = 100)
 
-| Kind | Category | Weight | Title / Short | Landmarks |
-| ---- | -------- | ------ | ------------- | --------- |
-| `royalWedding` | `vipGathering` | 10 | Royal Wedding / `ROYAL WEDDING` | `westminster-abbey`, `st-martin-in-the-fields`, `st-paul-s-church` |
-| `diplomaticDelegation` | `vipGathering` | 10 | Diplomatic Delegation / `VIP DELEGATION` | `london-waterloo`, `downing-street`, `palace-of-westminster` |
-| `redCarpet` | `vipGathering` | 10 | Red Carpet Premiere / `RED CARPET` | `leicester-square`, `bfi-imax`, `national-theatre` |
-| `westEndGala` | `vipGathering` | 10 | West End Gala / `WEST END GALA` | `covent-garden-market`, `trafalgar-square`, `piccadilly-circus` |
-| `museumHeist` | `heist` | 30 | Museum Heist / `MUSEUM HEIST` | `national-gallery`, `royal-academy`, `london-transport-museum`, `burlington-arcade` |
-| `hotPotato` | `hotPotato` | 30 | Hot Potato / `HOT POTATO` | `trafalgar-square`, `piccadilly-circus`, `leicester-square`, `parliament-square`, `covent-garden-market` |
+| Kind                   | Category       | Weight | Title / Short                            | Landmarks                                                                                                |
+| ---------------------- | -------------- | ------ | ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `royalWedding`         | `vipGathering` | 10     | Royal Wedding / `ROYAL WEDDING`          | `westminster-abbey`, `st-martin-in-the-fields`, `st-paul-s-church`                                       |
+| `diplomaticDelegation` | `vipGathering` | 10     | Diplomatic Delegation / `VIP DELEGATION` | `london-waterloo`, `downing-street`, `palace-of-westminster`                                             |
+| `redCarpet`            | `vipGathering` | 10     | Red Carpet Premiere / `RED CARPET`       | `leicester-square`, `bfi-imax`, `national-theatre`                                                       |
+| `westEndGala`          | `vipGathering` | 10     | West End Gala / `WEST END GALA`          | `covent-garden-market`, `trafalgar-square`, `piccadilly-circus`                                          |
+| `museumHeist`          | `heist`        | 30     | Museum Heist / `MUSEUM HEIST`            | `national-gallery`, `royal-academy`, `london-transport-museum`, `burlington-arcade`                      |
+| `hotPotato`            | `hotPotato`    | 30     | Hot Potato / `HOT POTATO`                | `trafalgar-square`, `piccadilly-circus`, `leicester-square`, `parliament-square`, `covent-garden-market` |
 
 - `LIVE_EVENTS.hotPotato`:
   - `id: "hotPotato"`
@@ -140,7 +140,7 @@ botHotPotatoDelaySeconds: 6,
        Client displays a loud HUD banner (`"🔥 <Attacker> YOINKED THE HOT POTATO! JACKPOT £<jackpot>!"`) and plays a rising siren/tick audio cue.
 
 3. **Offensive Carrier Counterplay (Boost-Ram Shakedown):**
-   - While a cab holds `hotPotato` in its active seat and lands a valid boost-ram against a rival cab (that does *not* steal Hot Potato from them):
+   - While a cab holds `hotPotato` in its active seat and lands a valid boost-ram against a rival cab (that does _not_ steal Hot Potato from them):
      - The carrier **keeps** Hot Potato.
      - Pays an empowered shakedown: `LIVE_EVENT_CONFIG.hotPotatoCarrierShakedownMoney` (`£15`) + `POACH.shakedownCoins` (`5` Cab Coins), full nitro refill, and applies `LIVE_EVENT_CONFIG.hotPotatoCarrierShove` (`14 m/s`) lateral shove to the hit rival.
 

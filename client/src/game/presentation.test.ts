@@ -102,16 +102,27 @@ describe("dropoffBreakdown", () => {
     });
   });
 
-  describe("with a nervous passenger's calm bonus", () => {
-    it("shows the smooth ride row and keeps fare, tips and bonus equal to gross", () => {
+  describe("with a Drift Sensei or Wrecking Crew bonus", () => {
+    it("shows the Drift bonus row and keeps fare, tips and bonus equal to gross", () => {
       const breakdown = dropoffBreakdown(
-        dropoff({ earned: 20, passenger: "nervous", tips: 0, bonus: 6 }),
+        dropoff({ earned: 20, passenger: "drifter", tips: 0, bonus: 6 }),
       );
       expect(breakdown.rows).toEqual([
         { label: "Fare", amount: 14, unit: "money" },
-        { label: "Smooth ride", amount: 6, unit: "money" },
+        { label: "Drift bonus", amount: 6, unit: "money" },
       ]);
       expect(breakdown.rows.reduce((sum, row) => sum + row.amount, 0)).toBe(20);
+    });
+
+    it("shows the Wrecking bonus row for Wrecking Crew", () => {
+      const breakdown = dropoffBreakdown(
+        dropoff({ earned: 22, passenger: "menace", tips: 2, bonus: 6 }),
+      );
+      expect(breakdown.rows).toEqual([
+        { label: "Fare", amount: 14, unit: "money" },
+        { label: "Style tips", amount: 2, unit: "money" },
+        { label: "Wrecking bonus", amount: 6, unit: "money" },
+      ]);
     });
   });
 
@@ -126,10 +137,10 @@ describe("dropoffBreakdown", () => {
 
   describe("with a bonus larger than the gross", () => {
     it("clamps the bonus to what was earned", () => {
-      const breakdown = dropoffBreakdown(dropoff({ earned: 6, passenger: "nervous", bonus: 9 }));
+      const breakdown = dropoffBreakdown(dropoff({ earned: 6, passenger: "drifter", bonus: 9 }));
       expect(breakdown.rows).toEqual([
         { label: "Fare", amount: 0, unit: "money" },
-        { label: "Smooth ride", amount: 6, unit: "money" },
+        { label: "Drift bonus", amount: 6, unit: "money" },
       ]);
     });
   });

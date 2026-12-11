@@ -8,8 +8,8 @@ export type DrivingReactionKind =
   | "drift"
   | "shortcut"
   | "pinball"
-  | "scare"
-  | "sight"
+  | "wreck"
+  | "driftStack"
   | "spun"
   | "splash"
   | "poach";
@@ -624,18 +624,18 @@ export const REACTION_SPEECH: Readonly<
   pinball: {
     rider: ["Ricochet! My coins are rattling!", "Bounced right off — still on track!"],
   },
-  scare: {
+  wreck: {
     rider: [
-      "Easy on the bumps! My nerves!",
-      "Whoa! Watch my fragile nerves, driver!",
-      "Slow down, my cuppa's sloshing!",
+      "YES! Send that sedan into next week!",
+      "Bowling with traffic! Ten out of ten!",
+      "Bump 'em all, cabbie — my round!",
     ],
   },
-  sight: {
+  driftStack: {
     rider: [
-      "Ooh, grab a photo of that landmark!",
-      "Look out the window — iconic!",
-      "What a view! Putting that on a postcard!",
+      "Hold that angle! Pure Tokyo Drift in Zone 1!",
+      "Ooh, golden sparks — slide it again!",
+      "Sideways perfection! Bonus stacked!",
     ],
   },
   spun: {

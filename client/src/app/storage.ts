@@ -25,7 +25,6 @@ const GUIDE_ARROW_KEY = "taxiworld.guideArrow";
 const COLORBLIND_KEY = "taxiworld.colorblind";
 const GPS_KEY = "taxiworld.gps";
 const SEEN_PASSENGER_INTROS_KEY = "taxiworld.seenPassengerIntros";
-const NEW_PASSENGER_PICKUPS_KEY = "taxiworld.newPassengerPickups";
 const SOLO_INTRO_KEY = "taxiworld.soloIntroDone";
 const TOUCH_LAYOUT_KEY = "taxiworld:touchLayout";
 const STREAK_AUTO_SHOWN_KEY = "taxiworld.streakAutoShownDay";
@@ -180,29 +179,11 @@ function readPassengerList(key: string): PassengerKind[] {
   );
 }
 
-export function loadSeenPassengerIntros(): PassengerKind[] {
-  return readPassengerList(SEEN_PASSENGER_INTROS_KEY);
-}
-
-export function markPassengerIntroSeen(kind: PassengerKind): void {
-  const current = loadSeenPassengerIntros();
-  if (current.includes(kind)) return;
+export function claimFirstPassengerPickup(kind: PassengerKind): boolean {
+  if (kind === "regular") return false;
+  const current = readPassengerList(SEEN_PASSENGER_INTROS_KEY);
+  if (current.includes(kind)) return false;
   write(SEEN_PASSENGER_INTROS_KEY, [...current, kind]);
-}
-
-export function addPendingNewPassenger(kind: PassengerKind): void {
-  const current = readPassengerList(NEW_PASSENGER_PICKUPS_KEY);
-  if (current.includes(kind)) return;
-  write(NEW_PASSENGER_PICKUPS_KEY, [...current, kind]);
-}
-
-export function consumePendingNewPassenger(kind: PassengerKind): boolean {
-  const current = readPassengerList(NEW_PASSENGER_PICKUPS_KEY);
-  if (!current.includes(kind)) return false;
-  write(
-    NEW_PASSENGER_PICKUPS_KEY,
-    current.filter((entry) => entry !== kind),
-  );
   return true;
 }
 

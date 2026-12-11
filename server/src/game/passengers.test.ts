@@ -1,11 +1,13 @@
 import {
+  DRIFT_BOOST,
+  DRIFTER,
   GROUP,
-  NERVOUS,
+  MENACE,
   SPEED_BONUS,
   TICK_DT,
   TIPS,
-  TOURIST,
   baseFare,
+  hasEffect,
   type GameEvent,
   type PassengerKind,
   type Prop,
@@ -27,19 +29,11 @@ import type { Cab } from "./cab.ts";
 import type { Leg } from "./customers.ts";
 import { fareTimeLimit } from "./fareTime.ts";
 import { roundCents } from "./fares.ts";
-import { createCityRuntime, type Simulation } from "./simulation.ts";
+import { type Simulation } from "./simulation.ts";
 import { eventVisible } from "./snapshots.ts";
 
 const runtime = buildTestRuntime();
 const { landmarks } = buildTestCity();
-const ramp: Prop = {
-  kind: "ramp",
-  position: [-250, 200],
-  heading: 0,
-  length: 10,
-  width: 7,
-  height: 2.4,
-};
 const bin: Prop = { kind: "bin", position: [-250, 0], heading: 0 };
 
 function gap([ax, ay]: Vec2, [bx, by]: Vec2): number {
@@ -47,7 +41,6 @@ function gap([ax, ay]: Vec2, [bx, by]: Vec2): number {
 }
 
 function board(sim: Simulation, cab: Cab, passenger: PassengerKind, later: Leg[] = []) {
-  cab.rep = 4500;
   const customer = waitingCustomer(sim, cab.net);
   Object.assign(customer, { passenger, later });
   park(cab, [customer.position[0] + 3, customer.position[1]]);
@@ -59,19 +52,17 @@ function regularTimer(position: Vec2, destinationIndex: number): number {
   return fareTimeLimit(runtime.graph, position, runtime.dropoffs[destinationIndex]!);
 }
 
-function passBy(sim: Simulation, cab: Cab): GameEvent[] {
-  park(join(sim, "b"), [0, 3]);
-  park(cab, [-40, 0]);
-  cab.car.vx = 25;
-  send(sim, cab.profile.id, { throttle: 1 });
-  return run(sim, 2.5);
-}
-
-function otherLandmark(cab: Cab): number {
-  return 1 - cab.fare!.destinationIndex;
-}
-
 describe("passengers", () => {
+  describe("open availability", () => {
+    it("lets a T1 rookie with 0 rep see and pick up any passenger kind", () => {
+      const { sim } = setup();
+      const rookie = join(sim, "rookie");
+      expect(rookie.rep).toBe(0);
+      const { fare } = board(sim, rookie, "drifter");
+      expect(fare.passenger).toBe("drifter");
+    });
+  });
+
   describe("when in a hurry", () => {
     it("cuts the timer to 0.7", () => {
       const { sim } = setup();
@@ -97,270 +88,132 @@ describe("passengers", () => {
     });
   });
 
-  describe("with a thrill-seeker", () => {
-    it("doubles a tip everywhere", () => {
-      const { sim } = setup();
-      const cab = join(sim, "a");
-      const { fare } = board(sim, cab, "thrill");
-      const [tip] = ofKind(passBy(sim, cab), "tip");
-      const doubled = TIPS.nearMiss.amount * 2;
-      expect(tip).toMatchObject({ tip: "nearMiss", amount: doubled });
-      expect(fare.tips).toBe(doubled);
-      expect(cab.stats.tipMoney).toBe(doubled);
-      const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
-      expect(dropoff!.earned).toBe(
-        roundCents(baseFare(fare.distance) * (1 + SPEED_BONUS.speedy) + doubled),
-      );
-    });
-  });
-
-  describe("with a nervous passenger", () => {
-    function nervous(props: Prop[] = [], city = buildTestRuntime([], props)) {
+  describe("with Wrecking Crew", () => {
+    function menace(props: Prop[] = []) {
+      const city = buildTestRuntime([], props);
       const { sim } = setup({ city });
       const cab = join(sim, "a");
-      const { fare } = board(sim, cab, "nervous");
-      park(cab, [-200, -150]);
-      sim.step();
-      return { sim, cab, fare, full: roundCents(baseFare(fare.distance)) };
+      const { customer, fare } = board(sim, cab, "menace");
+      return { sim, cab, customer, fare };
     }
 
-    const quarter = (fare: { distance: number }) =>
-      roundCents(baseFare(fare.distance) * NERVOUS.scareShare);
-
-    it("stretches the timer to 1.2", () => {
-      const { sim } = setup();
-      const cab = join(sim, "a");
-      const { customer, fare } = board(sim, cab, "nervous");
+    it("stretches the timer to 1.1", () => {
+      const { customer, fare } = menace();
       const regular = regularTimer(customer.position, customer.destinationIndex);
-      expect(fare.timeLimit).toBeCloseTo(regular * 1.2);
+      expect(fare.timeLimit).toBeCloseTo(regular * 1.1);
     });
 
-    it("starts the calm bonus at the base fare", () => {
-      const { sim, cab, fare, full } = nervous();
-      expect(fare.bonus).toBe(full);
-      expect(sim.selfState(cab).fare).toMatchObject({ passenger: "nervous", bonus: full });
+    it("keeps combo on traffic hits, pays wreck bonus, refills nitro, and flings cars harder", () => {
+      const { sim, cab, fare } = menace();
+      cab.tips.pay("drift", sim.now);
+      cab.car.nitro = 0.2;
+      const trafficCar = sim.traffic.cars[0]!;
+      park(cab, [trafficCar.state.x - 1, trafficCar.state.y]);
+      cab.car.heading = 0;
+      cab.car.vx = 28;
+      const events = sim.step();
+      const wrecks = ofKind(events, "wreck");
+      expect(wrecks).toEqual([
+        {
+          kind: "wreck",
+          net: cab.net,
+          amount: MENACE.knockMoney,
+          bonus: MENACE.knockMoney,
+          combo: 2,
+        },
+      ]);
+      expect(fare.bonus).toBe(MENACE.knockMoney);
+      expect(cab.tips.currentCombo(sim.now)).toBe(2);
+      expect(cab.car.nitro).toBeCloseTo(0.2 + MENACE.knockNitroRefill, 2);
+      expect(Math.hypot(trafficCar.state.vx, trafficCar.state.vy)).toBeGreaterThan(15);
+
+      // Same traffic car stays on 1.0 s cooldown before paying again
+      park(cab, [trafficCar.state.x - 1, trafficCar.state.y]);
+      cab.car.vx = 28;
+      expect(ofKind(sim.step(), "wreck")).toEqual([]);
     });
 
-    it("pays no stunt tip", () => {
-      const { sim, cab } = nervous();
-      const quiet = setup();
-      const empty = join(quiet.sim, "a");
-      board(quiet.sim, empty, "regular");
-      empty.fare = null;
-      park(empty, [-200, -150]);
-      quiet.sim.step();
-      expect(ofKind(passBy(sim, cab), "tip")).toEqual([]);
-      passBy(quiet.sim, empty);
-      expect(cab.car.nitro).toBe(empty.car.nitro);
-      expect(cab.stats.tips).toBe(0);
-      expect(cab.tips.pay("drift", sim.now).combo).toBe(1);
-    });
-
-    it("pays no smash tip", () => {
-      const { sim, cab } = nervous([bin]);
+    it("pays 3x smash tips and adds wreck bonus at drop-off", () => {
+      const { sim, cab, fare } = menace([bin]);
       park(cab, [-280, 0]);
       cab.car.vx = 20;
       send(sim, cab.profile.id, { throttle: 1 });
       const events = run(sim, 2);
-      expect(ofKind(events, "propBroken")).toHaveLength(1);
-      expect(ofKind(events, "tip")).toEqual([]);
-      expect(cab.tips.pay("drift", sim.now).combo).toBe(1);
-    });
+      const smashTips = ofKind(events, "tip").filter((t) => t.tip === "smash");
+      expect(smashTips).toHaveLength(1);
+      expect(smashTips[0]!.amount).toBe(roundCents(TIPS.smash.amount * MENACE.smashTipMultiplier));
 
-    describe("when scared", () => {
-      function walled() {
-        const city = buildTestCity();
-        city.buildings = [
-          {
-            height: 20,
-            base: 0,
-            footprint: [
-              [20, -120],
-              [60, -120],
-              [60, -80],
-              [20, -80],
-            ],
-          },
-        ];
-        return { ...createCityRuntime("london", city), hotspots: [] };
-      }
-
-      const sources: [string, () => { sim: Simulation; cab: Cab; events: () => GameEvent[] }][] = [
-        [
-          "traffic",
-          () => {
-            const setup = nervous();
-            return {
-              ...setup,
-              events: () => {
-                const { state } = setup.sim.traffic.cars[0]!;
-                park(setup.cab, [state.x, state.y]);
-                return setup.sim.step();
-              },
-            };
-          },
-        ],
-        [
-          "a wall",
-          () => {
-            const setup = nervous([], walled());
-            return {
-              ...setup,
-              events: () => {
-                park(setup.cab, [10, -100]);
-                setup.cab.car.vx = 20;
-                return run(setup.sim, 1);
-              },
-            };
-          },
-        ],
-        [
-          "a splash",
-          () => {
-            const setup = nervous();
-            return {
-              ...setup,
-              events: () => {
-                park(setup.cab, [150, 150]);
-                return setup.sim.step();
-              },
-            };
-          },
-        ],
-        [
-          "a long landing",
-          () => {
-            const setup = nervous([ramp]);
-            return {
-              ...setup,
-              events: () => {
-                park(setup.cab, [-300, 200]);
-                setup.cab.car.vx = 30;
-                send(setup.sim, setup.cab.profile.id, { throttle: 1 });
-                return run(setup.sim, 3);
-              },
-            };
-          },
-        ],
-      ];
-
-      it.each(sources)("loses a quarter to %s", (_, scene) => {
-        const { cab, events } = scene();
-        const full = cab.fare!.bonus;
-        const scares = ofKind(events(), "scare");
-        const left = roundCents(full - quarter(cab.fare!));
-        expect(scares).toEqual([{ kind: "scare", net: cab.net, bonus: left }]);
-        expect(cab.fare!.bonus).toBe(left);
-      });
-
-      it("does not scare when another cab bumps you", () => {
-        const { sim, cab, fare, full } = nervous();
-        park(join(sim, "b"), [cab.car.x + 3, cab.car.y]);
-        const events = sim.step();
-        expect(ofKind(events, "scare")).toEqual([]);
-        expect(fare.bonus).toBe(full);
-      });
-
-      it("counts two scares within 1.5 s once", () => {
-        const { sim, cab, full, fare } = nervous();
-        const splash = () => {
-          park(cab, [150, 150]);
-          return sim.step();
-        };
-        const events = [...splash(), ...run(sim, 0.5), ...splash()];
-        expect(ofKind(events, "scare")).toHaveLength(1);
-        run(sim, NERVOUS.scareCooldownSeconds);
-        expect(ofKind(splash(), "scare")).toHaveLength(1);
-        expect(fare.bonus).toBe(roundCents(roundCents(full - quarter(fare)) - quarter(fare)));
-      });
-
-      it("floors the bonus at 0 and goes quiet", () => {
-        const { sim, cab, fare } = nervous();
-        fare.bonus = 0.01;
-        park(cab, [150, 150]);
-        expect(ofKind(sim.step(), "scare")).toEqual([{ kind: "scare", net: cab.net, bonus: 0 }]);
-        run(sim, NERVOUS.scareCooldownSeconds);
-        park(cab, [150, 150]);
-        expect(ofKind(sim.step(), "scare")).toEqual([]);
-      });
-    });
-
-    it("pays double for a clean ride", () => {
-      const { sim, cab, fare, full } = nervous();
+      fare.bonus = 6;
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
       expect(dropoff).toMatchObject({
-        passenger: "nervous",
-        earned: roundCents(baseFare(fare.distance) * (1 + SPEED_BONUS.speedy) + full),
-        bonus: full,
+        passenger: "menace",
+        bonus: 6,
+        earned: roundCents(baseFare(fare.distance) * (1 + SPEED_BONUS.speedy) + fare.tips + 6),
       });
     });
   });
 
-  describe("with a tourist", () => {
-    function tourist() {
+  describe("with Drift Sensei", () => {
+    it("stretches the timer to 1.1 and stacks +20% fare on each drift mini-turbo release", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
-      const { fare, customer } = board(sim, cab, "tourist");
-      return { sim, cab, fare, customer };
-    }
-
-    function visit(sim: Simulation, cab: Cab, landmark: number, vx = 0): GameEvent[] {
-      const [x, y] = landmarks[landmark]!.position;
-      park(cab, [x + TOURIST.sightRadius - 5, y]);
-      cab.car.vx = vx;
-      return sim.step();
-    }
-
-    it("stretches the timer to 1.6", () => {
-      const { customer, fare } = tourist();
+      const { customer, fare } = board(sim, cab, "drifter");
       const regular = regularTimer(customer.position, customer.destinationIndex);
-      expect(fare.timeLimit).toBeCloseTo(regular * 1.6);
-    });
+      expect(fare.timeLimit).toBeCloseTo(regular * 1.1);
 
-    it("pays a landmark passed once", () => {
-      const { sim, cab, fare } = tourist();
-      const other = otherLandmark(cab);
-      expect(ofKind(visit(sim, cab, other), "sight")).toEqual([
-        { kind: "sight", net: cab.net, landmark: other, amount: TOURIST.sightTip, bonus: 4 },
+      park(cab, [-200, -150]);
+      cab.car.heading = 0;
+      cab.car.vx = 28;
+      send(sim, cab.profile.id, { throttle: 1, steer: 0.45, handbrake: true });
+      run(sim, 1.0);
+      expect(cab.car.driftCharge).toBeGreaterThanOrEqual(DRIFT_BOOST.tier1Seconds);
+      // Releases drift and triggers Tier-1 mini-turbo
+      send(sim, cab.profile.id, { throttle: 1, steer: 0, handbrake: false });
+      const releaseEvents = run(sim, 1.0);
+      const stacks = ofKind(releaseEvents, "driftStack");
+      expect(stacks).toEqual([
+        {
+          kind: "driftStack",
+          net: cab.net,
+          stacks: 1,
+          bonus: roundCents(baseFare(fare.distance) * DRIFTER.fareBonusPerRelease),
+        },
       ]);
-      expect(ofKind(visit(sim, cab, other), "sight")).toEqual([]);
-      expect(fare.bonus).toBe(TOURIST.sightTip);
-    });
 
-    it("never pays the destination", () => {
-      const { sim, cab } = tourist();
-      expect(ofKind(visit(sim, cab, cab.fare!.destinationIndex, 10), "sight")).toEqual([]);
-    });
-
-    it("skips a landmark in view at pickup", () => {
-      const { sim } = setup();
-      const cab = join(sim, "a");
-      const customer = waitingCustomer(sim, cab.net);
-      const other = 1 - customer.destinationIndex;
-      const [x, y] = landmarks[other]!.position;
-      customer.position = [x + 20, y];
-      const { events } = board(sim, cab, "tourist");
-      expect(cab.fare!.seen.has(other)).toBe(true);
-      expect([...events, ...visit(sim, cab, other)].filter((e) => e.kind === "sight")).toEqual([]);
-    });
-
-    it("pays sightseeing at the drop-off", () => {
-      const { sim, cab, fare } = tourist();
-      visit(sim, cab, otherLandmark(cab));
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
       expect(dropoff).toMatchObject({
-        earned: roundCents(baseFare(fare.distance) * (1 + SPEED_BONUS.speedy) + TOURIST.sightTip),
-        bonus: TOURIST.sightTip,
+        passenger: "drifter",
+        bonus: stacks[0]!.bonus,
       });
     });
 
-    it("loses sightseeing on a failed fare", () => {
-      const { sim, cab, fare } = tourist();
-      visit(sim, cab, otherLandmark(cab));
-      fare.timeLeft = TICK_DT / 2;
+    it("applies rear-spark soapy slip to a rival cab within 6 m behind", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      const rival = join(sim, "b");
+      board(sim, cab, "drifter");
+
       park(cab, [-200, -150]);
-      expect(ofKind(sim.step(), "fareFailed")).toHaveLength(1);
-      expect(cab.money).toBe(0);
+      cab.car.heading = 0;
+      cab.car.vx = 28;
+      send(sim, cab.profile.id, { throttle: 1, steer: 0.45, handbrake: true });
+      run(sim, 1.0);
+      expect(cab.car.driftCharge).toBeGreaterThanOrEqual(DRIFT_BOOST.tier1Seconds);
+      send(sim, cab.profile.id, { throttle: 1, steer: 0, handbrake: false });
+      let sparked = false;
+      for (let i = 0; i < 40; i++) {
+        park(rival, [
+          cab.car.x - Math.cos(cab.car.heading) * 3,
+          cab.car.y - Math.sin(cab.car.heading) * 3,
+        ]);
+        const events = sim.step();
+        if (ofKind(events, "driftStack").length > 0) {
+          sparked = true;
+          break;
+        }
+      }
+      expect(sparked).toBe(true);
+      expect(hasEffect(rival.effects, "soapy")).toBe(true);
     });
   });
 
@@ -474,8 +327,8 @@ describe("passengers", () => {
     }
 
     it.each([
-      { kind: "scare", net: 0, bonus: 1 },
-      { kind: "sight", net: 0, landmark: 0, amount: 4, bonus: 4 },
+      { kind: "wreck", net: 0, amount: 3, bonus: 3, combo: 1 },
+      { kind: "driftStack", net: 0, stacks: 1, bonus: 3 },
     ] as const)("keeps $kind to its own player", (template) => {
       const { sim, a, b } = pair();
       const event = { ...template, net: a.net };

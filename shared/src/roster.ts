@@ -1,6 +1,6 @@
 export const CAB_PERK_IDS = [
-  "silentSneak",
-  "sightseer",
+  "kerbGlide",
+  "comboCaddy",
   "alleyRat",
   "showOff",
   "jingleMagnet",
@@ -17,9 +17,10 @@ export interface CabPerk {
 }
 
 export const CAB_PERKS = {
-  silentSneakPickupFactor: 1.4,
-  sightseerStreakFactor: 1.3,
-  sightseerSightMultiplier: 2,
+  kerbGlidePickupFactor: 1.4,
+  kerbGlideSpeedBonusExtra: 0.2,
+  comboCaddyStreakFactor: 1.3,
+  comboCaddyWindowBonus: 1.5,
   alleyRatShortcutMultiplier: 2,
   showOffTipMultiplier: 1.25,
   jingleMagnetCoinFactor: 1.6,
@@ -139,7 +140,7 @@ export const CARS: Record<CarId, CarSpec> = {
   float: {
     id: "float",
     name: "Dawn Float",
-    tagline: "Whisper-quiet launch, soothes nervous fares.",
+    tagline: "Whisper-quiet launch with generous kerb reach.",
     color: "#ffd22e",
     price: 240,
     maxSpeed: 41.4,
@@ -153,9 +154,9 @@ export const CARS: Record<CarId, CarSpec> = {
     radius: 2,
     nitroThrust: 9.2,
     perk: {
-      id: "silentSneak",
-      name: "Silent Sneak",
-      description: "Nervous passengers never scare + 1.4× pickup radius.",
+      id: "kerbGlide",
+      name: "Kerb Glide",
+      description: "1.4× pickup radius + +20% bigger Speed Bonus on fast drop-offs.",
     },
   },
   cart: {
@@ -175,9 +176,9 @@ export const CARS: Record<CarId, CarSpec> = {
     radius: 1.75,
     nitroThrust: 9.4,
     perk: {
-      id: "sightseer",
-      name: "Sightseer",
-      description: "2× tourist landmark sight tips + 30% bigger streak bonus.",
+      id: "comboCaddy",
+      name: "Combo Caddy",
+      description: "+30% bigger streak bonus + 1.5 s longer combo window.",
     },
   },
   tuktuk: {

@@ -34,11 +34,10 @@ export function minimapColors(colorblind: boolean): MinimapPalette {
 export const COLORBLIND_PASSENGER_HEX: Readonly<Record<PassengerKind, string>> = {
   regular: "#38bdf8",
   impatient: "#ff5a8a",
-  thrill: "#ff9f1c",
-  nervous: "#e0f2fe",
-  group: "#c084fc",
-  tourist: "#2dd4bf",
   vip: "#ffd60a",
+  group: "#c084fc",
+  menace: "#fb923c",
+  drifter: "#2dd4bf",
 };
 
 export function passengerDotColor(

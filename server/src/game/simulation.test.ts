@@ -19,7 +19,6 @@ import {
   RUSH_HOUR,
   SPEED_BONUS,
   SURGE,
-  TOURIST,
   RECONNECT_GRACE_SECONDS,
   SPLASH_PENALTY_SECONDS,
   TICK_DT,
@@ -495,6 +494,7 @@ describe("Simulation", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
       const customer = waitingCustomer(sim);
+      customer.passenger = "regular";
       park(cab, [customer.position[0] - 2, customer.position[1]]);
       cab.car.vx = 6;
       send(sim, cab.profile.id, { handbrake: true });
@@ -997,20 +997,16 @@ describe("Simulation", () => {
       expect(cab.stats).toMatchObject({ tips: 0, tipMoney: 0 });
     });
 
-    it("refills on a shave with a nervous fare", () => {
+    it("refills on a shave with a specialist fare", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
-      cab.rep = 4500;
-      waitingCustomer(sim, cab.net).passenger = "nervous";
+      waitingCustomer(sim, cab.net).passenger = "drifter";
       carrying(sim, cab);
       cab.car.nitro = 0.2;
-      const money = cab.money;
       const { hit, gain, events } = closeShave(sim, cab);
       expect(hit).toBe(true);
       expect(gain).toBeCloseTo(NITRO.styleRefill, 2);
-      expect(ofKind(events, "tip")).toEqual([]);
-      expect(cab.money).toBe(money);
-      expect(cab.stats).toMatchObject({ tips: 0, tipMoney: 0 });
+      expect(ofKind(events, "tip")).toHaveLength(1);
     });
 
     it("refills once for a paying fare", () => {
@@ -1097,17 +1093,17 @@ describe("Simulation", () => {
       });
     });
 
-    it("leaves nitro alone on a sight tip", () => {
+    it("refills on a wreck event with Wrecking Crew", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
-      cab.rep = 4500;
-      waitingCustomer(sim, cab.net).passenger = "tourist";
+      waitingCustomer(sim, cab.net).passenger = "menace";
       carrying(sim, cab);
-      const landmark = buildTestCity().landmarks[1 - cab.fare!.destinationIndex]!;
+      const trafficCar = sim.traffic.cars[0]!;
       cab.car.nitro = 0.2;
-      park(cab, [landmark.position[0] + TOURIST.sightRadius - 5, landmark.position[1]]);
-      expect(ofKind(sim.step(), "sight")).toHaveLength(1);
-      expect(cab.car.nitro).toBeCloseTo(0.2, 2);
+      park(cab, [trafficCar.state.x - 1, trafficCar.state.y]);
+      cab.car.vx = 28;
+      expect(ofKind(sim.step(), "wreck")).toHaveLength(1);
+      expect(cab.car.nitro).toBeGreaterThan(0.25);
     });
 
     it("never refills nitro above full", () => {
@@ -1400,39 +1396,30 @@ describe("createCityRuntime", () => {
     expect(createCityRuntime("london", city).data.roads.at(-1)!.bridge).toBe(false);
   });
 
-  describe("passenger rank gating", () => {
-    it("hides out-of-tier waiting customers from snapshots and blocks pickup for Tier 1", () => {
+  describe("open passenger availability", () => {
+    it("lets Tier 1 rookies see and pick up every passenger type in public waves", () => {
       const { sim } = setup();
       const rookie = join(sim, "rookie", { rep: 0 });
-      const legend = join(sim, "legend", { rep: 4500 });
       const customer = sim.customers.all.find((c) => !c.carried)!;
-      customer.passenger = "thrill";
+      customer.passenger = "drifter";
       park(rookie, [customer.position[0] + 2, customer.position[1]]);
-      park(legend, [1000, 1000]);
-      const frame = sim.step();
-      expect(rookie.fare).toBeNull();
-      expect(ofKind(frame, "pickup")).toEqual([]);
-      expect(new SnapshotFrame(sim).messageFor(rookie).u.map(([id]) => id)).not.toContain(
-        customer.id,
-      );
-      rookie.rep = 250;
       expect(new SnapshotFrame(sim).messageFor(rookie).u.map(([id]) => id)).toContain(customer.id);
       sim.step();
-      expect(rookie.fare?.passenger).toBe("thrill");
+      expect(rookie.fare?.passenger).toBe("drifter");
     });
 
-    it("unlocks all 7 passenger types in private parties regardless of rep", () => {
+    it("unlocks all passenger types in private parties regardless of rep", () => {
       const { sim } = setup({
         party: { roundSeconds: 60, hardCapSeconds: 90, countdownSeconds: 0, sharedClock: false },
       });
       const rookie = join(sim, "rookie", { rep: 0 });
       sim.startRound(["rookie"]);
       const customer = sim.customers.all.find((c) => !c.carried)!;
-      customer.passenger = "nervous";
+      customer.passenger = "menace";
       park(rookie, [customer.position[0] + 2, customer.position[1]]);
       expect(new SnapshotFrame(sim).messageFor(rookie).u.map(([id]) => id)).toContain(customer.id);
       sim.step();
-      expect(rookie.fare?.passenger).toBe("nervous");
+      expect(rookie.fare?.passenger).toBe("menace");
     });
   });
 
@@ -1559,18 +1546,43 @@ describe("createCityRuntime", () => {
   });
 
   describe("R1-02 cab signature perks", () => {
-    it("Dawn Float (silentSneak): prevents nervous scares and expands pickup radius 1.4x", () => {
+    it("Dawn Float (kerbGlide): expands pickup radius 1.4x and adds +20% Speed Bonus", () => {
       const { sim } = setup();
-      const cab = join(sim, "a", { car: "float", rep: 4500 });
+      const cab = join(sim, "a", { car: "float" });
       const customer = waitingCustomer(sim, cab.net);
-      customer.passenger = "nervous";
       park(cab, [customer.position[0] + PICKUP_RADIUS + 1.5, customer.position[1]]);
       expect(ofKind(sim.step(), "pickup")).toHaveLength(1);
 
-      const bonusBefore = cab.fare!.bonus;
-      park(cab, [-200, -150]);
-      expect(ofKind(sim.step(), "scare")).toEqual([]);
-      expect(cab.fare!.bonus).toBe(bonusBefore);
+      const fare = cab.fare!;
+      const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
+      expect(dropoff).toMatchObject({
+        speedBonus: SPEED_BONUS.speedy + CAB_PERKS.kerbGlideSpeedBonusExtra,
+        earned:
+          Math.round(
+            baseFare(fare.distance) *
+              (1 + SPEED_BONUS.speedy + CAB_PERKS.kerbGlideSpeedBonusExtra) *
+              100,
+          ) / 100,
+      });
+    });
+
+    it("Hyde Park Cart (comboCaddy): extends combo window by 1.5 s and boosts streak bonus", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a", { car: "cart" });
+      cab.streak = 2;
+      cab.tips.pay("drift", sim.now);
+      run(sim, 5.8);
+      expect(cab.tips.currentCombo(sim.now)).toBe(1);
+
+      const fare = carrying(sim, cab);
+      const expectedStreak = Math.round(0.15 * CAB_PERKS.comboCaddyStreakFactor * 100) / 100;
+      const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
+      expect(dropoff).toMatchObject({
+        streakBonus: expectedStreak,
+        earned:
+          Math.round(baseFare(fare.distance) * (1 + expectedStreak + SPEED_BONUS.speedy) * 100) /
+          100,
+      });
     });
 
     it("Brick Lane Tuk-Tuk (alleyRat): pays 2x Shortcut tips", () => {
@@ -1868,8 +1880,9 @@ describe("createCityRuntime", () => {
         bonus: 0,
         later: [],
         stops: 1,
-        lastScareAt: -10,
-        seen: new Set(),
+        driftStacks: 0,
+        knockedTraffic: new Map(),
+        lastDriftSparkAt: new Map(),
         surge: false,
         dropoffShieldTriggered: false,
         dropoffShieldUntil: 0,

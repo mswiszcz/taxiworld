@@ -8,6 +8,7 @@ import {
   TICK_RATE,
   VERTICAL_CLEARANCE,
   applyEffects,
+  applyPassengerPhysics,
   createCarState,
   encodeHeights,
   stepCar,
@@ -734,5 +735,27 @@ describe("CarPredictor wave 1 superpowers", () => {
     expect(predictor.state.x).toBeCloseTo(server.x, 4);
     expect(predictor.state.vx).toBeCloseTo(server.vx, 4);
     expect(predictor.state.vx).toBe(0);
+  });
+
+  it("matches server Drift Sensei physics when setPassenger('drifter') is active", () => {
+    const cityWorld = new CollisionWorld({
+      bounds: { minX: -500, minY: -500, maxX: 500, maxY: 500 },
+      buildings: [],
+      areas: [],
+      roads: [],
+    });
+    const start = { ...createCarState([0, 0], 0, cityWorld), vx: 25 };
+    const server = { ...start };
+    const predictor = new CarPredictor(spec, cityWorld, snapshotOf(start));
+    predictor.setPassenger("drifter");
+    const drift = input({ throttle: 1, steer: 1, handbrake: true });
+    for (let seq = 1; seq <= 25; seq++) {
+      predictor.applyInput(seq, drift);
+      const driven = applyPassengerPhysics(spec, drift, "drifter");
+      stepCar(server, driven.input, driven.spec, cityWorld, TICK_DT);
+    }
+    expect(predictor.state.x).toBeCloseTo(server.x, 4);
+    expect(predictor.state.y).toBeCloseTo(server.y, 4);
+    expect(predictor.state.driftCharge).toBeCloseTo(server.driftCharge, 4);
   });
 });

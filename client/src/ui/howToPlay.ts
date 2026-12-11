@@ -8,7 +8,6 @@ import {
   LICENCE_GRADES,
   PASSENGERS,
   PASSENGER_KINDS,
-  PASSENGER_UNLOCK_TIER,
   PICKUP_RADIUS,
   POACH,
   PUBLIC_ROUND,
@@ -17,8 +16,6 @@ import {
   SPLASH_PENALTY_SECONDS,
   TIPS,
   WALLET,
-  isPassengerUnlocked,
-  tierSpec,
   type GarageTier,
 } from "@taxiworld/shared";
 import { NORMAL_FRACTION, SPEEDY_FRACTION } from "../game/fare.ts";
@@ -39,7 +36,7 @@ function percent(fraction: number): string {
   return `${Math.round(fraction * 100)} %`;
 }
 
-export function howToPlay(tier?: GarageTier): HTMLElement {
+export function howToPlay(_tier?: GarageTier): HTMLElement {
   const touch = isTouchMode();
   const key = (desktop: string, tap: string) => (touch ? tap : desktop);
   const stuntTips = Object.entries(TIPS)
@@ -74,14 +71,7 @@ export function howToPlay(tier?: GarageTier): HTMLElement {
       "A badge above a customer shows what kind of passenger they are, and their colour matches that kind.",
       ...PASSENGER_KINDS.filter((kind) => kind !== "regular").map((kind) => {
         const { label, pitch } = PASSENGERS[kind];
-        const unlockTier = PASSENGER_UNLOCK_TIER[kind];
-        const badge =
-          tier !== undefined && !isPassengerUnlocked(kind, tier)
-            ? ` (Unlocks at ${tierSpec(unlockTier).badge} · ${tierSpec(unlockTier).name})`
-            : unlockTier > 1
-              ? ` (${tierSpec(unlockTier).badge} · ${tierSpec(unlockTier).name})`
-              : "";
-        return `${label}: ${pitch.replace(/\.$/, "")}.${badge}`;
+        return `${label}: ${pitch.replace(/\.$/, "")}.`;
       }),
     ),
     section(

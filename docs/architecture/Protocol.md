@@ -128,7 +128,7 @@ interface SelfState {
     timeLimit;
     tips;
     passenger; // PassengerKind
-    bonus; // calm bonus left (nervous), sightseeing money so far (tourist), else 0
+    bonus; // Wrecking Crew bonus, Drift Sensei stack bonus, else 0
     stopsLeft; // drop-offs after this one (group only)
   };
   queued?: { destination: number; passenger: PassengerKind; stops: number }[]; // back-seat poached queue (omitted when empty)
@@ -163,7 +163,7 @@ London, 100 humans driving randomly + 20 bots + 40 traffic, 84 customers, 68 par
 
 ## Events
 
-All events carry `net`, the cab they are about. Clients receive their own events, `joined`/`left`/`propBroken`/`propRestored` for everyone, and other events only when that cab (or the poach victim) is within 250 m. `shiftOver`, `scare` and `sight` are the exceptions: they go only to the cab they are about, never to others (`eventVisible` in `server/src/game/snapshots.ts`). `shiftOver` can carry an ad-bonus token, so it must not reach rivals.
+All events carry `net`, the cab they are about. Clients receive their own events, `joined`/`left`/`propBroken`/`propRestored` for everyone, and other events only when that cab (or the poach victim) is within 250 m. `shiftOver`, `wreck` and `driftStack` are the exceptions: they go only to the cab they are about, never to others (`eventVisible` in `server/src/game/snapshots.ts`). `shiftOver` can carry an ad-bonus token, so it must not reach rivals.
 
 | `kind`          | Extra fields                                                                                                                                                                                                                                                           |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -171,8 +171,8 @@ All events carry `net`, the cab they are about. Clients receive their own events
 | `dropoff`       | `rating`, `earned`, `timeBonus`, `passenger`, `tips`, `bonus`, `stopsLeft`, `next` (landmark index of the next drop-off, or null), `landmark` (index of the landmark delivered to), `comboMult?`, `streakBonus?`, `speedBonus?`, `rushHour?`, `surge?`, `megaSurge?`   |
 | `fareFailed`    | –                                                                                                                                                                                                                                                                      |
 | `tip`           | `tip` (`drift` \| `nearMiss` \| `air` \| `smash` \| `shortcut` \| `pinball`), `amount`, `combo`, `shortcut?` (the `Shortcut.id` of the run, set only on `shortcut` tips; the client looks up its name in the city data) — the Poach tip arrives in `poach.tip` instead |
-| `scare`         | `bonus` (calm bonus left)                                                                                                                                                                                                                                              |
-| `sight`         | `landmark` (index), `amount` (sightseeing tip paid), `bonus` (sightseeing money so far)                                                                                                                                                                                |
+| `wreck`         | `amount` (`£3`), `bonus` (wreck bonus so far), `combo`                                                                                                                                                                                                                 |
+| `driftStack`    | `stacks` (`1..5`), `bonus` (drift stack bonus so far)                                                                                                                                                                                                                  |
 | `splash`        | –                                                                                                                                                                                                                                                                      |
 | `poach`         | `victim`, `customerId`, `tip`, `bounty`, `cause` (`ram` \| `shockwave`), `instant?`, `queued?`, `revenge?`                                                                                                                                                             |
 | `shakedown`     | `victim`, `money`, `coins` — boost-only takedown on a regular cab: the victim keeps its passenger, tips, combo and streak; the attacker gains the money and Cab Coins                                                                                                  |
