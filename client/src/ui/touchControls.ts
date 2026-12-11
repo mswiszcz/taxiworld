@@ -48,6 +48,7 @@ export class TouchControls {
   private readonly portrait = window.matchMedia("(orientation: portrait)");
   private itemShown: ItemId | null | undefined;
   private nitroReady: boolean | undefined;
+  private airborneShown: boolean | undefined;
   private bashKey = "";
 
   constructor(
@@ -160,6 +161,17 @@ export class TouchControls {
     if (!nitro) return;
     nitro.classList.toggle("is-disabled", !ready);
     nitro.setAttribute("aria-disabled", String(!ready));
+  }
+
+  setAirborne(airborne: boolean): void {
+    if (airborne === this.airborneShown) return;
+    this.airborneShown = airborne;
+    const drift = this.buttons.get("drift");
+    if (!drift) return;
+    drift.classList.toggle("is-stunt", airborne);
+    drift.setAttribute("aria-label", airborne ? "Mid-air stunt flip" : "Drift");
+    const label = drift.querySelector(".touch-label");
+    if (label) label.textContent = airborne ? "Flip!" : "Drift";
   }
 
   setBashState(state: TouchBashState): void {

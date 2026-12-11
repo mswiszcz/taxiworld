@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { adSlotProp } from "./ads.ts";
 import type { AdSlot, CityData, Prop, Road, Terrain, Vec2 } from "./city.ts";
 import {
+  AIR_NITRO,
+  AIR_STUNT,
+  AIR_STUNT_KINDS,
   BRIDGE,
   CollisionWorld,
   DRIFT_BOOST,
@@ -10,6 +13,8 @@ import {
   carContact,
   driftBoostTier,
   flungVelocity,
+  lateralSpeedOf,
+  stuntRotation,
   type BridgeSpan,
   type BridgeStation,
   NITRO,
@@ -717,13 +722,22 @@ describe("nitro", () => {
   describe("when airborne", () => {
     const flying = () => cruising({ boosting: true, nitro: 0.5, airborne: true, z: 20 });
 
-    it("burns on without thrust or drain", () => {
-      const car = flying();
-      for (let tick = 0; tick < 10; tick++) step(car, BURN);
-      expect(car.airborne).toBe(true);
-      expect(car.boosting).toBe(true);
-      expect(car.nitro).toBe(0.5);
-      expect(speedOf(car)).toBeCloseTo(spec.maxSpeed, 9);
+    it("thrusts horizontally, drains nitro, and glides with reduced gravity", () => {
+      const boosted = flying();
+      const unboosted = cruising({ boosting: false, nitro: 0.5, airborne: true, z: 20 });
+      for (let tick = 0; tick < 10; tick++) {
+        step(boosted, BURN);
+        step(unboosted, { throttle: 1 });
+      }
+      expect(boosted.airborne).toBe(true);
+      expect(boosted.boosting).toBe(true);
+      expect(boosted.nitro).toBeCloseTo(
+        0.5 - (10 * DT * AIR_NITRO.burnFactor) / NITRO.burnSeconds,
+        6,
+      );
+      expect(forwardSpeedOf(boosted)).toBeGreaterThan(forwardSpeedOf(unboosted));
+      expect(forwardSpeedOf(boosted)).toBeLessThanOrEqual(CEILING + 1e-6);
+      expect(boosted.z).toBeGreaterThan(unboosted.z);
     });
 
     it("ends the burn on release", () => {
@@ -733,11 +747,11 @@ describe("nitro", () => {
       expect(car.boosting).toBe(false);
     });
 
-    it("does not start a burn when nitro is held", () => {
+    it("starts a mid-air burn when nitro meets igniteMin", () => {
       const car = cruising({ airborne: true, z: 20, nitro: 1 });
       step(car, BURN);
-      expect(car.boosting).toBe(false);
-      expect(car.nitro).toBe(1);
+      expect(car.boosting).toBe(true);
+      expect(car.nitro).toBeLessThan(1);
     });
   });
 
@@ -2429,5 +2443,107 @@ describe("cantilevered bridges and deck-mounted ramps", () => {
     const tightTipX =
       (tightSpans[0]!.abutments[0]![1].left[0] + tightSpans[0]!.abutments[0]![1].right[0]) / 2;
     expect(tightTipX).toBeGreaterThan(-3);
+  });
+});
+
+describe("mid-air stunts", () => {
+  const world = emptyCity();
+  const airborneCar = (overrides: Partial<CarState> = {}): CarState => ({
+    ...createCarState([0, 0]),
+    vx: 24,
+    z: 6,
+    vz: 6,
+    airborne: true,
+    airTime: DT,
+    nitro: 0.4,
+    ...overrides,
+  });
+  const step = (car: CarState, input: Partial<DriveInput>, w = world) =>
+    stepCar(car, { ...IDLE_INPUT, ...input }, spec, w, DT);
+
+  it.each([
+    { label: "left steer -> rollLeft", input: { steer: 1 }, expected: "rollLeft" },
+    { label: "right steer -> rollRight", input: { steer: -1 }, expected: "rollRight" },
+    { label: "brake -> backflip", input: { throttle: -1 }, expected: "backflip" },
+    { label: "neutral -> spin360", input: { throttle: 1 }, expected: "spin360" },
+  ] as const)("selects trick on fresh airborne handbrake tap ($label)", ({ input, expected }) => {
+    const car = airborneCar();
+    const res = step(car, { ...input, handbrake: true });
+    expect(res.stuntStarted).toBe(expected);
+    expect(car.stunt).toBe(expected);
+    if (expected === "rollLeft") expect(lateralSpeedOf(car)).toBeGreaterThan(2);
+    if (expected === "rollRight") expect(lateralSpeedOf(car)).toBeLessThan(-2);
+    if (expected === "spin360" || expected === "backflip") {
+      expect(forwardSpeedOf(car)).toBeGreaterThan(24 + AIR_STUNT.forwardImpulse * 0.8);
+    }
+    expect(car.vz).toBeGreaterThan(6);
+  });
+
+  it("ignores held handbrake from ground launch and low-clearance curb hops", () => {
+    const held = airborneCar({ prevHandbrake: true });
+    expect(step(held, { handbrake: true }).stuntStarted).toBeNull();
+    expect(held.stunt).toBeUndefined();
+
+    const curbHop = airborneCar({ z: 0.2, vz: 0.5 });
+    expect(step(curbHop, { handbrake: true }).stuntStarted).toBeNull();
+  });
+
+  it("awards a Wave-Dash landing boost and nitro refill after a clean flip", () => {
+    const car = airborneCar({ z: 8, vz: 4, nitro: 0.3 });
+    const start = step(car, { handbrake: true, steer: 1 });
+    expect(start.stuntStarted).toBe("rollLeft");
+    let landedResult = start;
+    for (let tick = 0; tick < 120 && !landedResult.landed; tick++) {
+      landedResult = step(car, { throttle: 1 });
+    }
+    expect(landedResult.landed).toBe(true);
+    expect(landedResult.stuntLanding).toBe(1);
+    expect(landedResult.stuntsLanded).toBe(1);
+    expect(landedResult.stuntSloppy).toBe(false);
+    expect(forwardSpeedOf(car)).toBeGreaterThan(24 + AIR_STUNT.landingSpeedTier1 * 0.8);
+    expect(car.nitro).toBeGreaterThanOrEqual(0.3 + AIR_STUNT.landingNitroTier1 - 1e-4);
+  });
+
+  it("chains double stunts without infinite vertical pop and awards tier-2 Wave-Dash", () => {
+    const car = airborneCar({ z: 22, vz: 10, nitro: 0.2 });
+    step(car, { handbrake: true, throttle: 1 });
+    for (let tick = 0; tick < 20 && car.stunt; tick++) step(car, { throttle: 1 });
+    expect(car.stuntCount).toBe(1);
+    const vzBeforeSecond = car.vz;
+    const second = step(car, { handbrake: true, steer: -1 });
+    expect(second.stuntStarted).toBe("rollRight");
+    expect(car.vz).toBeLessThan(vzBeforeSecond);
+    let landedResult = second;
+    for (let tick = 0; tick < 200 && !landedResult.landed; tick++) {
+      landedResult = step(car, { throttle: 1 });
+    }
+    expect(landedResult.landed).toBe(true);
+    expect(landedResult.stuntLanding).toBe(2);
+    expect(landedResult.stuntsLanded).toBe(2);
+    expect(car.nitro).toBeGreaterThanOrEqual(0.2 + AIR_STUNT.landingNitroTier2 - 1e-4);
+  });
+
+  it("scrubs speed without crashing on a greedy sloppy touchdown", () => {
+    const car = airborneCar({ z: 0.7, vz: -12, vx: 30, nitro: 0.3 });
+    const start = step(car, { handbrake: true });
+    let result = start;
+    for (let tick = 0; tick < 10 && !result.landed; tick++) {
+      result = step(car, { throttle: 1 });
+    }
+    expect(result.landed).toBe(true);
+    expect(result.stuntSloppy).toBe(true);
+    expect(result.stuntLanding).toBe(0);
+    expect(result.stuntsLanded).toBe(0);
+    expect(speedOf(car)).toBeLessThan(30);
+    expect(car.stunt).toBeUndefined();
+  });
+
+  it("produces zero angles at stunt boundaries and full rotation mid-flip", () => {
+    for (const kind of AIR_STUNT_KINDS) {
+      expect(stuntRotation(kind, 0)).toEqual({ roll: 0, pitch: 0, yaw: 0 });
+      expect(stuntRotation(kind, 1)).toEqual({ roll: 0, pitch: 0, yaw: 0 });
+      const mid = stuntRotation(kind, 0.5);
+      expect(Math.abs(mid.roll) + Math.abs(mid.pitch) + Math.abs(mid.yaw)).toBeCloseTo(Math.PI, 4);
+    }
   });
 });

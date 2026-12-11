@@ -4,6 +4,7 @@ export type SpeechMoment = "hail" | "board" | "thanks";
 export type SpeechSpeaker = "rider" | "driver";
 export type DrivingReactionKind =
   | "air"
+  | "stunt"
   | "nearMiss"
   | "drift"
   | "shortcut"
@@ -598,6 +599,13 @@ export const REACTION_SPEECH: Readonly<
       "I can see my house from here!",
       "Ten out of ten for airtime!",
       "Wheee! Mind the suspension!",
+    ],
+  },
+  stunt: {
+    rider: [
+      "A BARREL ROLL?! My tea's on the ceiling!",
+      "Upside down over London — iconic!",
+      "Proper stunt driver, guv — five stars!",
     ],
   },
   nearMiss: {

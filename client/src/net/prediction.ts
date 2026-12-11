@@ -333,6 +333,10 @@ export class CarPredictor {
       nitro: server.nitro,
       boosting: server.boosting,
       brakeHold: hidden.brakeHold ?? 0,
+      stunt: airborne ? hidden.stunt : undefined,
+      stuntProgress: airborne ? (hidden.stuntProgress ?? 0) : 0,
+      stuntCount: airborne ? (hidden.stuntCount ?? 0) : 0,
+      prevHandbrake: hidden.prevHandbrake ?? false,
     };
   }
 

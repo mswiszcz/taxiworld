@@ -18,6 +18,15 @@ import { TerrainSampler, type SurfacePoint } from "./terrain.ts";
 import { Waterfront, throughRiver } from "./waterfront.ts";
 
 export type DriftBoostTier = 0 | 1 | 2;
+export const AIR_STUNT_KINDS = ["rollLeft", "rollRight", "backflip", "spin360"] as const;
+export type AirStuntKind = (typeof AIR_STUNT_KINDS)[number];
+export type StuntLandingTier = 0 | 1 | 2;
+
+export interface StuntAngles {
+  roll: number;
+  pitch: number;
+  yaw: number;
+}
 
 export interface CarState {
   x: number;
@@ -34,6 +43,10 @@ export interface CarState {
   boosting: boolean;
   nitro: number;
   brakeHold?: number;
+  stunt?: AirStuntKind;
+  stuntProgress?: number;
+  stuntCount?: number;
+  prevHandbrake?: boolean;
 }
 
 export const VERTICAL_CLEARANCE = 2.0;
@@ -65,6 +78,11 @@ export interface StepResult {
   airTime: number;
   smashed: number[];
   driftBoost: DriftBoostTier;
+  stuntStarted: AirStuntKind | null;
+  stuntCompleted: AirStuntKind | null;
+  stuntLanding: StuntLandingTier;
+  stuntSloppy: boolean;
+  stuntsLanded: number;
 }
 
 export interface Ground extends SurfacePoint {
@@ -240,6 +258,62 @@ export function driftBoostTier(charge: number): DriftBoostTier {
   if (charge >= DRIFT_BOOST.tier1Seconds) return 1;
   return 0;
 }
+
+export const AIR_STUNT = {
+  durationSeconds: 0.5,
+  minClearance: 0.55,
+  minLaunchVz: 2.5,
+  popVz: 3.2,
+  maxPopVz: 10.5,
+  forwardImpulse: 5.5,
+  dodgeImpulse: 5.5,
+  chainImpulseScale: 0.5,
+  maxImpulseCap: 1.32,
+  cleanGrace: 0.78,
+  landingSpeedTier1: 4.5,
+  landingSpeedTier2: 7.5,
+  landingCapTier1: 1.18,
+  landingCapTier2: 1.28,
+  landingNitroTier1: 0.2,
+  landingNitroTier2: 0.35,
+  landingLateralDamp: 0.5,
+  sloppySpeedFactor: 0.78,
+  steerThreshold: 0.3,
+  brakeThreshold: -0.3,
+} as const;
+
+export const AIR_NITRO = {
+  thrustFactor: 0.65,
+  gravityFactor: 0.78,
+  burnFactor: 1,
+} as const;
+
+const NO_STUNT_ANGLES: StuntAngles = { roll: 0, pitch: 0, yaw: 0 };
+
+/** Eased local chassis Euler angles (radians) for an in-progress mid-air stunt. */
+export function stuntRotation(kind: AirStuntKind | undefined, progress: number): StuntAngles {
+  if (!kind || progress <= 0 || progress >= 1) return NO_STUNT_ANGLES;
+  const p = Math.min(1, Math.max(0, progress));
+  const smooth = p * p * (3 - 2 * p);
+  const angle = (0.35 * p + 0.65 * smooth) * Math.PI * 2;
+  switch (kind) {
+    case "rollLeft":
+      return { roll: -angle, pitch: 0, yaw: 0 };
+    case "rollRight":
+      return { roll: angle, pitch: 0, yaw: 0 };
+    case "backflip":
+      return { roll: 0, pitch: angle, yaw: 0 };
+    case "spin360":
+      return { roll: 0, pitch: 0, yaw: angle };
+  }
+}
+
+function pickAirStunt(input: DriveInput): AirStuntKind {
+  if (input.steer >= AIR_STUNT.steerThreshold) return "rollLeft";
+  if (input.steer <= -AIR_STUNT.steerThreshold) return "rollRight";
+  if (input.throttle <= AIR_STUNT.brakeThreshold) return "backflip";
+  return "spin360";
+}
 const SLOPE_GRAVITY = 0.7;
 const SLOPE_SPEED_LOSS = 1.5;
 const AUTO_HOLD_SPEED = 0.5;
@@ -291,6 +365,10 @@ export function createCarState(position: Vec2, heading = 0, world?: CollisionWor
     boosting: false,
     nitro: 1,
     brakeHold: 0,
+    stunt: undefined,
+    stuntProgress: 0,
+    stuntCount: 0,
+    prevHandbrake: false,
   };
 }
 
@@ -1207,7 +1285,9 @@ export function stepCar(
   let forward = car.vx * fx + car.vy * fy;
   let lateral = -car.vx * fy + car.vy * fx;
   const grounded = !car.airborne;
-  car.boosting = burnsNitro(car, input, grounded);
+  const freshHandbrake = input.handbrake && !car.prevHandbrake;
+  car.prevHandbrake = input.handbrake;
+  car.boosting = burnsNitro(car, input);
   if (!car.boosting) {
     car.nitro = Math.min(1, car.nitro + NITRO.regenPerSecond * (input.nitroRegenFactor ?? 1) * dt);
     if (grounded && input.drafting) {
@@ -1217,6 +1297,11 @@ export function stepCar(
       );
     }
   }
+  let stuntStarted: AirStuntKind | null = null;
+  let stuntCompleted: AirStuntKind | null = null;
+  let stuntLanding: StuntLandingTier = 0;
+  let stuntSloppy = false;
+  let stuntsLanded = 0;
 
   if (grounded) {
     const ground = world.groundAt(car.x, car.y, car.z, groundScratch);
@@ -1285,6 +1370,50 @@ export function stepCar(
   } else {
     car.brakeHold = 0;
     car.heading += input.steer * spec.turnRate * 0.25 * dt;
+    if (car.boosting) {
+      const airLimit = spec.maxSpeed * MAX_OVERSPEED;
+      forward = Math.max(
+        forward,
+        Math.min(airLimit, forward + spec.nitroThrust * AIR_NITRO.thrustFactor * dt),
+      );
+      car.nitro = Math.max(0, car.nitro - (dt * AIR_NITRO.burnFactor) / NITRO.burnSeconds);
+      car.boosting = car.nitro > 0;
+    }
+    if (!car.stunt && freshHandbrake && !input.spinning && !input.tubeExpress) {
+      const clearanceGround = world.groundAt(car.x, car.y, car.z, groundScratch);
+      const hasHeight =
+        car.z - clearanceGround.height >= AIR_STUNT.minClearance || car.vz >= AIR_STUNT.minLaunchVz;
+      if (hasHeight) {
+        const kind = pickAirStunt(input);
+        const count = car.stuntCount ?? 0;
+        const scale = count === 0 ? 1 : AIR_STUNT.chainImpulseScale;
+        car.stunt = kind;
+        car.stuntProgress = 0;
+        stuntStarted = kind;
+        const impulseCap = Math.max(forward, spec.maxSpeed * AIR_STUNT.maxImpulseCap);
+        if (kind === "rollLeft" || kind === "rollRight") {
+          const dir = kind === "rollLeft" ? 1 : -1;
+          lateral += dir * AIR_STUNT.dodgeImpulse * scale;
+          forward = Math.min(impulseCap, forward + AIR_STUNT.forwardImpulse * 0.25 * scale);
+        } else {
+          forward = Math.min(impulseCap, forward + AIR_STUNT.forwardImpulse * scale);
+        }
+        if (count === 0) {
+          car.vz = Math.min(AIR_STUNT.maxPopVz, Math.max(car.vz, 0) + AIR_STUNT.popVz);
+        }
+      }
+    }
+    if (car.stunt) {
+      const nextProgress = (car.stuntProgress ?? 0) + dt / AIR_STUNT.durationSeconds;
+      if (nextProgress >= 1) {
+        stuntCompleted = car.stunt;
+        car.stuntCount = (car.stuntCount ?? 0) + 1;
+        car.stunt = undefined;
+        car.stuntProgress = 0;
+      } else {
+        car.stuntProgress = nextProgress;
+      }
+    }
   }
 
   car.vx = forward * fx - lateral * fy;
@@ -1329,7 +1458,8 @@ export function stepCar(
   }
 
   const ground = world.groundAt(car.x, car.y, car.z, groundScratch);
-  const gravity = AIR_GRAVITY * (input.gravityFactor ?? 1);
+  const nitroGlide = car.airborne && car.boosting ? AIR_NITRO.gravityFactor : 1;
+  const gravity = AIR_GRAVITY * (input.gravityFactor ?? 1) * nitroGlide;
   let launched = false;
   let landed = false;
   let airTime = 0;
@@ -1340,6 +1470,44 @@ export function stepCar(
     if (car.z <= ground.height) {
       landed = true;
       airTime = car.airTime;
+      const landingOnWater = world.isSubmerged(car.x, car.y, ground.height);
+      if (!landingOnWater) {
+        let completed = car.stuntCount ?? 0;
+        let inProgress = car.stunt !== undefined;
+        const progress = car.stuntProgress ?? 0;
+        if (inProgress && progress >= AIR_STUNT.cleanGrace) {
+          stuntCompleted = car.stunt!;
+          completed += 1;
+          inProgress = false;
+        }
+        if (inProgress) {
+          stuntSloppy = true;
+          car.vx *= AIR_STUNT.sloppySpeedFactor;
+          car.vy *= AIR_STUNT.sloppySpeedFactor;
+        } else if (completed > 0) {
+          stuntsLanded = completed;
+          stuntLanding = completed >= 2 ? 2 : 1;
+          const hx = Math.cos(car.heading);
+          const hy = Math.sin(car.heading);
+          const curForward = car.vx * hx + car.vy * hy;
+          const curLateral = (-car.vx * hy + car.vy * hx) * AIR_STUNT.landingLateralDamp;
+          const addSpeed =
+            stuntLanding === 2 ? AIR_STUNT.landingSpeedTier2 : AIR_STUNT.landingSpeedTier1;
+          const cap =
+            spec.maxSpeed *
+            (stuntLanding === 2 ? AIR_STUNT.landingCapTier2 : AIR_STUNT.landingCapTier1);
+          const addNitro =
+            (stuntLanding === 2 ? AIR_STUNT.landingNitroTier2 : AIR_STUNT.landingNitroTier1) *
+            (input.driftNitroFactor ?? 1);
+          const nextForward = Math.max(
+            curForward,
+            Math.min(cap, Math.max(0, curForward) + addSpeed),
+          );
+          car.vx = nextForward * hx - curLateral * hy;
+          car.vy = nextForward * hy + curLateral * hx;
+          car.nitro = Math.min(1, car.nitro + addNitro);
+        }
+      }
       settle(car, ground);
     }
   } else {
@@ -1400,7 +1568,20 @@ export function stepCar(
       }
     }
   }
-  return { hitWall, splashed, launched, landed, airTime, smashed, driftBoost };
+  return {
+    hitWall,
+    splashed,
+    launched,
+    landed,
+    airTime,
+    smashed,
+    driftBoost,
+    stuntStarted,
+    stuntCompleted,
+    stuntLanding,
+    stuntSloppy,
+    stuntsLanded,
+  };
 }
 
 function settle(car: CarState, ground: Ground): void {
@@ -1408,6 +1589,9 @@ function settle(car: CarState, ground: Ground): void {
   car.vz = ground.gx * car.vx + ground.gy * car.vy;
   car.airborne = false;
   car.airTime = 0;
+  car.stunt = undefined;
+  car.stuntProgress = 0;
+  car.stuntCount = 0;
 }
 
 function applyThrottle(
@@ -1455,9 +1639,9 @@ function applyThrottle(
   return { forward: Math.max(-spec.reverseSpeed, v), brakeHold: hold, clampedZero };
 }
 
-function burnsNitro(car: CarState, input: DriveInput, grounded: boolean): boolean {
+function burnsNitro(car: CarState, input: DriveInput): boolean {
   if (!input.nitro || input.throttle < 0 || car.nitro <= 0) return false;
-  return car.boosting || (grounded && car.nitro >= NITRO.igniteMin);
+  return car.boosting || car.nitro >= NITRO.igniteMin;
 }
 
 export type CarBody = Pick<CarState, "x" | "y" | "heading">;

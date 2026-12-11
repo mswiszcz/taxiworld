@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ITEM_IDS, MAX_MESSAGE_BYTES } from "./constants.ts";
 import { EFFECT_KINDS } from "./effects.ts";
+import { AIR_STUNT_KINDS } from "./physics.ts";
 import { PARODY_CREATIVES, type AdAssignment } from "./ads.ts";
 import { defaultPersona, encodePersona } from "./persona.ts";
 import {
@@ -214,6 +215,11 @@ describe("snapshot encoding", () => {
 
   it.each([true, false])("round-trips a car with vip %s", (vip) => {
     const car = { ...snapshot().cars[0]!, vip };
+    expect(decodeCar(encodeCar(car))).toEqual(car);
+  });
+
+  it.each(AIR_STUNT_KINDS)("round-trips car stunt %s alongside all effects", (stunt) => {
+    const car = { ...snapshot().cars[0]!, effects: [...EFFECT_KINDS], stunt };
     expect(decodeCar(encodeCar(car))).toEqual(car);
   });
 

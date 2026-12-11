@@ -1171,11 +1171,12 @@ export class SoloRun {
         hud.tip(
           tipPanel(event.reason, event.amount, event.combo, {
             airTime: ready.feel.lastAirTime,
+            stunts: event.stunts,
           }),
         );
         this.comboAudio.record(event.combo, this.time);
         buzz(BUZZ_SHORT);
-        if (event.reason === "air" || event.reason === "drift") {
+        if (event.reason === "air" || event.reason === "stunt" || event.reason === "drift") {
           this.chatter.react(event.reason, Boolean(session.fare), this.time, this.frame);
         }
         return;
@@ -1360,6 +1361,18 @@ export class SoloRun {
       }
       case "driftBoost":
         this.audio.sound.blip(event.tier === 2 ? 1.5 : 1.2);
+        return;
+      case "stuntStarted":
+        ready.feel.stuntStart(session.car);
+        return;
+      case "stuntCompleted":
+        ready.feel.stuntComplete(session.car, event.count);
+        return;
+      case "stuntLanding":
+        ready.feel.stuntLand(session.car, event.tier, this.time, SELF);
+        return;
+      case "stuntSloppy":
+        ready.feel.stuntSloppyLand();
         return;
       case "splash":
         hud.toast("SPLASH! Taxis don't swim.", "bad");
@@ -1631,6 +1644,8 @@ export class SoloRun {
       reversing,
       airborne: car.airborne,
       drifting: car.drifting,
+      stunt: car.stunt,
+      stuntProgress: car.stuntProgress,
     };
     const spin = worldView.spinAngle(ownEffects, this.time);
     const scaleXZ = morphPose.cabVisible ? morphPose.scaleXZ : 1;
@@ -2139,6 +2154,7 @@ export class SoloRun {
     );
     touch.setItem(session.item);
     touch.setNitroReady(nitro.ready);
+    touch.setAirborne(car.airborne);
 
     const cueText = paused ? undefined : promptText(session.currentPrompt, isTouchMode());
     if (cueText !== this.lastCueText) {

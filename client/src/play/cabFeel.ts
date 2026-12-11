@@ -203,13 +203,76 @@ export class CabFeel {
     this.scene.words.hit({ kind: "landing", seed: 0, source, own: true, ...pose }, time);
   }
 
-  step(
-    result: Pick<StepResult, "hitWall" | "splashed"> & Partial<Pick<StepResult, "driftBoost">>,
-    speedBefore: number,
+  stuntStart(car: Pick<CarState, "x" | "y" | "z">): void {
+    this.sound.stuntFlip?.();
+    if (!this.scene.reducedMotion) this.onPunch?.("jump", 0.55);
+    this.scene.effects.impactFlash?.(car.x, car.y, car.z + 0.4, "#38f2ff", 0.9);
+  }
+
+  stuntComplete(car: Pick<CarState, "x" | "y" | "z">, count = 1): void {
+    this.sound.stuntLock?.(count);
+    this.scene.effects.impactFlash?.(
+      car.x,
+      car.y,
+      car.z + 0.5,
+      count >= 2 ? "#ffd83d" : "#38f2ff",
+      count >= 2 ? 1.25 : 0.95,
+    );
+  }
+
+  stuntLand(
     car: Pick<CarState, "x" | "y" | "z" | "heading" | "vx" | "vy">,
+    tier: 1 | 2,
     time: number,
     source: number,
   ): void {
+    this.sound.driftTurbo(tier);
+    this.scene.effects.driftBurst(car, tier);
+    if (!this.scene.reducedMotion) this.onPunch?.("boost", tier === 2 ? 1 : 0.8);
+    this.scene.camera.kick(...(tier === 2 ? BOOST_KICK : DRIFT_TURBO_KICK));
+    if (tier === 2) this.triggerHitstop(0.028, time);
+    this.scene.words.hit(
+      {
+        kind: tier === 2 ? "stuntDouble" : "stunt",
+        seed: Math.floor(car.x) * 3571 + Math.floor(car.y),
+        source,
+        own: true,
+        x: car.x,
+        y: car.y,
+        z: car.z + 1.2,
+      },
+      time,
+    );
+  }
+
+  stuntSloppyLand(): void {
+    this.sound.thud(0.85);
+    if (!this.scene.reducedMotion) this.onPunch?.("impact", 0.55);
+    this.scene.camera.kick(0.28, 0.35);
+  }
+
+  step(
+    result: Pick<StepResult, "hitWall" | "splashed"> &
+      Partial<
+        Pick<
+          StepResult,
+          "driftBoost" | "stuntStarted" | "stuntCompleted" | "stuntLanding" | "stuntSloppy"
+        >
+      >,
+    speedBefore: number,
+    car: Pick<CarState, "x" | "y" | "z" | "heading" | "vx" | "vy" | "stuntCount">,
+    time: number,
+    source: number,
+  ): void {
+    if (result.stuntStarted) this.stuntStart(car);
+    if (result.stuntCompleted && !result.stuntLanding) {
+      this.stuntComplete(car, car.stuntCount ?? 1);
+    }
+    if (result.stuntLanding === 1 || result.stuntLanding === 2) {
+      this.stuntLand(car, result.stuntLanding, time, source);
+    } else if (result.stuntSloppy) {
+      this.stuntSloppyLand();
+    }
     if (result.driftBoost === 1 || result.driftBoost === 2) {
       this.sound.driftTurbo(result.driftBoost);
       this.scene.effects.driftBurst(car, result.driftBoost);

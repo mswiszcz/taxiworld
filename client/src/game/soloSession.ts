@@ -154,7 +154,13 @@ export type SoloEvent =
       golden: boolean;
     }
   | { kind: "fareFailed" }
-  | { kind: "tip"; reason: "drift" | "air" | "smash"; amount: number; combo: number }
+  | {
+      kind: "tip";
+      reason: "drift" | "air" | "stunt" | "smash";
+      amount: number;
+      combo: number;
+      stunts?: number;
+    }
   | { kind: "parcel"; item: ItemId }
   | { kind: "itemUsed"; item: ItemId }
   | { kind: "midasCash"; money: number; x: number; y: number }
@@ -172,6 +178,10 @@ export type SoloEvent =
   | { kind: "bumperPunt"; victim: number; x: number; y: number; bonus: number }
   | { kind: "ankleBite"; victim: number; x: number; y: number; money: number; coins: number }
   | { kind: "driftBoost"; tier: 1 | 2 }
+  | { kind: "stuntStarted" }
+  | { kind: "stuntCompleted"; count: number }
+  | { kind: "stuntLanding"; tier: 1 | 2; count: number }
+  | { kind: "stuntSloppy" }
   | { kind: "splash" }
   | { kind: "chaosOrbSpawned"; orb: ChaosOrbKind; landmark: number }
   | {
@@ -766,6 +776,17 @@ export class SoloSession {
     if (result.driftBoost === 1 || result.driftBoost === 2) {
       events.push({ kind: "driftBoost", tier: result.driftBoost });
     }
+    if (result.stuntStarted) {
+      events.push({ kind: "stuntStarted" });
+    }
+    if (result.stuntCompleted && result.stuntLanding === 0) {
+      events.push({ kind: "stuntCompleted", count: this.car.stuntCount ?? 1 });
+    }
+    if (result.stuntLanding === 1 || result.stuntLanding === 2) {
+      events.push({ kind: "stuntLanding", tier: result.stuntLanding, count: result.stuntsLanded });
+    } else if (result.stuntSloppy) {
+      events.push({ kind: "stuntSloppy" });
+    }
     if (result.splashed) {
       this.car.vx *= 0.45;
       this.car.vy *= 0.45;
@@ -812,6 +833,15 @@ export class SoloSession {
       const amount = roundCents(TIPS.air.amount * this.combo * airFactor);
       this.awardTip("air", amount, events);
     }
+    if (result.stuntsLanded > 0) {
+      const orb = this.chaosOrb.runningEffect();
+      const airFactor =
+        orb?.kind === "earthquake" && orb.claimerNet !== 0
+          ? CHAOS_ORB_CONFIG.earthquakeAirTipMultiplier
+          : 1;
+      const amount = roundCents(TIPS.stunt.amount * result.stuntsLanded * this.combo * airFactor);
+      this.awardTip("stunt", amount, events, result.stuntsLanded);
+    }
     if (this.car.drifting && !this.car.airborne && forwardSpeedOf(this.car) >= 8) {
       this.driftAccum += dt;
       if (this.driftAccum >= DRIFT_TIP_SECONDS && this.driftTipCooldown <= 0) {
@@ -825,11 +855,22 @@ export class SoloSession {
     }
   }
 
-  private awardTip(reason: "drift" | "air" | "smash", amount: number, events: SoloEvent[]): void {
+  private awardTip(
+    reason: "drift" | "air" | "stunt" | "smash",
+    amount: number,
+    events: SoloEvent[],
+    stunts?: number,
+  ): void {
     if (!this.fare) return;
     this.fare.tips = roundCents(this.fare.tips + amount);
     this.combo = Math.min(FARE_COMBO.maxMultiplier, roundCents(this.combo + FARE_COMBO.step));
-    events.push({ kind: "tip", reason, amount, combo: this.combo });
+    events.push({
+      kind: "tip",
+      reason,
+      amount,
+      combo: this.combo,
+      ...(stunts !== undefined && stunts > 0 && { stunts }),
+    });
   }
 
   private activateItem(item: ItemId, events: SoloEvent[]): boolean {
@@ -953,6 +994,11 @@ export class SoloSession {
       airTime: 0,
       smashed,
       driftBoost: 0,
+      stuntStarted: null,
+      stuntCompleted: null,
+      stuntLanding: 0,
+      stuntSloppy: false,
+      stuntsLanded: 0,
     };
   }
 

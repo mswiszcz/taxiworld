@@ -9,7 +9,7 @@ describe("controlRows", () => {
       const rows = controlRows(MATCH_MENU, false);
       expect(actions(rows)).toEqual([
         "Drive",
-        "Handbrake",
+        "Drift / Air stunt",
         "Nitro",
         "Bash / Yoink",
         "Use item",
@@ -41,7 +41,7 @@ describe("controlRows", () => {
     it("lists only school keys", () => {
       expect(actions(controlRows(SCHOOL_MENU, false))).toEqual([
         "Drive",
-        "Handbrake",
+        "Drift / Air stunt",
         "Nitro",
         "Retry lesson",
         "Menu",
@@ -57,7 +57,7 @@ describe("controlRows", () => {
       expect(actions(controlRows(SCHOOL_MENU, true))).toEqual([
         "Drive",
         "Brake / reverse",
-        "Handbrake",
+        "Drift / Air stunt",
         "Nitro",
         "Menu",
       ]);

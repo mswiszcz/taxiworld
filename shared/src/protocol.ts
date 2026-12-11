@@ -38,6 +38,7 @@ import { DAY_KEY_PATTERN } from "./cityEvents.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
 import type { ShiftStats } from "./challenges.ts";
 import { PASSENGER_KINDS, type PassengerKind } from "./passengers.ts";
+import { AIR_STUNT_KINDS, type AirStuntKind } from "./physics.ts";
 import {
   PARTY,
   PARTY_BOT_LEVELS,
@@ -259,6 +260,7 @@ export interface CarView {
   boosting: boolean;
   tier: CabTier;
   effects: EffectKind[];
+  stunt?: AirStuntKind;
 }
 
 export interface TrafficView {
@@ -603,6 +605,19 @@ const CAR_FLAGS = {
   boosting: 128,
 } as const;
 const TIER_NAMES: readonly CabTier[] = CAB_TIERS.map((entry) => entry.tier);
+const STUNT_BITS_SHIFT = 28;
+const STUNT_BITS_MASK = 0x7;
+
+function encodeStuntBits(stunt: AirStuntKind | undefined): number {
+  if (!stunt) return 0;
+  const index = AIR_STUNT_KINDS.indexOf(stunt);
+  return index >= 0 ? (index + 1) << STUNT_BITS_SHIFT : 0;
+}
+
+function decodeStuntBits(bits: number): AirStuntKind | undefined {
+  const index = (bits >>> STUNT_BITS_SHIFT) & STUNT_BITS_MASK;
+  return index > 0 ? AIR_STUNT_KINDS[index - 1] : undefined;
+}
 
 const cm = (value: number) => Math.round(value * 100) / 100;
 const mrad = (value: number) => Math.round(value * 1000) / 1000;
@@ -635,7 +650,7 @@ export function encodeCar(car: CarView): CarTuple {
     cm(car.vx),
     cm(car.vy),
     flags,
-    effectBits(car.effects),
+    effectBits(car.effects) | encodeStuntBits(car.stunt),
     TIER_NAMES.indexOf(car.tier),
   ];
 }
@@ -652,6 +667,7 @@ export function decodeCar([
   effects,
   tier,
 ]: CarTuple): CarView {
+  const stunt = decodeStuntBits(effects);
   return {
     net,
     x,
@@ -670,6 +686,7 @@ export function decodeCar([
     boosting: (flags & CAR_FLAGS.boosting) !== 0,
     tier: TIER_NAMES[tier] ?? "plain",
     effects: effectsFromBits(effects),
+    ...(stunt && { stunt }),
   };
 }
 
@@ -978,7 +995,15 @@ export type GameEvent =
   | { kind: "wreck"; net: number; amount: number; bonus: number; combo: number }
   | { kind: "driftStack"; net: number; stacks: number; bonus: number }
   | { kind: "fareFailed"; net: number }
-  | { kind: "tip"; net: number; tip: TipKind; amount: number; combo: number; shortcut?: string }
+  | {
+      kind: "tip";
+      net: number;
+      tip: TipKind;
+      amount: number;
+      combo: number;
+      shortcut?: string;
+      stunts?: number;
+    }
   | { kind: "splash"; net: number }
   | {
       kind: "poach";

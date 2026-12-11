@@ -86,6 +86,7 @@ export const TIPS = {
   drift: { label: "Drift", amount: 1.5, minSeconds: 0.8 },
   nearMiss: { label: "Close Shave", amount: 2, distance: 1.5, minSpeed: 15 },
   air: { label: "Air Time", amount: 1.5, minAirSeconds: 0.5 },
+  stunt: { label: "Air Stunt", amount: 2 },
   smash: { label: "Smash", amount: 0.5 },
   poach: { label: "Poach", amount: 10 },
   shortcut: { label: "Shortcut", amount: 4 },

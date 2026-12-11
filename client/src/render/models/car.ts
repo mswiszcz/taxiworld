@@ -27,6 +27,8 @@ import {
   DEFAULT_PLATE_BORDER,
   PLATE_TEXT,
   partNode,
+  stuntRotation,
+  type AirStuntKind,
   type CabTier,
   type CarId,
   type PaintFinish,
@@ -208,6 +210,8 @@ export interface CarFrame {
   reversing: boolean;
   airborne: boolean;
   drifting: boolean;
+  stunt?: AirStuntKind;
+  stuntProgress?: number;
   ground: WheelGround;
 }
 
@@ -925,7 +929,8 @@ export function buildCar(
       model.position.y = ground.lift;
       model.rotation.set(ground.roll, 0, ground.pitch);
       const pose = suspension.update(frame, dt);
-      chassis.rotation.set(pose.roll, 0, pose.pitch);
+      const stunt = stuntRotation(frame.stunt, frame.stuntProgress ?? 0);
+      chassis.rotation.set(pose.roll + stunt.roll, stunt.yaw, pose.pitch + stunt.pitch);
       chassis.position.y = BODY_PIVOT + stanceDrop + pose.heave;
       const sx = 1 + pose.squash * 0.5 + pose.stretchX;
       const sy = 1 - pose.squash + pose.stretchY;

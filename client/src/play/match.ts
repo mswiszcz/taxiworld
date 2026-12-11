@@ -1967,12 +1967,14 @@ export class Match {
             airTime: this.feel?.lastAirTime ?? 0,
             shortcutName: this.city?.shortcuts?.find((shortcut) => shortcut.id === event.shortcut)
               ?.name,
+            stunts: event.stunts,
           }),
         );
         this.comboAudio.record(event.combo, this.time);
         buzz(BUZZ_SHORT);
         if (
           event.tip === "air" ||
+          event.tip === "stunt" ||
           event.tip === "nearMiss" ||
           event.tip === "drift" ||
           event.tip === "shortcut" ||
@@ -3224,6 +3226,8 @@ export class Match {
       reversing,
       airborne: state?.airborne ?? false,
       drifting: state?.drifting ?? false,
+      stunt: state?.stunt,
+      stuntProgress: state?.stuntProgress,
     };
     const spin = worldView.spinAngle(ownEffects, this.time);
     const scaleXZ = morph?.cabVisible ? morph.scaleXZ : 1;
@@ -4543,6 +4547,7 @@ export class Match {
     hud.setBanner(this.bannerText());
     this.touch?.setItem(self?.item ?? null);
     this.touch?.setNitroReady(nitro ? nitro.ready : true);
+    this.touch?.setAirborne(Boolean(this.predictor?.state.airborne));
     const bashCooldown = this.bashCooldownRemaining(self);
     const bashFastEnough = Boolean(this.predictor && canStartBash(this.predictor.state));
     const bashTarget = this.lockedBashTarget;

@@ -741,6 +741,8 @@ export class SchoolRun {
       reversing,
       airborne: car.airborne,
       drifting: car.drifting,
+      stunt: car.stunt,
+      stuntProgress: car.stuntProgress,
     };
     cab.place(placed.pose, placed.dt, motion);
     const own: CabPose = {
@@ -919,6 +921,7 @@ export class SchoolRun {
     const nitro = this.nitro.update(car.nitro, car.boosting, dt);
     if (!session.paused && nitro.becameReady) this.audio.sound.nitroReady();
     touch.setNitroReady(nitro.ready);
+    touch.setAirborne(car.airborne);
   }
 }
 

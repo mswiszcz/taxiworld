@@ -21,6 +21,8 @@ export type HitKind =
   | "clash"
   | "wall"
   | "landing"
+  | "stunt"
+  | "stuntDouble"
   | "superBumper"
   | "ankleBite"
   | "vault"
@@ -60,6 +62,12 @@ const WORDS: Record<HitKind, { texts: readonly string[]; fill: string; burst: st
   clash: { texts: ["CLASH!", "CLANG!"], fill: WHITE, burst: "#2fd0ff" },
   wall: { texts: ["CLANG!"], fill: WHITE, burst: PURPLE },
   landing: { texts: ["THUMP!"], fill: TAXI, burst: ORANGE },
+  stunt: { texts: ["STUNT!", "CLEAN!", "WAVE-DASH!", "SICK!"], fill: TAXI, burst: "#38f2ff" },
+  stuntDouble: {
+    texts: ["DOUBLE STUNT!", "MEGA FLIP!", "INSANE!"],
+    fill: WHITE,
+    burst: "#ffd83d",
+  },
   superBumper: { texts: ["BOING!", "YEET!", "BUMPED!"], fill: WHITE, burst: "#ff2d95" },
   ankleBite: { texts: ["BITE!", "TRIPPED!"], fill: TAXI, burst: GO },
   vault: { texts: ["VAULT!", "BOING!"], fill: WHITE, burst: "#a855f7" },

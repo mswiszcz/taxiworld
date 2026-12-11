@@ -85,6 +85,16 @@ describe("TipTracker", () => {
       expect(tracker.currentCombo(16 + COMBO_WINDOW_SECONDS + 1.5)).toBe(2);
       expect(tracker.currentCombo(16 + COMBO_WINDOW_SECONDS + 1.6)).toBe(0);
     });
+
+    it("emits and pays a stunt tip when landing clean mid-air stunts", () => {
+      const tracker = new TipTracker();
+      tracker.observe(observation({ now: 0, launched: true, carryingFare: true }));
+      const landed = tracker.observe(
+        observation({ now: 1, landed: true, airTime: 0.9, stuntsLanded: 2, carryingFare: true }),
+      );
+      expect(landed.style).toEqual(["air", "stunt"]);
+      expect(landed.awards.map((award) => award.tip)).toEqual(["air", "stunt"]);
+    });
   });
 });
 

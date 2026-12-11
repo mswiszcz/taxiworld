@@ -24,6 +24,7 @@ export interface TipObservation {
   launched: boolean;
   landed: boolean;
   airTime: number;
+  stuntsLanded?: number;
   carryingFare: boolean;
   nearObstacles: ReadonlySet<string>;
   collidedObstacles: ReadonlySet<string>;
@@ -94,12 +95,15 @@ export class TipTracker {
     return held >= TIPS.drift.minSeconds ? ["drift"] : [];
   }
 
-  private observeJump({ launched, landed, airTime }: TipObservation): TipKind[] {
+  private observeJump({ launched, landed, airTime, stuntsLanded = 0 }: TipObservation): TipKind[] {
     this.launchedFlight ||= launched;
     if (!landed) return [];
-    const earned = this.launchedFlight && airTime >= TIPS.air.minAirSeconds;
+    const earnedAir = this.launchedFlight && airTime >= TIPS.air.minAirSeconds;
     this.launchedFlight = false;
-    return earned ? ["air"] : [];
+    const tips: TipKind[] = [];
+    if (earnedAir) tips.push("air");
+    if (stuntsLanded > 0) tips.push("stunt");
+    return tips;
   }
 
   private observePasses({

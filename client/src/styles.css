@@ -5798,6 +5798,15 @@ html.touch .touch-controls {
   width: 88px;
 }
 
+.touch-drift.is-stunt {
+  background: linear-gradient(180deg, rgba(56, 242, 255, 0.95), rgba(14, 148, 214, 0.95));
+  box-shadow:
+    0 0 0 3px var(--taxi),
+    0 4px 0 3px var(--outline);
+  color: var(--outline);
+  text-shadow: none;
+}
+
 .touch-nitro {
   bottom: 0;
   right: 104px;

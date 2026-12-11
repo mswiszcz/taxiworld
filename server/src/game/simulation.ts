@@ -157,6 +157,7 @@ import {
   type SelfState,
   type StatKey,
   type StepResult,
+  type StuntLandingTier,
   type SweptCarContact,
   type SweptCarPose,
   type TipKind,
@@ -255,6 +256,7 @@ const TIP_STATS: Partial<Record<TipKind, StatKey>> = {
   drift: "drifts",
   nearMiss: "closeShaves",
   air: "airTimes",
+  stunt: "airTimes",
   smash: "smashes",
 };
 
@@ -396,6 +398,11 @@ const STILL_STEP: StepResult = {
   airTime: 0,
   smashed: [],
   driftBoost: 0,
+  stuntStarted: null,
+  stuntCompleted: null,
+  stuntLanding: 0,
+  stuntSloppy: false,
+  stuntsLanded: 0,
 };
 
 function mergeSteps(first: StepResult, second: StepResult): StepResult {
@@ -407,6 +414,11 @@ function mergeSteps(first: StepResult, second: StepResult): StepResult {
     airTime: Math.max(first.airTime, second.airTime),
     smashed: [...first.smashed, ...second.smashed],
     driftBoost: Math.max(first.driftBoost, second.driftBoost) as DriftBoostTier,
+    stuntStarted: second.stuntStarted ?? first.stuntStarted,
+    stuntCompleted: second.stuntCompleted ?? first.stuntCompleted,
+    stuntLanding: Math.max(first.stuntLanding, second.stuntLanding) as StuntLandingTier,
+    stuntSloppy: first.stuntSloppy || second.stuntSloppy,
+    stuntsLanded: Math.max(first.stuntsLanded, second.stuntsLanded),
   };
 }
 
@@ -1400,6 +1412,7 @@ export class Simulation implements ItemContext {
       boosting: isBoostAttacking(cab, this.now),
       tier: cabTier(cab.streak),
       effects: cab.effects.map((effect) => effect.kind),
+      ...(car.stunt && { stunt: car.stunt }),
     };
   }
 
@@ -2114,6 +2127,7 @@ export class Simulation implements ItemContext {
     if (
       cab.car.boosting ||
       result.driftBoost > 0 ||
+      result.stuntLanding > 0 ||
       heavySmash ||
       (pinball && !forcedPinball) ||
       hasEffect(cab.effects, "overdrive") ||
@@ -2170,6 +2184,11 @@ export class Simulation implements ItemContext {
       airTime: 0,
       smashed,
       driftBoost: 0,
+      stuntStarted: null,
+      stuntCompleted: null,
+      stuntLanding: 0,
+      stuntSloppy: false,
+      stuntsLanded: 0,
     };
     if (cab.shortcuts) this.runShortcuts(cab, cab.shortcuts, prev, result);
     cab.effects = tickEffects(cab.effects, TICK_DT);
@@ -3565,19 +3584,29 @@ export class Simulation implements ItemContext {
       launched,
       landed: cab.lastStep.landed,
       airTime: cab.lastStep.airTime,
+      stuntsLanded: cab.lastStep.stuntsLanded,
       carryingFare: tipFactor(cab.fare) > 0,
       nearObstacles: near,
       collidedObstacles: collided,
     });
     style.forEach(() => this.refillNitro(cab));
     const midas = hasEffect(cab.effects, "midas");
+    const stuntsLanded = cab.lastStep.stuntsLanded;
     for (const award of awards) {
       let next = award;
       if (midas && award.tip === "nearMiss") {
         this.awardMidasCash(cab, ITEMS.midas.shaveMoney, cab.car.x, cab.car.y);
         next = { ...award, amount: roundCents(award.amount + ITEMS.midas.goldTip) };
+      } else if (award.tip === "stunt" && stuntsLanded > 1) {
+        next = { ...award, amount: roundCents(award.amount * stuntsLanded) };
       }
-      this.payFareTip(cab, cab.fare!, next);
+      this.payFareTip(
+        cab,
+        cab.fare!,
+        next,
+        undefined,
+        award.tip === "stunt" ? stuntsLanded : undefined,
+      );
     }
   }
 
@@ -3665,11 +3694,18 @@ export class Simulation implements ItemContext {
     });
   }
 
-  private payFareTip(cab: Cab, fare: Fare, award: TipAward, shortcut?: string): void {
+  private payFareTip(
+    cab: Cab,
+    fare: Fare,
+    award: TipAward,
+    shortcut?: string,
+    stunts?: number,
+  ): void {
     const base = fareTip(fare, award);
     const perkId = cab.spec.perk?.id;
     const quakeAir =
-      award.tip === "air" && this.chaosOrb.runningEffect()?.kind === "earthquake"
+      (award.tip === "air" || award.tip === "stunt") &&
+      this.chaosOrb.runningEffect()?.kind === "earthquake"
         ? CHAOS_ORB_CONFIG.earthquakeAirTipMultiplier
         : 1;
     const mult =
@@ -3682,7 +3718,13 @@ export class Simulation implements ItemContext {
       (fare.passenger === "menace" && award.tip === "smash" ? MENACE.smashTipMultiplier : 1);
     const tip = mult !== 1 ? { ...base, amount: roundCents(base.amount * mult) } : base;
     fare.tips = roundCents(fare.tips + tip.amount);
-    this.events.push({ kind: "tip", net: cab.net, ...tip, ...(shortcut && { shortcut }) });
+    this.events.push({
+      kind: "tip",
+      net: cab.net,
+      ...tip,
+      ...(shortcut && { shortcut }),
+      ...(stunts !== undefined && stunts > 0 && { stunts }),
+    });
     this.rewardTip(cab, tip);
   }
 

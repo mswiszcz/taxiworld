@@ -887,6 +887,31 @@ export class Sound {
     });
   }
 
+  /** Plays a crisp rising air-zip when triggering a mid-air stunt flip. */
+  stuntFlip(): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    const now = context.currentTime;
+    const out = this.out("whoosh");
+    const zip = this.tone("triangle", 260, now, 0.16, 0.18, out);
+    zip.frequency.exponentialRampToValueAtTime(740, now + 0.15);
+    this.sweep(now, 0.22, 0.22, 600, 2400, out);
+  }
+
+  /** Plays an ascending harmonic lock chime when a mid-air stunt rotation completes. */
+  stuntLock(count = 1): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    const now = context.currentTime;
+    const out = this.out("driftTier");
+    const lift = Math.min(1.5, 1 + Math.max(0, count - 1) * 0.18);
+    this.tone("triangle", 659.25 * lift, now, 0.11, 0.18, out);
+    this.tone("sine", 987.77 * lift, now + 0.04, 0.18, 0.22, out);
+    if (count >= 2) {
+      this.tone("triangle", 1318.51 * lift, now + 0.08, 0.22, 0.2, out);
+    }
+  }
+
   /** Plays an ascending double sparkle chirp when the nitro tank crosses back into ready. */
   nitroReady(): void {
     const context = this.buses?.context;

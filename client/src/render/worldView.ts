@@ -12,8 +12,11 @@ import {
   type Vector3,
 } from "three";
 import {
+  AIR_STUNT,
   ITEM_COLORS,
   forwardSpeedOf,
+  stuntRotation,
+  type AirStuntKind,
   type Area,
   type BusPortalView,
   type CabTier,
@@ -182,6 +185,7 @@ export interface CabPose {
   reversing?: boolean;
   vip?: boolean;
   immune?: boolean;
+  stunt?: AirStuntKind;
   frame?: Matrix4;
   morph?: MorphPose;
 }
@@ -432,6 +436,7 @@ export class WorldView {
   private readonly kerbGroups = new Map<number, Vec2[]>();
   private readonly bodies = new Map<number, BodyDynamics>();
   private readonly tilts = new Map<number, TiltFollower>();
+  private readonly stunts = new Map<number, { kind: AirStuntKind; progress: number }>();
   private readonly busTilts = new Map<number, TiltFollower>();
   private readonly activeBuses = new Set<number>();
   private readonly morphs = new Map<number, JuggernautMorph>();
@@ -679,6 +684,7 @@ export class WorldView {
     this.pendingCars.clear();
     this.standInCars.clear();
     this.morphs.clear();
+    this.stunts.clear();
     this.busTilts.clear();
     this.disposed = true;
     for (const batch of this.cabBatches.values()) disposeBatch(batch);
@@ -985,14 +991,34 @@ export class WorldView {
       this.cabAxles.get(cab.car) ?? DEFAULT_AXLES,
       tilt.ground,
     );
+    let activeStunt = this.stunts.get(cab.net);
+    if (!airborne) {
+      this.stunts.delete(cab.net);
+      activeStunt = undefined;
+    } else if (cab.stunt) {
+      if (!activeStunt || activeStunt.kind !== cab.stunt) {
+        activeStunt = { kind: cab.stunt, progress: 0 };
+        this.stunts.set(cab.net, activeStunt);
+      }
+      activeStunt.progress += dt / AIR_STUNT.durationSeconds;
+      if (activeStunt.progress >= 1) activeStunt.progress %= 1;
+    } else if (activeStunt) {
+      activeStunt.progress += dt / AIR_STUNT.durationSeconds;
+      if (activeStunt.progress >= 1) {
+        this.stunts.delete(cab.net);
+        activeStunt = undefined;
+      }
+    }
+    const stunt = stuntRotation(activeStunt?.kind, activeStunt?.progress ?? 0);
     const pivot = BODY_PIVOT * scaleY;
     const { cabMatrix: matrix, step } = this;
     matrix.makeTranslation(cab.x, cab.z, -cab.y);
     matrix.multiply(step.makeRotationY(yaw));
     applyTilt(matrix, tilt.step(ground, airborne, dt), step);
     matrix.multiply(step.makeTranslation(0, pivot + pose.heave, 0));
-    matrix.multiply(step.makeRotationX(pose.roll));
-    matrix.multiply(step.makeRotationZ(pose.pitch));
+    if (stunt.yaw !== 0) matrix.multiply(step.makeRotationY(stunt.yaw));
+    matrix.multiply(step.makeRotationX(pose.roll + stunt.roll));
+    matrix.multiply(step.makeRotationZ(pose.pitch + stunt.pitch));
     matrix.multiply(
       step.makeScale(
         scaleXZ * (1 + pose.squash * 0.5),
@@ -1010,6 +1036,7 @@ export class WorldView {
       if (live.has(net)) continue;
       this.bodies.delete(net);
       this.tilts.delete(net);
+      this.stunts.delete(net);
       this.driverLevels.forget(net);
     }
     for (const net of this.morphs.keys()) {

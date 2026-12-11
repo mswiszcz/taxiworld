@@ -40,11 +40,16 @@ export function tipPanel(
   tip: TipKind,
   amount: number,
   combo: number,
-  detail: { airTime?: number; shortcutName?: string } = {},
+  detail: { airTime?: number; shortcutName?: string; stunts?: number } = {},
 ): TipPanel {
   const label = TIPS[tip].label.toUpperCase();
   const airTime = detail.airTime ?? 0;
-  const timedLabel = tip === "air" && airTime > 0 ? `${label} ${airTime.toFixed(1)} s` : label;
+  const timedLabel =
+    tip === "air" && airTime > 0
+      ? `${label} ${airTime.toFixed(1)} s`
+      : tip === "stunt" && (detail.stunts ?? 0) > 1
+        ? `${label} ×${detail.stunts}`
+        : label;
   const title = tip === "shortcut" ? (detail.shortcutName?.toUpperCase() ?? label) : timedLabel;
   return { key: tip, title, value: `+${formatMoney(amount)}`, combo };
 }

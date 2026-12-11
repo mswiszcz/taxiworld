@@ -54,7 +54,7 @@ export const SOLO_MENU: MenuContext = {
 
 const KEYBOARD_CONTROLS: readonly ControlRow[] = [
   { action: "Drive", keys: "W A S D / arrows · RT/LT + stick" },
-  { action: "Handbrake", keys: "Space · B" },
+  { action: "Drift / Air stunt", keys: "Space · B (tap in air)" },
   { action: "Nitro", keys: "Hold Shift · X" },
   { action: "Bash / Yoink", keys: "F · A", needs: "items" },
   { action: "Use item", keys: "E · Y", needs: "items" },
@@ -71,7 +71,7 @@ const KEYBOARD_CONTROLS: readonly ControlRow[] = [
 const TOUCH_CONTROLS: readonly ControlRow[] = [
   { action: "Drive", keys: "Auto-accelerate · Left/Right steer" },
   { action: "Brake / reverse", keys: "Hold BRAKE" },
-  { action: "Handbrake", keys: "Hold DRIFT" },
+  { action: "Drift / Air stunt", keys: "Hold DRIFT · Tap FLIP in air" },
   { action: "Nitro", keys: "Hold NITRO" },
   { action: "Bash / Yoink", keys: "Tap YOINK", needs: "items" },
   { action: "Use item", keys: "Tap ITEM", needs: "items" },
