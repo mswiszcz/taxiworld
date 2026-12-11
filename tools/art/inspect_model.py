@@ -263,23 +263,33 @@ def apply_uv1_checker_overlay(meshes):
                 sep = nt.nodes.new("ShaderNodeSeparateXYZ")
                 nt.links.new(uv_node.outputs["UV"], sep.inputs["Vector"])
 
-                gt = nt.nodes.new("ShaderNodeMath")
-                gt.operation = "GREATER_THAN"
-                gt.inputs[1].default_value = 0.30
-                nt.links.new(sep.outputs["Y"], gt.inputs[0])
+                def make_band(v_lo, v_hi):
+                    gt = nt.nodes.new("ShaderNodeMath")
+                    gt.operation = "GREATER_THAN"
+                    gt.inputs[1].default_value = v_lo
+                    nt.links.new(sep.outputs["Y"], gt.inputs[0])
 
-                lt = nt.nodes.new("ShaderNodeMath")
-                lt.operation = "LESS_THAN"
-                lt.inputs[1].default_value = 0.56
-                nt.links.new(sep.outputs["Y"], lt.inputs[0])
+                    lt = nt.nodes.new("ShaderNodeMath")
+                    lt.operation = "LESS_THAN"
+                    lt.inputs[1].default_value = v_hi
+                    nt.links.new(sep.outputs["Y"], lt.inputs[0])
 
+                    mul = nt.nodes.new("ShaderNodeMath")
+                    mul.operation = "MULTIPLY"
+                    nt.links.new(gt.outputs[0], mul.inputs[0])
+                    nt.links.new(lt.outputs[0], mul.inputs[1])
+                    return mul
+
+                # Match car_parts.py UV1 layout: SIDE_L beltline at V=0.1875, SIDE_R at V=0.5625
+                band_l = make_band(0.155, 0.220)
+                band_r = make_band(0.530, 0.595)
                 band = nt.nodes.new("ShaderNodeMath")
-                band.operation = "MULTIPLY"
-                nt.links.new(gt.outputs[0], band.inputs[0])
-                nt.links.new(lt.outputs[0], band.inputs[1])
+                band.operation = "MAXIMUM"
+                nt.links.new(band_l.outputs[0], band.inputs[0])
+                nt.links.new(band_r.outputs[0], band.inputs[1])
 
                 checker = nt.nodes.new("ShaderNodeTexChecker")
-                checker.inputs["Scale"].default_value = 26.0
+                checker.inputs["Scale"].default_value = 34.0
                 checker.inputs["Color1"].default_value = (0.06, 0.06, 0.08, 1.0)
                 checker.inputs["Color2"].default_value = (0.96, 0.96, 0.98, 1.0)
                 nt.links.new(uv_node.outputs["UV"], checker.inputs["Vector"])

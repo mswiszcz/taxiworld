@@ -56,6 +56,7 @@ from cabs.modifiers import (  # noqa: E402
 )
 from cabs.specs import CAB_SPECS, CabSpec  # noqa: E402
 from cabs.toy_cabs import build_toy_cab  # noqa: E402
+from cabs.tripo_cab import build_tripo_cab, tripo_source_path  # noqa: E402
 from cabs.tuktuk import build_tuktuk_assembly  # noqa: E402
 
 
@@ -320,7 +321,12 @@ def build_cab(name: str):
     mats = cab_materials(spec)
     if spec.procedural:
         root = empty(name)
-        if name == "tuktuk":
+        tripo_mirrors_mesh = None
+        if tripo_source_path(name) is not None:
+            body_obj, _, tripo_mirrors_mesh, placed_spots, fender_hw, sign_at, plate_pos, driver_seat_pos = (
+                build_tripo_cab(name, spec, mats, root)
+            )
+        elif name == "tuktuk":
             body_obj, _, _, placed_spots, fender_hw, sign_at, plate_pos, driver_seat_pos = build_tuktuk_assembly(
                 spec, mats, root
             )
@@ -338,6 +344,13 @@ def build_cab(name: str):
         kit_hoods(root, m, mats)
         kit_spoilers(root, m, mats)
         kit_mirrors(root, m, mats)
+        if tripo_mirrors_mesh is not None:
+            old_m0 = bpy.data.objects.get("mirrors_0")
+            if old_m0 is not None:
+                bpy.data.objects.remove(old_m0, do_unlink=True)
+            m0_obj = bpy.data.objects.new("mirrors_0", tripo_mirrors_mesh)
+            bpy.context.scene.collection.objects.link(m0_obj)
+            m0_obj.parent = root
         kit_roof_scoops(root, m, mats)
         kit_exhausts(root, m, mats)
         anchors = {

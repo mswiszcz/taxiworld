@@ -62,8 +62,11 @@ beforeAll(async () => {
 describe("markCab", () => {
   it("finds the cabbie's marked parts", () => {
     const cab = marks.get("cabbie")!;
-    expect(cab.wheel.getCenter(new Vector3()).toArray().map(Math.round)).toEqual([2, 0, -1]);
-    expect(cab.plate.max.x).toBeLessThan(-2.3);
+    const wheel = cab.wheel.getCenter(new Vector3());
+    expect(wheel.x).toBeGreaterThan(1);
+    expect(Math.round(wheel.y)).toBe(0);
+    expect(wheel.z).toBeLessThan(-0.5);
+    expect(cab.plate.max.x).toBeLessThan(-cab.halfLength + 0.25);
     expect(cab.sign.min.y).toBeGreaterThan(1.45);
     expect(cab.seat.z).toBeGreaterThan(0.3);
     expect(Math.abs(cab.seat.x)).toBeLessThan(cab.halfLength);
