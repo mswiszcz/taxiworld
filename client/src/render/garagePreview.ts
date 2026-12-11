@@ -5,12 +5,14 @@ import {
   PerspectiveCamera,
   Scene,
   SRGBColorSpace,
+  Vector3,
   WebGLRenderer,
 } from "three";
-import { encodePersona, type CarId, type Persona } from "@taxiworld/shared";
+import { encodePersona, type CarId, type Persona, type QuickChatId } from "@taxiworld/shared";
 import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
 import { isPersonaFocus, type GarageFocus } from "../game/garageFocus.ts";
 import type { DevSceneHandle } from "../dev/devBridge.ts";
+import { PlayerEmotes, type EmoteTarget } from "../play/playerEmotes.ts";
 import { loadGarageSet } from "./garageSet.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { PARKED, buildCar, type CarRig } from "./models/car.ts";
@@ -63,6 +65,12 @@ export class GaragePreview {
   private pendingFigure: PersonaFigure | undefined;
   private shownPersona: string | undefined;
   private readonly halos = new LampHalos(this.scene);
+  private readonly emotes = new PlayerEmotes();
+  readonly emoteLayer = this.emotes.root;
+  private readonly emotePos = new Vector3();
+  private readonly emoteTargets: EmoteTarget[] = [
+    { net: 1, x: 0, y: 0, z: 0, side: "right", sideOffset: 0.34, scale: 0.72 },
+  ];
   private lamps: readonly CarLamp[] = [];
   private selection: [CarId, Persona] | undefined;
   private look: CabLook = DEFAULT_LOOK;
@@ -171,6 +179,18 @@ export class GaragePreview {
     this.placeFigure();
   }
 
+  /** Shows a live quick-chat emote bubble and celebrate animation on the showroom driver. */
+  showEmote(emote: QuickChatId): void {
+    if (this.disposed) return;
+    this.emotes.show(1, emote, performance.now() / 1000);
+    this.figure?.celebrate();
+  }
+
+  /** Clears any active quick-chat emote preview bubble from the showroom. */
+  clearEmote(): void {
+    this.emotes.clear();
+  }
+
   setLook(look: CabLook): void {
     this.look = look;
     this.rebuild();
@@ -220,6 +240,8 @@ export class GaragePreview {
     this.rig?.dispose();
     this.figure?.dispose();
     this.pendingFigure?.dispose();
+    this.emotes.clear();
+    this.emotes.root.remove();
     this.halos.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -428,6 +450,18 @@ export class GaragePreview {
     }
     this.devBeforeRender?.();
     this.renderer.render(this.scene, this.camera);
+    const width = this.canvas.clientWidth || this.canvas.width;
+    const height = this.canvas.clientHeight || this.canvas.height;
+    if (width > 0 && height > 0 && this.figure && this.figure.root.visible) {
+      this.figure.root.getWorldPosition(this.emotePos);
+      const target = this.emoteTargets[0]!;
+      target.x = this.emotePos.x;
+      target.y = -this.emotePos.z;
+      target.z = this.emotePos.y + 1.68;
+      this.emotes.update(now / 1000, { camera: this.camera, width, height }, this.emoteTargets);
+    } else {
+      this.emotes.clear();
+    }
     this.devAfterRender?.();
     this.frame = requestAnimationFrame(this.tick);
   };

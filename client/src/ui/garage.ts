@@ -14,6 +14,7 @@ import {
   type CarId,
   type CosmeticId,
   type CosmeticLoadout,
+  type QuickChatId,
   type RushPassClaimResponse,
   type RushPassTrack,
   type ShopState,
@@ -136,6 +137,7 @@ export interface Garage {
   home(): void;
   setPersonaOpen(open: boolean): void;
   setPersonaDock(element: HTMLElement): void;
+  playEmote(emote: QuickChatId): void;
   starting(on: boolean): void;
   dispose(): void;
 }
@@ -1400,6 +1402,10 @@ export function garage(options: GarageOptions): Garage {
     starting(on) {
       launching = on;
       render();
+    },
+    playEmote(emote) {
+      wake();
+      audio?.sound.emote(emote);
     },
     dispose() {
       window.removeEventListener("keydown", onKey);

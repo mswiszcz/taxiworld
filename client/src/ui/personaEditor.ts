@@ -52,6 +52,7 @@ export interface PersonaEditorOptions {
   done(persona: Persona, emoteWheel: QuickChatId[]): void;
   onOpen(focus: PersonaFocus): void;
   onPreview(persona: Persona): void;
+  onPreviewEmote?: (emote: QuickChatId) => void;
   onFocus(focus: PersonaFocus): void;
   onClose(): void;
 }
@@ -239,6 +240,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
       },
       () => {
         activeSlot = index;
+        options.onPreviewEmote?.(id);
         render();
       },
       el("span", { class: "persona-wheel-key", "aria-hidden": "true" }, String(index + 1)),
@@ -269,6 +271,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
       },
       () => {
         draftWheel = assignWheelSlot(draftWheel, activeSlot, item.id);
+        options.onPreviewEmote?.(item.id);
         render();
       },
       badge,
@@ -297,16 +300,27 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
       },
       "Reset",
     );
+    const activeEmoteId = draftWheel[activeSlot]!;
+    const activeEmote = QUICK_CHAT_MAP[activeEmoteId];
+    const testBtn = button(
+      {
+        class: "persona-wheel-test",
+        "data-key": "emote-test",
+        "aria-label": `Test ${activeEmote.label}`,
+      },
+      () => options.onPreviewEmote?.(activeEmoteId),
+      "Test",
+    );
     const wheelHead = el(
       "div",
       { class: "persona-wheel-head" },
       el("h3", { class: "persona-group-title" }, "Your Wheel (Press T)"),
-      resetBtn,
+      el("div", { class: "persona-wheel-actions" }, testBtn, resetBtn),
     );
     const hint = el(
       "p",
       { class: "persona-wheel-hint" },
-      `Slot ${activeSlot + 1} selected · Pick an emote below to assign or swap.`,
+      `Slot ${activeSlot + 1} selected · Click any emote to test & assign.`,
     );
     const wheelSection = el(
       "section",

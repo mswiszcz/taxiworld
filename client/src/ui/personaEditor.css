@@ -197,11 +197,22 @@
   margin: 0;
 }
 
+.persona-wheel-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.persona-wheel-test,
 .persona-wheel-reset {
   font-size: 12px;
   min-height: 30px;
   min-width: 0;
   padding: 4px 10px;
+}
+
+.persona-wheel-test {
+  background: linear-gradient(180deg, #ffe066, var(--taxi) 50%, var(--taxi-shade));
+  color: var(--outline);
 }
 
 .persona-wheel-hint {

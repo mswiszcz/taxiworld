@@ -420,9 +420,14 @@ export function renderLandingScreen(
           preview?.focus(focus);
         },
         onPreview: (draft) => preview?.showPersona(draft),
+        onPreviewEmote: (emote) => {
+          shop.playEmote(emote);
+          preview?.showEmote(emote);
+        },
         onFocus: (focus) => preview?.focus(focus),
         onClose: () => {
           shop.setPersonaOpen(false);
+          preview?.clearEmote();
           preview?.showPersona(parsedPersona(loadout.persona));
           preview?.focus("whole");
         },
@@ -675,6 +680,7 @@ export function renderLandingScreen(
 
   try {
     preview = new GaragePreview(canvas, options.kit);
+    previewBox.append(preview.emoteLayer);
   } catch (error) {
     console.error("WebGL preview unavailable", error);
     canvas.replaceWith(el("p", { class: "muted preview-fallback" }, "3D preview needs WebGL."));
