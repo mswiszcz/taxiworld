@@ -95,10 +95,10 @@ export function permanentBlockades(
 export function cityClosures(
   _props: readonly Prop[],
   events: readonly CityEvent[],
-  perimeter: readonly Vec2[][],
+  _perimeter: readonly Vec2[][],
 ): ClosurePlacement[] {
   const shut = events.filter(isShutEvent);
-  return [...shut.flatMap(outwardEnds).flatMap(blockadeLayout), ...hoardingLayout(perimeter)];
+  return shut.flatMap(outwardEnds).flatMap(blockadeLayout);
 }
 
 export function hoardingLayout(lines: readonly Vec2[][]): ClosurePlacement[] {

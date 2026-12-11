@@ -140,11 +140,18 @@ describe("cityClosures", () => {
   };
 
   describe("when the city props hold the event ends as copies", () => {
-    it("places each end's sign once, outside the stretch, and excludes permanent blockades from physical barriers", () => {
+    it("places each end's sign once, outside the stretch, and excludes permanent blockades and perimeter hoardings", () => {
       const props = [BLOCKADE, ...structuredClone(shut.ends)];
-      const placements = cityClosures(props, structuredClone([shut]), []);
+      const perimeter: Vec2[][] = [
+        [
+          [0, 10],
+          [20, 10],
+        ],
+      ];
+      const placements = cityClosures(props, structuredClone([shut]), perimeter);
       const signs = of(placements, "road_closed_sign");
       expect(signs).toHaveLength(2);
+      expect(of(placements, "hoarding_panel")).toEqual([]);
       expect(signs.map((sign) => sign.position[0]).sort((a, b) => a - b)[0]).toBeLessThan(0);
       expect(signs.map((sign) => sign.position[0]).sort((a, b) => a - b)[1]).toBeGreaterThan(24);
       expect(permanentBlockades(props, structuredClone([shut]))).toEqual([BLOCKADE]);

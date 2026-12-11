@@ -45,7 +45,7 @@ import {
   permanentBlockades,
   type ClosureModel,
 } from "./closures.ts";
-import { DeadEndStrips } from "./deadEndStrips.ts";
+import { DeadEndStrips, visiblePerimeterLines } from "./deadEndStrips.ts";
 import {
   buildBatchedLayer,
   buildTransformedBatchedLayer,
@@ -1262,9 +1262,11 @@ export class CityView {
         this.add(chunk, material, { cast: shadows, receive: true });
       }
     }
+    const permanent = permanentBlockades(city.props, events);
+    const ribbons = [...(city.closureRibbons ?? []), ...visiblePerimeterLines(city, permanent)];
     this.deadEndStrips = new DeadEndStrips(
-      permanentBlockades(city.props, events),
-      city.closureRibbons ?? [],
+      permanent,
+      ribbons,
       (x, y) => this.drawn.height(x, y),
       bloom,
     );

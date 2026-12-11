@@ -619,7 +619,6 @@ export class Minimap {
     markerScale: number,
   ): void {
     const project = (point: Vec2) => toFramePoint(frame, point);
-    const palette = minimapColors(this.colorblind);
     const eventKeys = new Set(
       this.events
         .filter(isShutEvent)
@@ -635,7 +634,14 @@ export class Minimap {
     context.setLineDash([]);
     context.lineCap = "round";
     if ((this.city.closureRibbons?.length ?? 0) > 0) {
-      context.strokeStyle = palette.eventShut;
+      context.strokeStyle = INK;
+      context.lineWidth = Math.max(2.2, 2.5 * markerScale);
+      for (const line of this.city.closureRibbons ?? []) {
+        context.beginPath();
+        for (const point of line) context.lineTo(...project(point));
+        context.stroke();
+      }
+      context.strokeStyle = GOLD;
       context.lineWidth = Math.max(1.2, 1.5 * markerScale);
       for (const line of this.city.closureRibbons ?? []) {
         context.beginPath();
@@ -650,7 +656,7 @@ export class Minimap {
       context.beginPath();
       for (const point of span) context.lineTo(...project(point));
       context.stroke();
-      context.strokeStyle = palette.eventShut;
+      context.strokeStyle = GOLD;
       context.lineWidth = EVENT_END_WIDTH * markerScale;
       context.beginPath();
       for (const point of span) context.lineTo(...project(point));

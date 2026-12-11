@@ -20,26 +20,49 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { blockadeSpan, type BlockadeProp, type Vec2 } from "@taxiworld/shared";
+import {
+  blockadeSpan,
+  distanceToSegment,
+  innerRect,
+  type BlockadeProp,
+  type CityData,
+  type Rect,
+  type Vec2,
+} from "@taxiworld/shared";
 import { GROUND_LAYERS } from "./groundOcclusion.ts";
 import { glowStrength, type Clock } from "./markerMaterials.ts";
 import { DISPLAY_FONT } from "./markers.ts";
 
-export const STRIP_CURTAIN_HEIGHT = 2.95;
-export const STRIP_TILE_WIDTH = 7.0;
-export const RIBBON_CURTAIN_HEIGHT = 1.9;
-export const RIBBON_TILE_WIDTH = 4.0;
-const GROUND_CORE_HALF = 0.55;
-const GROUND_HALO_HALF = 1.65;
+export const STRIP_BOTTOM_Y = 0.95;
+export const STRIP_BAND_HEIGHT = 1.0;
+export const STRIP_CURTAIN_HEIGHT = 2.2;
+export const STRIP_TILE_WIDTH = 7.6;
+export const STRIP_SCROLL_SPEED = 0.24;
+
+export const RIBBON_BOTTOM_Y = STRIP_BOTTOM_Y;
+export const RIBBON_BAND_HEIGHT = STRIP_BAND_HEIGHT;
+export const RIBBON_TILE_WIDTH = 3.2;
+export const RIBBON_SCROLL_SPEED = 0.57;
+
+const PERIMETER_RECT_TOL = 1.5;
+const PERIMETER_STEP = 8.0;
+const PERIMETER_RAY_MAX = 180;
+const PERIMETER_ROAD_PAD = 2.0;
+
+const GROUND_CORE_HALF = 0.45;
+const GROUND_HALO_HALF = 1.45;
 const GROUND_LIFT = 0.16;
 const CURTAIN_LIFT = 0.04;
 const SAMPLE_STEP = 2.0;
-const POST_SIZE = 0.24;
-const POST_HEIGHT = 2.55;
+const RIBBON_POST_STEP = 16.0;
+const MIN_POST_GAP = 1.5;
 const STRIP_RENDER_ORDER = GROUND_LAYERS.route + 1;
 
-const CORE_RGB: readonly [number, number, number] = [1.65, 0.36, 0.22];
+const CORE_RGB: readonly [number, number, number] = [1.55, 1.24, 0.1];
 const ZERO_RGB: readonly [number, number, number] = [0, 0, 0];
+const CHARCOAL_RGB: readonly [number, number, number] = [0.13, 0.14, 0.17];
+const POLE_YELLOW_RGB: readonly [number, number, number] = [1.0, 0.82, 0.08];
+const CAP_YELLOW_RGB: readonly [number, number, number] = [1.0, 0.88, 0.18];
 
 const COMMON = "#include <common>";
 const BEGIN_VERTEX = "#include <begin_vertex>";
@@ -49,119 +72,168 @@ const COLOR_FRAGMENT = "#include <color_fragment>";
 type HeightAt = (x: number, y: number) => number;
 
 function fallbackTexture(): Texture {
-  const data = new Uint8Array([255, 64, 52, 200]);
+  const data = new Uint8Array([255, 224, 38, 220]);
   const texture = new DataTexture(data, 1, 1, RGBAFormat);
   texture.needsUpdate = true;
   return texture;
 }
 
-function drawChevronRail(
+function drawHoloTapeFrame(
   ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
   width: number,
   height: number,
-  stripeWidth: number,
-): void {
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, y, width, height);
-  ctx.clip();
-  ctx.fillStyle = "#1b1b1f";
-  ctx.fillRect(x, y, width, height);
-  ctx.fillStyle = "#ffc21a";
-  for (let sx = -height; sx < width + height; sx += stripeWidth * 2) {
-    ctx.beginPath();
-    ctx.moveTo(x + sx, y + height);
-    ctx.lineTo(x + sx + stripeWidth, y + height);
-    ctx.lineTo(x + sx + stripeWidth + height, y);
-    ctx.lineTo(x + sx + height, y);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-function createStripTexture(): Texture {
-  if (typeof document === "undefined") return fallbackTexture();
-  const width = 1024;
-  const height = 256;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return fallbackTexture();
+  feather: number,
+  railHeight: number,
+  backAlpha: number,
+): { bandTop: number; bandBottom: number; innerTop: number; innerBottom: number } {
+  const bandTop = feather;
+  const bandBottom = height - feather;
+  const innerTop = bandTop + railHeight;
+  const innerBottom = bandBottom - railHeight;
 
   ctx.clearRect(0, 0, width, height);
 
-  // Upper translucent holographic crimson fade-out (matching DestinationBeacon column glow).
-  const topGrad = ctx.createLinearGradient(0, 0, 0, 74);
-  topGrad.addColorStop(0, "rgba(255, 52, 46, 0.0)");
-  topGrad.addColorStop(0.55, "rgba(255, 52, 46, 0.18)");
-  topGrad.addColorStop(1, "rgba(255, 52, 46, 0.44)");
+  // Soft yellow holo-glow feather above and below the suspended tape.
+  const topGrad = ctx.createLinearGradient(0, 0, 0, bandTop);
+  topGrad.addColorStop(0, "rgba(255, 224, 38, 0.0)");
+  topGrad.addColorStop(1, "rgba(255, 224, 38, 0.36)");
   ctx.fillStyle = topGrad;
-  ctx.fillRect(0, 0, width, 74);
+  ctx.fillRect(0, 0, width, bandTop);
 
-  // Subtle horizontal scanlines in the energy field.
-  ctx.fillStyle = "rgba(255, 180, 120, 0.14)";
-  for (let sy = 18; sy < 72; sy += 10) ctx.fillRect(0, sy, width, 2);
+  const botGrad = ctx.createLinearGradient(0, bandBottom, 0, height);
+  botGrad.addColorStop(0, "rgba(255, 224, 38, 0.36)");
+  botGrad.addColorStop(1, "rgba(255, 224, 38, 0.0)");
+  ctx.fillStyle = botGrad;
+  ctx.fillRect(0, bandBottom, width, feather);
 
-  // Arcade dark-ink banner strip matching DestinationBeacon's drawArcadeLabel palette.
-  ctx.fillStyle = "rgba(27, 18, 52, 0.84)";
-  ctx.fillRect(0, 74, width, 98);
-  ctx.fillStyle = "#ff3b30";
-  ctx.fillRect(0, 72, width, 6);
-  ctx.fillRect(0, 168, width, 6);
-  ctx.fillStyle = "#ffc21a";
-  ctx.fillRect(0, 78, width, 3);
-  ctx.fillRect(0, 165, width, 3);
+  // Translucent dark-charcoal holo backing for punchy daylight legibility.
+  ctx.fillStyle = `rgba(24, 21, 10, ${backAlpha})`;
+  ctx.fillRect(0, bandTop, width, bandBottom - bandTop);
 
-  // Slanted caution slashes framing the arcade text.
-  ctx.save();
-  ctx.fillStyle = "rgba(255, 194, 26, 0.88)";
-  for (const base of [42, 74, 106, width - 132, width - 100, width - 68]) {
-    ctx.beginPath();
-    ctx.moveTo(base, 152);
-    ctx.lineTo(base + 18, 152);
-    ctx.lineTo(base + 34, 94);
-    ctx.lineTo(base + 16, 94);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
+  // Luminous yellow laser border rails at top and bottom of the tape.
+  const hotH = Math.max(2, Math.round(railHeight * 0.35));
+  const hotOffset = Math.floor((railHeight - hotH) / 2);
+  ctx.fillStyle = "#ffd000";
+  ctx.fillRect(0, bandTop, width, railHeight);
+  ctx.fillRect(0, innerBottom, width, railHeight);
+  ctx.fillStyle = "#fff49a";
+  ctx.fillRect(0, bandTop + hotOffset, width, hotH);
+  ctx.fillRect(0, innerBottom + hotOffset, width, hotH);
 
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = `26px ${DISPLAY_FONT}`;
-  ctx.fillStyle = "#ff6b5e";
-  ctx.fillText("SITE CLOSED  •  DO NOT CROSS", width / 2, 101, width - 290);
+  return { bandTop, bandBottom, innerTop, innerBottom };
+}
 
-  ctx.font = `56px ${DISPLAY_FONT}`;
-  ctx.lineWidth = 10;
+function drawLeftChevron(
+  ctx: CanvasRenderingContext2D,
+  tipX: number,
+  centerY: number,
+  spanX: number,
+  halfH: number,
+  thickness: number,
+  outlineWidth: number,
+): void {
+  const rightX = tipX + spanX;
+  const innerTipX = tipX + thickness;
+  const innerRightX = rightX + thickness;
+
+  ctx.beginPath();
+  ctx.moveTo(tipX, centerY);
+  ctx.lineTo(rightX, centerY - halfH);
+  ctx.lineTo(innerRightX, centerY - halfH);
+  ctx.lineTo(innerTipX, centerY);
+  ctx.lineTo(innerRightX, centerY + halfH);
+  ctx.lineTo(rightX, centerY + halfH);
+  ctx.closePath();
+
+  ctx.lineWidth = outlineWidth;
   ctx.lineJoin = "round";
   ctx.strokeStyle = "#1b1b1f";
-  ctx.strokeText("DEAD END", width / 2, 141, width - 290);
-  ctx.fillStyle = "#ffc21a";
-  ctx.fillText("DEAD END", width / 2, 141, width - 290);
+  ctx.stroke();
+  ctx.fillStyle = "#ffe026";
+  ctx.fill();
 
-  // Lower translucent crimson energy veil.
-  const lowGrad = ctx.createLinearGradient(0, 174, 0, 218);
-  lowGrad.addColorStop(0, "rgba(255, 52, 46, 0.5)");
-  lowGrad.addColorStop(1, "rgba(255, 52, 46, 0.34)");
-  ctx.fillStyle = lowGrad;
-  ctx.fillRect(0, 174, width, 44);
-  ctx.fillStyle = "rgba(255, 200, 140, 0.14)";
-  for (let sy = 182; sy < 216; sy += 9) ctx.fillRect(0, sy, width, 2);
+  // Crisp upper arm sheen matching comical arcade trim.
+  ctx.beginPath();
+  ctx.moveTo(tipX + 2, centerY);
+  ctx.lineTo(rightX, centerY - halfH + 2);
+  ctx.lineTo(rightX + thickness * 0.55, centerY - halfH + 2);
+  ctx.lineTo(tipX + thickness * 0.55, centerY);
+  ctx.closePath();
+  ctx.fillStyle = "#fff59e";
+  ctx.fill();
+}
 
-  // Foot hazard chevron fence rail (echoing DestinationBeacon FENCE_CELLS).
-  drawChevronRail(ctx, 0, 218, width, 38, 32);
+function drawLedScanlines(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  top: number,
+  bottom: number,
+): void {
+  ctx.fillStyle = "rgba(18, 15, 4, 0.22)";
+  for (let y = top; y < bottom; y += 6) {
+    ctx.fillRect(0, y, width, 2);
+  }
+  ctx.fillStyle = "rgba(18, 15, 4, 0.14)";
+  for (let x = 0; x < width; x += 10) {
+    ctx.fillRect(x, top, 2, bottom - top);
+  }
+  ctx.fillStyle = "rgba(255, 250, 190, 0.15)";
+  for (let y = top + 3; y < bottom; y += 12) {
+    ctx.fillRect(0, y, width, 1);
+  }
+}
 
+function finalizeHoloTexture(canvas: HTMLCanvasElement): Texture {
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.wrapS = RepeatWrapping;
   texture.wrapT = ClampToEdgeWrapping;
   texture.needsUpdate = true;
   return texture;
+}
+
+function createStripTexture(): Texture {
+  if (typeof document === "undefined") return fallbackTexture();
+  const width = 1024;
+  const height = 192;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return fallbackTexture();
+
+  const { innerTop, innerBottom } = drawHoloTapeFrame(ctx, width, height, 24, 10, 0.54);
+  const centerY = (innerTop + innerBottom) / 2 + 2;
+
+  // Pack of 4 chunky left-pointing comic chevrons (<<<) on x = 24..216.
+  for (let i = 0; i < 4; i++) {
+    drawLeftChevron(ctx, 28 + i * 44, centerY - 2, 22, 42, 16, 7);
+  }
+
+  // Single bold comic-arcade cyberpunk warning line.
+  const textX = 618;
+  const textY = 98;
+  const maxTextW = 740;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `74px ${DISPLAY_FONT}`;
+  ctx.lineWidth = 11;
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#1b1b1f";
+  ctx.strokeText("DEAD END!  DO NOT CROSS!", textX, textY, maxTextW);
+  ctx.fillStyle = "#ffe026";
+  ctx.fillText("DEAD END!  DO NOT CROSS!", textX, textY, maxTextW);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(226, innerTop, width - 236, (innerBottom - innerTop) * 0.44);
+  ctx.clip();
+  ctx.fillStyle = "#fff6a6";
+  ctx.fillText("DEAD END!  DO NOT CROSS!", textX, textY, maxTextW);
+  ctx.restore();
+
+  drawLedScanlines(ctx, width, innerTop, innerBottom);
+  return finalizeHoloTexture(canvas);
 }
 
 function createRibbonTexture(): Texture {
@@ -174,25 +246,18 @@ function createRibbonTexture(): Texture {
   const ctx = canvas.getContext("2d");
   if (!ctx) return fallbackTexture();
 
-  ctx.clearRect(0, 0, width, height);
+  const { innerTop, innerBottom } = drawHoloTapeFrame(ctx, width, height, 16, 8, 0.5);
+  const centerY = (innerTop + innerBottom) / 2;
 
-  const grad = ctx.createLinearGradient(0, 0, 0, 96);
-  grad.addColorStop(0, "rgba(255, 52, 46, 0.0)");
-  grad.addColorStop(0.45, "rgba(255, 52, 46, 0.24)");
-  grad.addColorStop(1, "rgba(255, 52, 46, 0.52)");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, width, 96);
+  // Seamless repeating row of comic left-pointing chevrons across the open flank.
+  const count = 8;
+  const step = width / count;
+  for (let i = 0; i < count; i++) {
+    drawLeftChevron(ctx, 12 + i * step, centerY, 20, 28, 15, 6);
+  }
 
-  ctx.fillStyle = "#ffc21a";
-  ctx.fillRect(0, 92, width, 4);
-  drawChevronRail(ctx, 0, 96, width, 32, 24);
-
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  texture.wrapS = RepeatWrapping;
-  texture.wrapT = ClampToEdgeWrapping;
-  texture.needsUpdate = true;
-  return texture;
+  drawLedScanlines(ctx, width, innerTop, innerBottom);
+  return finalizeHoloTexture(canvas);
 }
 
 function createCurtainMaterial(
@@ -203,7 +268,7 @@ function createCurtainMaterial(
 ): MeshBasicMaterial {
   const material = new MeshBasicMaterial({
     map,
-    color: new Color().setScalar(bloom ? 1.12 : 1.0),
+    color: new Color().setScalar(bloom ? 1.24 : 1.04),
     transparent: true,
     depthWrite: false,
     side: DoubleSide,
@@ -228,7 +293,7 @@ function createCurtainMaterial(
       .replace(
         COLOR_FRAGMENT,
         `${COLOR_FRAGMENT}
-        float stripWave = 0.88 + 0.16 * sin(markerTime * 3.4 - vDeadEndUv.x * 8.0 + vDeadEndUv.y * 4.0);
+        float stripWave = 0.90 + 0.14 * sin(markerTime * 4.5 - vDeadEndUv.x * 6.0 + vDeadEndUv.y * 14.0);
         diffuseColor.rgb *= stripWave;`,
       );
   };
@@ -276,7 +341,8 @@ function createGroundGlowMaterial(clock: Clock, bloom: boolean): MeshBasicMateri
 function curtainSegmentGeometry(
   a: Vec2,
   b: Vec2,
-  height: number,
+  bottomY: number,
+  bandHeight: number,
   tileWidth: number,
   groundAt: HeightAt,
 ): BufferGeometry | null {
@@ -286,17 +352,17 @@ function curtainSegmentGeometry(
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  const repeatU = Math.max(1, Math.round(length / tileWidth));
+  const repeatU = length / tileWidth;
 
   for (let i = 0; i <= slices; i++) {
     const t = i / slices;
     const wx = a[0] + (b[0] - a[0]) * t;
     const wy = a[1] + (b[1] - a[1]) * t;
-    const y0 = groundAt(wx, wy) + CURTAIN_LIFT;
+    const y0 = groundAt(wx, wy) + bottomY + CURTAIN_LIFT;
     const u = t * repeatU;
     positions.push(wx, y0, -wy);
     uvs.push(u, 0);
-    positions.push(wx, y0 + height, -wy);
+    positions.push(wx, y0 + bandHeight, -wy);
     uvs.push(u, 1);
   }
   for (let i = 0; i < slices; i++) {
@@ -359,28 +425,53 @@ function groundStripSegmentGeometry(a: Vec2, b: Vec2, groundAt: HeightAt): Buffe
   return geometry;
 }
 
-function paintedPost(x: number, y: number, groundY: number): BufferGeometry {
-  const box = new BoxGeometry(POST_SIZE, POST_HEIGHT, POST_SIZE).toNonIndexed();
-  box.translate(x, groundY + POST_HEIGHT / 2, -y);
+function coloredBox(
+  width: number,
+  height: number,
+  depth: number,
+  x: number,
+  yBottom: number,
+  z: number,
+  rgb: readonly [number, number, number],
+): BufferGeometry {
+  const box = new BoxGeometry(width, height, depth).toNonIndexed();
+  box.translate(x, yBottom + height / 2, z);
   const pos = box.getAttribute("position");
   const colors = new Float32Array(pos.count * 3);
-  const capThreshold = groundY + POST_HEIGHT - 0.38;
-  const bandThreshold = groundY + 0.55;
-  for (let i = 0; i < pos.count; i++) {
-    const py = pos.getY(i);
-    if (py >= capThreshold) {
-      colors.set([1.0, 0.28, 0.2], i * 3);
-    } else if (py <= bandThreshold) {
-      colors.set([1.0, 0.76, 0.1], i * 3);
-    } else {
-      colors.set([0.14, 0.15, 0.2], i * 3);
-    }
-  }
+  for (let i = 0; i < pos.count; i++) colors.set(rgb, i * 3);
   box.setAttribute("color", new BufferAttribute(colors, 3));
   for (const name of Object.keys(box.attributes)) {
     if (name !== "position" && name !== "normal" && name !== "color") box.deleteAttribute(name);
   }
   return box;
+}
+
+function paintedStanchion(
+  x: number,
+  y: number,
+  groundY: number,
+  bandBottom: number,
+  bandTop: number,
+): BufferGeometry {
+  const z = -y;
+  const housingBottom = bandBottom - 0.06;
+  const housingTop = bandTop + 0.08;
+  const parts = [
+    // Foot base
+    coloredBox(0.42, 0.14, 0.42, x, groundY, z, CHARCOAL_RGB),
+    // Yellow stanchion pole
+    coloredBox(0.14, housingTop - 0.14, 0.14, x, groundY + 0.14, z, POLE_YELLOW_RGB),
+    // Mid collar
+    coloredBox(0.18, 0.1, 0.18, x, groundY + 0.48, z, CHARCOAL_RGB),
+    // Dark-charcoal holographic projector housing bracketing the floating tape
+    coloredBox(0.26, housingTop - housingBottom, 0.26, x, groundY + housingBottom, z, CHARCOAL_RGB),
+    // Bright yellow emitter cap
+    coloredBox(0.28, 0.12, 0.28, x, groundY + housingTop, z, CAP_YELLOW_RGB),
+  ];
+  const merged = mergeGeometries(parts, false);
+  for (const part of parts) part.dispose();
+  if (!merged) throw new Error("Failed to merge DeadEndStrips stanchion geometry");
+  return merged;
 }
 
 function mergeAndDispose(parts: BufferGeometry[]): BufferGeometry | null {
@@ -392,10 +483,143 @@ function mergeAndDispose(parts: BufferGeometry[]): BufferGeometry | null {
   return merged;
 }
 
+function widenSpan([a, b]: [Vec2, Vec2], pad: number): [Vec2, Vec2] {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return [a, b];
+  const ux = (dx / len) * pad;
+  const uy = (dy / len) * pad;
+  return [
+    [a[0] - ux, a[1] - uy],
+    [b[0] + ux, b[1] + uy],
+  ];
+}
+
+function isOnRect(p: Vec2, rect: Rect): boolean {
+  return (
+    Math.abs(p[0] - rect.minX) < PERIMETER_RECT_TOL ||
+    Math.abs(p[0] - rect.maxX) < PERIMETER_RECT_TOL ||
+    Math.abs(p[1] - rect.minY) < PERIMETER_RECT_TOL ||
+    Math.abs(p[1] - rect.maxY) < PERIMETER_RECT_TOL
+  );
+}
+
+function rayHitsSegment(origin: Vec2, dir: Vec2, a: Vec2, b: Vec2, maxDist: number): boolean {
+  const vx = b[0] - a[0];
+  const vy = b[1] - a[1];
+  const det = dir[0] * -vy - dir[1] * -vx;
+  if (Math.abs(det) < 1e-9) return false;
+  const rx = a[0] - origin[0];
+  const ry = a[1] - origin[1];
+  const t = (rx * -vy - ry * -vx) / det;
+  const u = (dir[0] * ry - dir[1] * rx) / det;
+  return t > 1.0 && t < maxDist && u >= -0.02 && u <= 1.02;
+}
+
+interface DrivableRoadSeg {
+  a: Vec2;
+  b: Vec2;
+  reach: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export function visiblePerimeterLines(
+  city: Pick<CityData, "bounds" | "perimeter" | "closureRibbons" | "roads">,
+  permanentBlockades: readonly BlockadeProp[],
+): Vec2[][] {
+  if (city.perimeter.length === 0) return [];
+  const rect = innerRect(city.bounds);
+
+  const blockers: [Vec2, Vec2][] = [];
+  for (const blockade of permanentBlockades) {
+    if (!blockade.interior && !isOnRect(blockade.position, rect)) {
+      blockers.push(widenSpan(blockadeSpan(blockade), PERIMETER_ROAD_PAD));
+    }
+  }
+  for (const ribbon of city.closureRibbons ?? []) {
+    for (let i = 1; i < ribbon.length; i++) {
+      blockers.push([ribbon[i - 1]!, ribbon[i]!]);
+    }
+  }
+
+  const roadSegs: DrivableRoadSeg[] = [];
+  for (const road of city.roads) {
+    if (road.kind === "pedestrian") continue;
+    const reach = road.width / 2 + PERIMETER_ROAD_PAD;
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1]!;
+      const b = road.points[i]!;
+      roadSegs.push({
+        a,
+        b,
+        reach,
+        minX: Math.min(a[0], b[0]) - reach,
+        maxX: Math.max(a[0], b[0]) + reach,
+        minY: Math.min(a[1], b[1]) - reach,
+        maxY: Math.max(a[1], b[1]) + reach,
+      });
+    }
+  }
+
+  const isSuppressed = (mid: Vec2, inwardNormal: Vec2): boolean => {
+    for (const [sa, sb] of blockers) {
+      if (rayHitsSegment(mid, inwardNormal, sa, sb, PERIMETER_RAY_MAX)) return true;
+    }
+    const [mx, my] = mid;
+    for (const seg of roadSegs) {
+      if (mx < seg.minX || mx > seg.maxX || my < seg.minY || my > seg.maxY) continue;
+      if (distanceToSegment(mx, my, seg.a, seg.b) <= seg.reach) return true;
+    }
+    return false;
+  };
+
+  const kept: Vec2[][] = [];
+  for (const line of city.perimeter) {
+    let current: Vec2[] | null = null;
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1]!;
+      const b = line[i]!;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 0.2) {
+        current = null;
+        continue;
+      }
+      // perimeterLines runs CCW around the city rect, so left normal points inward.
+      const normal: Vec2 = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+      const steps = Math.max(1, Math.ceil(len / PERIMETER_STEP));
+      for (let k = 0; k < steps; k++) {
+        const t0 = k / steps;
+        const t1 = (k + 1) / steps;
+        const p0: Vec2 = [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0];
+        const p1: Vec2 = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1];
+        const mid: Vec2 = [(p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5];
+        if (isSuppressed(mid, normal)) {
+          current = null;
+          continue;
+        }
+        const tail = current?.at(-1);
+        if (current && tail && Math.hypot(tail[0] - p0[0], tail[1] - p0[1]) < 1e-4) {
+          current.push(p1);
+        } else {
+          current = [p0, p1];
+          kept.push(current);
+        }
+      }
+    }
+  }
+  return kept;
+}
+
 export class DeadEndStrips {
   readonly root = new Group();
   private readonly clock: Clock = { value: 0 };
   private readonly owned: (BufferGeometry | Material | Texture)[] = [];
+  private stripTex: Texture | null = null;
+  private ribbonTex: Texture | null = null;
 
   constructor(
     blockades: readonly BlockadeProp[],
@@ -409,39 +633,62 @@ export class DeadEndStrips {
     const ribbonParts: BufferGeometry[] = [];
     const groundParts: BufferGeometry[] = [];
     const postParts: BufferGeometry[] = [];
+    const placedPosts: Vec2[] = [];
 
+    const addStanchion = (x: number, y: number, bandBottom: number, bandTop: number): void => {
+      if (placedPosts.some(([px, py]) => Math.hypot(px - x, py - y) < MIN_POST_GAP)) return;
+      placedPosts.push([x, y]);
+      postParts.push(paintedStanchion(x, y, groundAt(x, y), bandBottom, bandTop));
+    };
+
+    const stripTop = STRIP_BOTTOM_Y + STRIP_BAND_HEIGHT;
     for (const blockade of blockades) {
       const [a, b] = blockadeSpan(blockade);
       const curtain = curtainSegmentGeometry(
         a,
         b,
-        STRIP_CURTAIN_HEIGHT,
+        STRIP_BOTTOM_Y,
+        STRIP_BAND_HEIGHT,
         STRIP_TILE_WIDTH,
         groundAt,
       );
       if (curtain) curtainParts.push(curtain);
       const glow = groundStripSegmentGeometry(a, b, groundAt);
       if (glow) groundParts.push(glow);
-      postParts.push(
-        paintedPost(a[0], a[1], groundAt(a[0], a[1])),
-        paintedPost(b[0], b[1], groundAt(b[0], b[1])),
-      );
+      addStanchion(a[0], a[1], STRIP_BOTTOM_Y, stripTop);
+      addStanchion(b[0], b[1], STRIP_BOTTOM_Y, stripTop);
     }
 
+    const ribbonTop = RIBBON_BOTTOM_Y + RIBBON_BAND_HEIGHT;
     for (const line of ribbons) {
+      if (line.length === 0) continue;
+      addStanchion(line[0]![0], line[0]![1], RIBBON_BOTTOM_Y, ribbonTop);
       for (let i = 1; i < line.length; i++) {
         const a = line[i - 1]!;
         const b = line[i]!;
         const ribbon = curtainSegmentGeometry(
           a,
           b,
-          RIBBON_CURTAIN_HEIGHT,
+          RIBBON_BOTTOM_Y,
+          RIBBON_BAND_HEIGHT,
           RIBBON_TILE_WIDTH,
           groundAt,
         );
         if (ribbon) ribbonParts.push(ribbon);
         const glow = groundStripSegmentGeometry(a, b, groundAt);
         if (glow) groundParts.push(glow);
+
+        const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const steps = Math.max(1, Math.round(segLen / RIBBON_POST_STEP));
+        for (let k = 1; k <= steps; k++) {
+          const t = k / steps;
+          addStanchion(
+            a[0] + (b[0] - a[0]) * t,
+            a[1] + (b[1] - a[1]) * t,
+            RIBBON_BOTTOM_Y,
+            ribbonTop,
+          );
+        }
       }
     }
 
@@ -461,6 +708,7 @@ export class DeadEndStrips {
       const mesh = new Mesh(curtainGeom, curtainMat);
       mesh.renderOrder = STRIP_RENDER_ORDER + 1;
       this.root.add(mesh);
+      this.stripTex = stripTex;
       this.owned.push(curtainGeom, stripTex, curtainMat);
     }
 
@@ -471,6 +719,7 @@ export class DeadEndStrips {
       const mesh = new Mesh(ribbonGeom, ribbonMat);
       mesh.renderOrder = STRIP_RENDER_ORDER + 1;
       this.root.add(mesh);
+      this.ribbonTex = ribbonTex;
       this.owned.push(ribbonGeom, ribbonTex, ribbonMat);
     }
 
@@ -489,11 +738,19 @@ export class DeadEndStrips {
 
   animate(time: number): void {
     this.clock.value = time;
+    if (this.stripTex) {
+      this.stripTex.offset.x = (((time * STRIP_SCROLL_SPEED) % 1) + 1) % 1;
+    }
+    if (this.ribbonTex) {
+      this.ribbonTex.offset.x = (((time * RIBBON_SCROLL_SPEED) % 1) + 1) % 1;
+    }
   }
 
   dispose(): void {
     for (const resource of this.owned) resource.dispose();
     this.owned.length = 0;
+    this.stripTex = null;
+    this.ribbonTex = null;
     this.root.clear();
   }
 }

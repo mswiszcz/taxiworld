@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { Mesh } from "three";
-import type { BlockadeProp, Vec2 } from "@taxiworld/shared";
-import { DeadEndStrips, STRIP_CURTAIN_HEIGHT } from "./deadEndStrips.ts";
+import { Mesh, MeshBasicMaterial } from "three";
+import type { BlockadeProp, CityData, Vec2 } from "@taxiworld/shared";
+import {
+  DeadEndStrips,
+  RIBBON_BOTTOM_Y,
+  STRIP_BOTTOM_Y,
+  STRIP_CURTAIN_HEIGHT,
+  visiblePerimeterLines,
+} from "./deadEndStrips.ts";
 
 const STRIP: BlockadeProp = {
   kind: "blockade",
@@ -17,7 +23,7 @@ describe("DeadEndStrips", () => {
     strips.dispose();
   });
 
-  it("builds batched ground glow, holographic curtain, flank ribbon, and pylon meshes on terrain", () => {
+  it("builds suspended yellow holo-tape, ground glow, and grounded stanchions on terrain and scrolls on animate", () => {
     const ribbon: Vec2[] = [
       [40, 16],
       [40, 34],
@@ -25,15 +31,96 @@ describe("DeadEndStrips", () => {
     const strips = new DeadEndStrips([STRIP], [ribbon], (x) => x * 0.1);
     const meshes = strips.root.children.filter((c): c is Mesh => c instanceof Mesh);
     expect(meshes).toHaveLength(4);
+
+    // Ground height at x=40 is 4.0 m.
+    const groundY = 4.0;
+    const [groundMesh, curtainMesh, ribbonMesh, stanchionMesh] = meshes as [Mesh, Mesh, Mesh, Mesh];
     for (const mesh of meshes) {
       mesh.geometry.computeBoundingBox();
       const box = mesh.geometry.boundingBox!;
-      // Terrain at x=40 is height 4.0 m; curtain rises ~3 m above it.
-      expect(box.min.y).toBeGreaterThanOrEqual(3.9);
-      expect(box.max.y).toBeLessThanOrEqual(4.1 + STRIP_CURTAIN_HEIGHT + 0.1);
+      expect(box.min.y).toBeGreaterThanOrEqual(groundY - 0.1);
+      expect(box.max.y).toBeLessThanOrEqual(groundY + STRIP_CURTAIN_HEIGHT + 0.1);
     }
+
+    // Suspended strips & flank ribbons float well above the ground.
+    expect(curtainMesh.geometry.boundingBox!.min.y).toBeGreaterThan(
+      groundY + STRIP_BOTTOM_Y - 0.05,
+    );
+    expect(ribbonMesh.geometry.boundingBox!.min.y).toBeGreaterThan(
+      groundY + RIBBON_BOTTOM_Y - 0.05,
+    );
+
+    // Ground glow sits right above road surface; stanchions stand grounded up to emitter caps.
+    expect(groundMesh.geometry.boundingBox!.min.y).toBeLessThanOrEqual(groundY + 0.25);
+    expect(stanchionMesh.geometry.boundingBox!.min.y).toBeLessThanOrEqual(groundY + 0.05);
+
     strips.animate(1.25);
+    const curtainMat = curtainMesh.material as MeshBasicMaterial;
+    const ribbonMat = ribbonMesh.material as MeshBasicMaterial;
+    expect(curtainMat.map!.offset.x).toBeGreaterThan(0);
+    expect(ribbonMat.map!.offset.x).toBeGreaterThan(0);
+
     strips.dispose();
     expect(strips.root.children).toHaveLength(0);
+  });
+});
+
+describe("visiblePerimeterLines", () => {
+  it("keeps open park edges and suppresses segments behind pulled-back strips or crossing sealed roads", () => {
+    const city: Pick<CityData, "bounds" | "perimeter" | "closureRibbons" | "roads"> = {
+      bounds: { minX: -100, minY: -100, maxX: 100, maxY: 100 },
+      // East side x=95 runs CCW from y=-95 to y=95 (inward normal points -X).
+      perimeter: [
+        [
+          [95, -95],
+          [95, 95],
+        ],
+      ],
+      closureRibbons: [
+        [
+          [40, 20],
+          [40, 60],
+        ],
+      ],
+      roads: [
+        // Angled pulled-back sealed road crossing the perimeter near y=-40.
+        {
+          name: "Sealed Branch",
+          kind: "minor",
+          width: 10,
+          bridge: false,
+          points: [
+            [20, -40],
+            [110, -40],
+          ],
+        },
+      ],
+    };
+    const pulledBlockade: BlockadeProp = {
+      kind: "blockade",
+      position: [40, 0],
+      heading: Math.PI,
+      width: 24, // spans y=-12..12 at x=40
+    };
+
+    const kept = visiblePerimeterLines(city, [pulledBlockade]);
+    const hasY = (targetY: number) =>
+      kept.some((poly) =>
+        poly.some((p, i) => {
+          if (i === 0) return false;
+          const prev = poly[i - 1]!;
+          const minY = Math.min(prev[1], p[1]);
+          const maxY = Math.max(prev[1], p[1]);
+          return targetY >= minY && targetY <= maxY;
+        }),
+      );
+
+    // Open park edge at y=-75 and y=80 must stay visible as perimeter yellow tape.
+    expect(hasY(-75)).toBe(true);
+    expect(hasY(80)).toBe(true);
+    // Segments behind pulled blockade (y=0), behind flank ribbon (y=40), and across sealed road (y=-40) must be suppressed.
+    expect(hasY(0)).toBe(false);
+    expect(hasY(40)).toBe(false);
+    expect(hasY(-40)).toBe(false);
   });
 });
