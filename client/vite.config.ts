@@ -1,8 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
+import { cityEditorPlugin } from "./src/dev/cityEditorEndpoint.ts";
 import { mixSavePlugin } from "./src/dev/mixEndpoint.ts";
 
 const MIX_FILE = fileURLToPath(new URL("./src/audio/mix.json", import.meta.url));
+const DATA_DIR = fileURLToPath(new URL("../shared/data", import.meta.url));
+const ROOT_DIR = fileURLToPath(new URL("..", import.meta.url));
 
 const backend = process.env.TAXIWORLD_SERVER_URL ?? "http://localhost:3000";
 
@@ -17,7 +20,7 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     base: poki ? "./" : "/",
-    plugins: [mixSavePlugin(MIX_FILE)],
+    plugins: [mixSavePlugin(MIX_FILE), cityEditorPlugin(DATA_DIR, ROOT_DIR)],
     define: {
       "import.meta.env.VITE_PLATFORM": JSON.stringify(poki ? "poki" : "web"),
       "import.meta.env.VITE_SERVER_URL": JSON.stringify(serverUrl),

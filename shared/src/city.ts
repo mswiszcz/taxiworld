@@ -4,6 +4,50 @@ export type RoadKind = "major" | "minor" | "service" | "pedestrian";
 export type AreaKind = "park" | "water" | "plaza";
 export type EndCapKind = "open" | "culdesac" | "square";
 export type BuildingRole = "church" | "civic";
+export const COIN_SITE_KINDS = ["major", "minor", "ramp", "bridge"] as const;
+export type CoinSiteKind = (typeof COIN_SITE_KINDS)[number];
+export const CITY_EVENT_KINDS = ["roadworks", "protest", "collapse"] as const;
+export type CityEventKind = (typeof CITY_EVENT_KINDS)[number];
+
+export const SCATTER_KINDS = [
+  "tree_round",
+  "tree_tall",
+  "tree_small",
+  "tree_autumn",
+  "bush",
+  "hedge",
+  "flower_planter",
+  "lamp_post",
+  "phone_box",
+  "post_box",
+  "bench",
+  "bus_stop",
+  "planter",
+  "traffic_light",
+  "guard_rail",
+  "street_sign",
+  "banner_pole",
+  "bike_rack",
+  "cafe_set",
+  "parasol",
+  "a_board",
+  "crate_stack",
+  "barrel",
+  "flower_cart",
+  "rock",
+  "rock_flat",
+  "grass_tuft",
+  "grass_clump",
+  "flowers_yellow",
+  "flowers_white",
+  "fern",
+  "reeds",
+  "play_slide",
+  "play_swing",
+  "play_seesaw",
+  "scaffold",
+] as const;
+export type ScatterKind = (typeof SCATTER_KINDS)[number];
 
 export const MIN_ROAD_WIDTH: Record<RoadKind, number> = {
   major: 6,
@@ -27,6 +71,7 @@ export interface Road {
   crossings?: number[];
   endCaps?: readonly [EndCapKind, EndCapKind];
   name?: string;
+  editorId?: string;
   points: Vec2[];
 }
 
@@ -77,6 +122,7 @@ export interface RampProp {
   length: number;
   width: number;
   height: number;
+  editorId?: string;
 }
 
 export type SmashableKind =
@@ -86,6 +132,7 @@ export interface SmashableProp {
   kind: SmashableKind;
   position: Vec2;
   heading: number;
+  editorId?: string;
 }
 
 export interface BlockadeProp {
@@ -95,6 +142,7 @@ export interface BlockadeProp {
   width: number;
   /** True when placed inside the city bounds on a dead-end mouth (not on the outer perimeter). */
   interior?: true;
+  editorId?: string;
 }
 
 export type Prop = RampProp | SmashableProp | BlockadeProp;
@@ -124,6 +172,94 @@ export interface Shortcut {
   jump?: true;
 }
 
+export type SpawnMergeMode = "merge" | "manual";
+
+export interface CityPodiumConfig {
+  position: Vec2;
+  heading?: number;
+  lookAt?: Vec2;
+  keepouts?: { position: Vec2; radius: number }[];
+}
+
+export interface StreetPropPlacement {
+  editorId: string;
+  kind: ScatterKind;
+  position: Vec2;
+  heading: number;
+}
+
+export interface PropExclusionZone {
+  editorId: string;
+  position: Vec2;
+  radius: number;
+  kinds?: ScatterKind[];
+}
+
+export interface CityStreetPropOverrides {
+  add?: StreetPropPlacement[];
+  exclude?: PropExclusionZone[];
+}
+
+export interface ChaosOrbSpawn {
+  editorId: string;
+  name: string;
+  position: Vec2;
+  height?: number;
+  claimRadius?: number;
+  airborne?: boolean;
+}
+
+export interface ManualCoinSite {
+  editorId: string;
+  kind: CoinSiteKind;
+  shape: "trail" | "ring";
+  position: Vec2;
+  heading: number;
+  count?: number;
+  spacing?: number;
+  radius?: number;
+  lift?: number;
+}
+
+export interface SpawnExclusion {
+  position: Vec2;
+  radius: number;
+}
+
+export interface CityCoinSpawnConfig {
+  mode: SpawnMergeMode;
+  manual: ManualCoinSite[];
+  exclude?: SpawnExclusion[];
+}
+
+export interface ManualPointSpawn {
+  editorId: string;
+  position: Vec2;
+  label?: string;
+}
+
+export interface CityPointSpawnConfig {
+  mode: SpawnMergeMode;
+  manual: ManualPointSpawn[];
+  exclude?: SpawnExclusion[];
+}
+
+export interface ManualEventSpawn {
+  editorId: string;
+  kind: CityEventKind;
+  position: Vec2;
+  heading: number;
+  length: number;
+  roadWidth: number;
+  street?: string;
+}
+
+export interface CityEventSpawnConfig {
+  mode: SpawnMergeMode;
+  manual: ManualEventSpawn[];
+  exclude?: SpawnExclusion[];
+}
+
 export interface CityData {
   id: string;
   name: string;
@@ -145,4 +281,10 @@ export interface CityData {
   shortcuts?: Shortcut[];
   busStops?: BusStop[];
   signals?: Vec2[];
+  podium?: CityPodiumConfig;
+  streetProps?: CityStreetPropOverrides;
+  orbSpawns?: ChaosOrbSpawn[];
+  coinSpawns?: CityCoinSpawnConfig;
+  parcelSpawns?: CityPointSpawnConfig;
+  eventSpawns?: CityEventSpawnConfig;
 }

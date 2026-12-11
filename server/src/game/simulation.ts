@@ -86,6 +86,7 @@ import {
   pickMission,
   randomName,
   randomPersona,
+  resolveParcelSpots,
   resolveSweptCarPair,
   samplePathAt,
   shiftPayout,
@@ -462,7 +463,7 @@ export class Simulation implements ItemContext {
       this.random,
       options.city.approaches,
     );
-    this.parcels = new ParcelField(data.spawnPoints, this.random);
+    this.parcels = new ParcelField(resolveParcelSpots(data), this.random);
     const hotspotSpots = data.landmarks
       .filter((landmark) => hotspots.includes(landmark.id))
       .map((landmark) => landmark.position);

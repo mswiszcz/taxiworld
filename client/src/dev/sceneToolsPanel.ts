@@ -88,6 +88,7 @@ export function sceneToolsPanel(
   );
   const copyUrlBtn = el("button", { type: "button", class: "dev-btn" }, "Copy Camera URL");
   const copyJsonBtn = el("button", { type: "button", class: "dev-btn" }, "Copy JSON");
+  const openEditorBtn = el("button", { type: "button", class: "dev-btn" }, "Open City Editor");
   const posStatus = el("p", { class: "dev-status", role: "status" });
   const fallback = el("textarea", {
     class: "dev-fallback",
@@ -145,6 +146,7 @@ export function sceneToolsPanel(
     copyPosBtn.disabled = !hasScene;
     copyJsonBtn.disabled = !hasScene;
     copyUrlBtn.disabled = !report?.cameraUrl;
+    openEditorBtn.disabled = !report?.city;
   };
 
   const writeClipboardText = async (text: string, label: string): Promise<void> => {
@@ -309,6 +311,19 @@ export function sceneToolsPanel(
   copyPosBtn.addEventListener("click", () => void copyPosition());
   copyUrlBtn.addEventListener("click", () => void copyCameraUrl());
   copyJsonBtn.addEventListener("click", () => void copyJson());
+  openEditorBtn.addEventListener("click", () => {
+    const report = bridge.positionReport(window.location.origin);
+    if (!report?.city) {
+      onToast("City editor is only available in city scenes.", false);
+      return;
+    }
+    const url = new URL("/dev/city-editor.html", window.location.origin);
+    url.searchParams.set("city", report.city);
+    url.searchParams.set("x", String(report.camera.x));
+    url.searchParams.set("y", String(report.camera.y));
+    url.searchParams.set("yaw", String(report.camera.yaw));
+    window.open(url.toString(), "_blank", "noopener");
+  });
 
   const element = el(
     "div",
@@ -340,7 +355,7 @@ export function sceneToolsPanel(
       { class: "dev-section" },
       el("h3", {}, "Position Info"),
       readout,
-      el("div", { class: "dev-actions" }, copyPosBtn, copyUrlBtn, copyJsonBtn),
+      el("div", { class: "dev-actions" }, copyPosBtn, copyUrlBtn, copyJsonBtn, openEditorBtn),
       posStatus,
       fallback,
     ),

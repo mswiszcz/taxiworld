@@ -1,0 +1,1602 @@
+import {
+  AIR_GRAVITY,
+  CHAOS_PEDESTAL_LANDMARKS,
+  CollisionWorld,
+  TICK_DT,
+  bridgeFromEditor,
+  bridgeMidpoint,
+  bridgeSpans,
+  coinSites,
+  pickCityEvents,
+  resolveChaosPedestal,
+  type CityData,
+  type CityEvent,
+  type CityId,
+  type CityMood,
+  type CoinSite,
+  type Prop,
+  type RampProp,
+  type Vec2,
+} from "@taxiworld/shared";
+import {
+  BoxGeometry,
+  BufferGeometry,
+  CanvasTexture,
+  Color,
+  ConeGeometry,
+  CylinderGeometry,
+  DoubleSide,
+  Group,
+  IcosahedronGeometry,
+  InstancedMesh,
+  Line,
+  LineBasicMaterial,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  Plane,
+  PlaneGeometry,
+  Quaternion,
+  Raycaster,
+  RingGeometry,
+  SphereGeometry,
+  Sprite,
+  SpriteMaterial,
+  SRGBColorSpace,
+  Vector2,
+  Vector3,
+  type Material,
+} from "three";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import { PODIUM_SLOTS, podiumKeepouts, resolvePodiumAnchor } from "../../game/podiumLayout.ts";
+import { loadModel } from "../../render/assets.ts";
+import { buildBridgesGeometry, buildRampsGeometry } from "../../render/cityGeometry.ts";
+import { CityView, type CityAssets } from "../../render/cityView.ts";
+import { MOOD_VISUALS } from "../../render/moods.ts";
+import type { QualityProfile } from "../../render/quality.ts";
+import { SMASHABLE_MODELS } from "../../render/smashables.ts";
+import { Stage } from "../../render/stage.ts";
+import {
+  hazardTexture,
+  parkRampDeckTexture,
+  parkRampWallTexture,
+  plazaRampDeckTexture,
+  plazaRampWallTexture,
+  speedBumpSignTexture,
+  speedBumpTexture,
+} from "../../render/textures.ts";
+import { EditorCameraController } from "./cameraController.ts";
+import {
+  EditorState,
+  isBaseBridgeExcluded,
+  isBasePropExcluded,
+  snapPointToGrid,
+  snapToNearestRoad,
+} from "./state.ts";
+import type { EditorLayer, EditorSelection, GizmoMode } from "./types.ts";
+
+const round1 = (n: number): number => Math.round(n * 10) / 10;
+const round3 = (n: number): number => Math.round(n * 1000) / 1000;
+
+export interface OverlayCallbacks {
+  onSelectionChange: () => void;
+  onEditsChange: () => void;
+  onCursorMove: (x: number, y: number, z: number) => void;
+  onToast: (msg: string, ok?: boolean) => void;
+}
+
+export class EditorOverlayScene {
+  readonly stage: Stage;
+  readonly camera: EditorCameraController;
+  readonly transform: TransformControls;
+  world: CollisionWorld;
+  cityView: CityView;
+
+  private readonly overlayRoot = new Group();
+  private readonly layerGroups = new Map<EditorLayer, Group>();
+  private readonly gizmoTarget = new Object3D();
+  private readonly raycaster = new Raycaster();
+  private readonly ndc = new Vector2();
+  private readonly hitVec = new Vector3();
+  private readonly hitPlane = new Plane(new Vector3(0, 1, 0), 0);
+
+  private readonly rampMaterials: Material[];
+  private readonly ownedTextures: { dispose(): void }[] = [];
+  private podiumSetModel: Object3D | undefined;
+  private previewAutoEvents = false;
+  private gizmoMode: GizmoMode = "translate";
+  private pointerDownPos: { x: number; y: number } | null = null;
+  private autoCoinSites: CoinSite[] = [];
+  private pickables: Object3D[] = [];
+  private disposed = false;
+
+  constructor(
+    readonly canvas: HTMLCanvasElement,
+    private readonly quality: QualityProfile,
+    private readonly assets: CityAssets,
+    readonly state: EditorState,
+    private readonly callbacks: OverlayCallbacks,
+  ) {
+    this.stage = new Stage(canvas, quality);
+    this.stage.setSky(assets.sky);
+    this.camera = new EditorCameraController(canvas, this.stage.camera);
+
+    const effective = state.effectiveCity();
+    this.world = new CollisionWorld(effective);
+    this.cityView = this.createCityView(effective);
+    this.stage.scene.add(this.cityView.root);
+    this.stage.attachStaticShadow(
+      this.cityView.staticShadow,
+      () => this.cityView.bakeStaticShadows(this.stage.renderer, this.stage.scene),
+      (cam) => this.cityView.cull(cam),
+    );
+    this.cityView.bakeStaticShadows(this.stage.renderer, this.stage.scene);
+
+    const hazard = hazardTexture();
+    const parkDeckTex = parkRampDeckTexture();
+    const parkWallTex = parkRampWallTexture();
+    const plazaDeckTex = plazaRampDeckTexture();
+    const plazaWallTex = plazaRampWallTexture();
+    const bumpDeckTex = speedBumpTexture();
+    const bumpSignTex = speedBumpSignTexture();
+    this.ownedTextures.push(
+      hazard,
+      parkDeckTex,
+      parkWallTex,
+      plazaDeckTex,
+      plazaWallTex,
+      bumpDeckTex,
+      bumpSignTex,
+    );
+    this.rampMaterials = [
+      new MeshStandardMaterial({ map: hazard, roughness: 0.6, side: DoubleSide }),
+      new MeshStandardMaterial({ color: "#2E333E", roughness: 0.68, side: DoubleSide }),
+      new MeshStandardMaterial({ map: parkDeckTex, roughness: 0.85, side: DoubleSide }),
+      new MeshStandardMaterial({ map: parkWallTex, roughness: 0.88, side: DoubleSide }),
+      new MeshStandardMaterial({ map: plazaDeckTex, roughness: 0.8, side: DoubleSide }),
+      new MeshStandardMaterial({ map: plazaWallTex, roughness: 0.85, side: DoubleSide }),
+      new MeshStandardMaterial({ map: bumpDeckTex, roughness: 0.72, side: DoubleSide }),
+      new MeshStandardMaterial({ map: bumpSignTex, roughness: 0.45, side: DoubleSide }),
+    ];
+
+    this.stage.scene.add(this.overlayRoot);
+    this.stage.scene.add(this.gizmoTarget);
+
+    this.transform = new TransformControls(this.stage.camera, canvas);
+    this.transform.setSize(0.85);
+    this.stage.scene.add(this.transform.getHelper());
+    this.camera.setGizmoDraggingGuard(() => this.transform.dragging);
+
+    const layerIds: EditorLayer[] = [
+      "ramps",
+      "bumps",
+      "props",
+      "streetProps",
+      "streetExclusions",
+      "podium",
+      "bridges",
+      "orbs",
+      "coins",
+      "parcels",
+      "events",
+    ];
+    for (const id of layerIds) {
+      const group = new Group();
+      group.name = `editor-layer-${id}`;
+      this.layerGroups.set(id, group);
+      this.overlayRoot.add(group);
+    }
+
+    const defaultSpawn = effective.spawnPoints[0] ?? [0, 0];
+    this.camera.initFromSearch(window.location.search, defaultSpawn, (x, y) => this.groundAt(x, y));
+    this.camera.applyToCamera();
+
+    void loadModel("podium_set")
+      .then((model) => {
+        if (this.disposed) return;
+        this.podiumSetModel = model;
+        this.rebuildLayer("podium");
+      })
+      .catch(() => {});
+
+    this.bindTransformEvents();
+    this.bindPointerEvents();
+    this.rebuildAllOverlays();
+  }
+
+  groundAt = (x: number, y: number): number => {
+    return this.world.groundHeight(x, y);
+  };
+
+  setMood(mood: CityMood): void {
+    const visual = MOOD_VISUALS[mood];
+    this.stage.setMood(visual);
+    this.cityView.setMood(visual);
+  }
+
+  setPreviewAutoEvents(on: boolean): void {
+    this.previewAutoEvents = on;
+    this.rebuildLayer("events");
+  }
+
+  setGizmoMode(mode: GizmoMode): void {
+    this.gizmoMode = mode;
+    this.transform.setMode(mode);
+    this.syncGizmoAxes();
+  }
+
+  syncLayerVisibility(): void {
+    for (const [id, group] of this.layerGroups) {
+      group.visible = this.state.visibleLayers.has(id);
+    }
+    this.collectPickables();
+  }
+
+  rebuildCityView(): void {
+    const effective = this.state.effectiveCity();
+    this.stage.scene.remove(this.cityView.root);
+    this.cityView.dispose();
+    this.world = new CollisionWorld(effective);
+    this.cityView = this.createCityView(effective);
+    this.stage.scene.add(this.cityView.root);
+    this.stage.attachStaticShadow(
+      this.cityView.staticShadow,
+      () => this.cityView.bakeStaticShadows(this.stage.renderer, this.stage.scene),
+      (cam) => this.cityView.cull(cam),
+    );
+    this.cityView.bakeStaticShadows(this.stage.renderer, this.stage.scene);
+    this.rebuildAllOverlays();
+  }
+
+  rebuildAllOverlays(): void {
+    for (const id of this.layerGroups.keys()) {
+      this.rebuildLayer(id, false);
+    }
+    this.syncLayerVisibility();
+    this.syncSelectionGizmo();
+  }
+
+  rebuildLayer(layer: EditorLayer, refreshPickables = true): void {
+    const group = this.layerGroups.get(layer);
+    if (!group) return;
+    this.clearGroup(group);
+
+    switch (layer) {
+      case "ramps":
+        this.buildRampLayer(group, false);
+        break;
+      case "bumps":
+        this.buildRampLayer(group, true);
+        break;
+      case "props":
+        this.buildSmashableLayer(group);
+        break;
+      case "streetProps":
+        this.buildStreetPropsLayer(group);
+        break;
+      case "streetExclusions":
+        this.buildStreetExclusionsLayer(group);
+        break;
+      case "podium":
+        this.buildPodiumLayer(group);
+        break;
+      case "bridges":
+        this.buildBridgesLayer(group);
+        break;
+      case "orbs":
+        this.buildOrbsLayer(group);
+        break;
+      case "coins":
+        this.buildCoinsLayer(group);
+        break;
+      case "parcels":
+        this.buildParcelsLayer(group);
+        break;
+      case "events":
+        this.buildEventsLayer(group);
+        break;
+    }
+
+    if (refreshPickables) {
+      this.syncLayerVisibility();
+    }
+  }
+
+  syncSelectionGizmo(): void {
+    const sel = this.state.selection;
+    if (!sel || this.state.tool.mode !== "select") {
+      this.transform.detach();
+      return;
+    }
+
+    const pose = this.editableGizmoPose(sel);
+    if (!pose) {
+      this.transform.detach();
+      return;
+    }
+    this.gizmoTarget.position.set(pose.x, pose.z, -pose.y);
+    this.gizmoTarget.rotation.set(0, pose.rotY, 0);
+    this.transform.attach(this.gizmoTarget);
+    this.transform.setMode(this.gizmoMode);
+    this.syncGizmoAxes();
+  }
+
+  focusSelected(): void {
+    const pose = this.state.selectionPose(this.state.effectiveCity(), this.world);
+    if (!pose) return;
+    this.camera.focusOn(pose.position[0], pose.position[1], pose.height);
+  }
+
+  renderFrame(dt: number): void {
+    const focus = this.camera.step(dt, this.groundAt);
+    this.stage.focus(focus);
+    this.cityView.cull(this.stage.camera);
+    this.stage.render();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.transform.dispose();
+    for (const group of this.layerGroups.values()) {
+      this.clearGroup(group);
+    }
+    for (const mat of this.rampMaterials) mat.dispose();
+    for (const tex of this.ownedTextures) tex.dispose();
+    this.cityView.dispose();
+    this.stage.dispose();
+  }
+
+  private createCityView(city: CityData): CityView {
+    return new CityView(
+      city,
+      this.world,
+      this.assets,
+      this.quality,
+      this.stage.renderer.capabilities.maxTextureSize,
+      [],
+      true,
+      { ownsAssets: false },
+    );
+  }
+
+  private syncGizmoAxes(): void {
+    const sel = this.state.selection;
+    if (!sel) return;
+    if (this.gizmoMode === "rotate") {
+      this.transform.showX = false;
+      this.transform.showZ = false;
+      this.transform.showY = true;
+      return;
+    }
+    this.transform.showX = true;
+    this.transform.showZ = true;
+    const allowY =
+      (sel.kind === "orb" &&
+        Boolean(this.state.edits.orbSpawns.find((o) => o.editorId === sel.editorId)?.airborne)) ||
+      !this.state.snap.ground;
+    this.transform.showY = allowY;
+  }
+
+  private editableGizmoPose(
+    sel: EditorSelection,
+  ): { x: number; y: number; z: number; rotY: number } | null {
+    const edits = this.state.edits;
+    switch (sel.kind) {
+      case "addProp": {
+        const prop = edits.addProps.find((p) => p.editorId === sel.editorId);
+        if (!prop) return null;
+        return {
+          x: prop.position[0],
+          y: prop.position[1],
+          z: this.groundAt(prop.position[0], prop.position[1]),
+          rotY: prop.heading,
+        };
+      }
+      case "bridgeVertex": {
+        const bridge = edits.addBridges.find((b) => b.editorId === sel.editorId);
+        const pt = bridge?.points[sel.vertexIndex];
+        if (!pt) return null;
+        return { x: pt[0], y: pt[1], z: this.groundAt(pt[0], pt[1]) + 0.4, rotY: 0 };
+      }
+      case "addBridge": {
+        const bridge = edits.addBridges.find((b) => b.editorId === sel.editorId);
+        if (!bridge) return null;
+        const mid = bridgeMidpoint(bridge.points);
+        return { x: mid[0], y: mid[1], z: this.groundAt(mid[0], mid[1]) + 0.4, rotY: 0 };
+      }
+      case "streetAdd": {
+        const item = edits.streetProps.add.find((p) => p.editorId === sel.editorId);
+        if (!item) return null;
+        return {
+          x: item.position[0],
+          y: item.position[1],
+          z: this.groundAt(item.position[0], item.position[1]),
+          rotY: item.heading,
+        };
+      }
+      case "streetExclude": {
+        const zone = edits.streetProps.exclude.find((p) => p.editorId === sel.editorId);
+        if (!zone) return null;
+        return {
+          x: zone.position[0],
+          y: zone.position[1],
+          z: this.groundAt(zone.position[0], zone.position[1]),
+          rotY: 0,
+        };
+      }
+      case "podium": {
+        if (!edits.podium) return null;
+        const heading = edits.podium.heading ?? 0;
+        return {
+          x: edits.podium.position[0],
+          y: edits.podium.position[1],
+          z: this.groundAt(edits.podium.position[0], edits.podium.position[1]),
+          rotY: Math.atan2(-Math.cos(heading), Math.sin(heading)),
+        };
+      }
+      case "orb": {
+        const orb = edits.orbSpawns.find((o) => o.editorId === sel.editorId);
+        if (!orb) return null;
+        return {
+          x: orb.position[0],
+          y: orb.position[1],
+          z: orb.height ?? this.groundAt(orb.position[0], orb.position[1]) + 3.2,
+          rotY: 0,
+        };
+      }
+      case "coin": {
+        const coin = edits.coinSpawns.manual.find((c) => c.editorId === sel.editorId);
+        if (!coin) return null;
+        return {
+          x: coin.position[0],
+          y: coin.position[1],
+          z: this.groundAt(coin.position[0], coin.position[1]) + 0.4,
+          rotY: coin.heading,
+        };
+      }
+      case "parcel": {
+        const parcel = edits.parcelSpawns.manual.find((p) => p.editorId === sel.editorId);
+        if (!parcel) return null;
+        return {
+          x: parcel.position[0],
+          y: parcel.position[1],
+          z: this.groundAt(parcel.position[0], parcel.position[1]) + 0.8,
+          rotY: 0,
+        };
+      }
+      case "event": {
+        const ev = edits.eventSpawns.manual.find((e) => e.editorId === sel.editorId);
+        if (!ev) return null;
+        return {
+          x: ev.position[0],
+          y: ev.position[1],
+          z: this.groundAt(ev.position[0], ev.position[1]) + 0.15,
+          rotY: ev.heading,
+        };
+      }
+      default:
+        return null;
+    }
+  }
+
+  private bindTransformEvents(): void {
+    this.transform.addEventListener("dragging-changed", (event) => {
+      const dragging = Boolean((event as unknown as { value: boolean }).value);
+      if (dragging) {
+        this.state.beginEdit();
+      } else {
+        this.state.endEdit();
+        this.callbacks.onEditsChange();
+      }
+    });
+
+    this.transform.addEventListener("objectChange", () => {
+      const sel = this.state.selection;
+      if (!sel) return;
+      const rawX = this.gizmoTarget.position.x;
+      const rawY = -this.gizmoTarget.position.z;
+      const rawZ = this.gizmoTarget.position.y;
+      let [nx, ny] = snapPointToGrid([rawX, rawY], this.state.snap.grid);
+      let heading = round3(this.gizmoTarget.rotation.y);
+
+      if (this.gizmoMode === "translate" && this.state.snap.road) {
+        const hit = snapToNearestRoad(this.state.effectiveCity(), [nx, ny], 20);
+        if (hit) {
+          [nx, ny] = hit.position;
+          heading = hit.heading;
+          this.gizmoTarget.position.set(nx, this.groundAt(nx, ny), -ny);
+        }
+      }
+
+      let rebuildTarget: EditorLayer | null = null;
+      this.state.mutateInPlace((draft) => {
+        switch (sel.kind) {
+          case "addProp": {
+            const prop = draft.addProps.find((p) => p.editorId === sel.editorId);
+            if (!prop) return;
+            prop.position = [round1(nx), round1(ny)];
+            prop.heading = heading;
+            rebuildTarget =
+              prop.kind === "ramp" ? (prop.style === "bump" ? "bumps" : "ramps") : "props";
+            break;
+          }
+          case "bridgeVertex": {
+            const bridge = draft.addBridges.find((b) => b.editorId === sel.editorId);
+            if (!bridge || !bridge.points[sel.vertexIndex]) return;
+            bridge.points[sel.vertexIndex] = [round1(nx), round1(ny)];
+            rebuildTarget = "bridges";
+            break;
+          }
+          case "addBridge": {
+            const bridge = draft.addBridges.find((b) => b.editorId === sel.editorId);
+            if (!bridge) return;
+            const prevMid = bridgeMidpoint(bridge.points);
+            const dx = nx - prevMid[0];
+            const dy = ny - prevMid[1];
+            bridge.points = bridge.points.map(([px, py]) => [round1(px + dx), round1(py + dy)]);
+            rebuildTarget = "bridges";
+            break;
+          }
+          case "streetAdd": {
+            const item = draft.streetProps.add.find((p) => p.editorId === sel.editorId);
+            if (!item) return;
+            item.position = [round1(nx), round1(ny)];
+            item.heading = heading;
+            rebuildTarget = "streetProps";
+            break;
+          }
+          case "streetExclude": {
+            const zone = draft.streetProps.exclude.find((p) => p.editorId === sel.editorId);
+            if (!zone) return;
+            zone.position = [round1(nx), round1(ny)];
+            rebuildTarget = "streetExclusions";
+            break;
+          }
+          case "podium": {
+            if (!draft.podium) return;
+            draft.podium.position = [round1(nx), round1(ny)];
+            if (this.gizmoMode === "rotate") {
+              draft.podium.heading = round3(
+                Math.atan2(
+                  Math.cos(this.gizmoTarget.rotation.y),
+                  -Math.sin(this.gizmoTarget.rotation.y),
+                ),
+              );
+              delete draft.podium.lookAt;
+            }
+            rebuildTarget = "podium";
+            break;
+          }
+          case "orb": {
+            const orb = draft.orbSpawns.find((o) => o.editorId === sel.editorId);
+            if (!orb) return;
+            orb.position = [round1(nx), round1(ny)];
+            if (orb.airborne || !this.state.snap.ground) {
+              orb.height = round1(rawZ);
+            }
+            rebuildTarget = "orbs";
+            break;
+          }
+          case "coin": {
+            const coin = draft.coinSpawns.manual.find((c) => c.editorId === sel.editorId);
+            if (!coin) return;
+            coin.position = [round1(nx), round1(ny)];
+            coin.heading = heading;
+            rebuildTarget = "coins";
+            break;
+          }
+          case "parcel": {
+            const parcel = draft.parcelSpawns.manual.find((p) => p.editorId === sel.editorId);
+            if (!parcel) return;
+            parcel.position = [round1(nx), round1(ny)];
+            rebuildTarget = "parcels";
+            break;
+          }
+          case "event": {
+            const ev = draft.eventSpawns.manual.find((e) => e.editorId === sel.editorId);
+            if (!ev) return;
+            ev.position = [round1(nx), round1(ny)];
+            ev.heading = heading;
+            rebuildTarget = "events";
+            break;
+          }
+        }
+      });
+
+      if (rebuildTarget) {
+        this.rebuildLayer(rebuildTarget);
+        this.callbacks.onEditsChange();
+      }
+    });
+  }
+
+  private bindPointerEvents(): void {
+    this.canvas.addEventListener("pointerdown", (event) => {
+      if (event.button === 0 && !event.altKey) {
+        this.pointerDownPos = { x: event.clientX, y: event.clientY };
+      } else {
+        this.pointerDownPos = null;
+      }
+    });
+
+    this.canvas.addEventListener("pointermove", (event) => {
+      const worldPt = this.raycastWorldPoint(event.clientX, event.clientY);
+      if (worldPt) {
+        this.callbacks.onCursorMove(worldPt[0], worldPt[1], this.groundAt(worldPt[0], worldPt[1]));
+      }
+    });
+
+    this.canvas.addEventListener("pointerup", (event) => {
+      if (event.button !== 0 || event.altKey || this.transform.dragging) return;
+      if (!this.pointerDownPos) return;
+      const dist = Math.hypot(
+        event.clientX - this.pointerDownPos.x,
+        event.clientY - this.pointerDownPos.y,
+      );
+      this.pointerDownPos = null;
+      if (dist > 5) return;
+
+      if (this.state.tool.mode === "place") {
+        const hit = this.raycastWorldPoint(event.clientX, event.clientY);
+        if (!hit) return;
+        this.handlePlaceClick(hit, event.shiftKey);
+        return;
+      }
+
+      this.handleSelectClick(event.clientX, event.clientY);
+    });
+  }
+
+  private raycastWorldPoint(clientX: number, clientY: number): Vec2 | null {
+    const rect = this.canvas.getBoundingClientRect();
+    this.ndc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(this.ndc, this.stage.camera);
+    const hits = this.raycaster.intersectObject(this.cityView.root, true);
+    if (hits.length > 0) {
+      const p = hits[0]!.point;
+      return [p.x, -p.z];
+    }
+    this.hitPlane.constant = 0;
+    if (this.raycaster.ray.intersectPlane(this.hitPlane, this.hitVec)) {
+      return [this.hitVec.x, -this.hitVec.z];
+    }
+    return null;
+  }
+
+  private handlePlaceClick(rawPoint: Vec2, keepTool: boolean): void {
+    if (this.state.tool.mode !== "place") return;
+    const preset = this.state.tool.preset;
+    let [x, y] = snapPointToGrid(rawPoint, this.state.snap.grid);
+    let heading = (this.camera.pose.yaw * Math.PI) / 180;
+    let roadWidth = 8;
+    let streetName: string | undefined;
+
+    const autoRoadSnap =
+      this.state.snap.road || preset.category === "bump" || preset.category === "event";
+    if (autoRoadSnap) {
+      const roadHit = snapToNearestRoad(this.state.effectiveCity(), [x, y], 22);
+      if (roadHit) {
+        [x, y] = roadHit.position;
+        heading = roadHit.heading;
+        roadWidth = roadHit.width;
+        streetName = roadHit.name;
+      }
+    }
+
+    switch (preset.category) {
+      case "ramp":
+        this.state.addRamp([x, y], heading, preset.style);
+        this.rebuildLayer("ramps");
+        break;
+      case "bump":
+        this.state.addSpeedBump([x, y], heading, roadWidth);
+        this.rebuildLayer("bumps");
+        break;
+      case "smashable":
+        this.state.addSmashableProp([x, y], heading, preset.propKind);
+        this.rebuildLayer("props");
+        break;
+      case "streetProp":
+        this.state.addStreetProp([x, y], heading, preset.propKind);
+        this.rebuildLayer("streetProps");
+        break;
+      case "streetExclusion":
+        this.state.addStreetExclusion([x, y], preset.radius);
+        this.rebuildLayer("streetExclusions");
+        break;
+      case "bridge":
+        this.state.bridgeDraft.push([round1(x), round1(y)]);
+        this.rebuildLayer("bridges");
+        this.callbacks.onEditsChange();
+        this.callbacks.onToast(
+          `Bridge point ${this.state.bridgeDraft.length} placed — click more or press Enter to finish`,
+        );
+        return;
+      case "podium":
+        this.state.setPodium({ position: [x, y], heading });
+        this.rebuildLayer("podium");
+        break;
+      case "orb":
+        this.state.addOrbSpawn([x, y]);
+        this.rebuildLayer("orbs");
+        break;
+      case "coin":
+        this.state.addCoinSpawn([x, y], heading, preset.shape, preset.siteKind);
+        this.rebuildLayer("coins");
+        break;
+      case "parcel":
+        this.state.addParcelSpawn([x, y]);
+        this.rebuildLayer("parcels");
+        break;
+      case "event":
+        this.state.addEventSpawn([x, y], heading, preset.eventKind, roadWidth, streetName);
+        this.rebuildLayer("events");
+        break;
+    }
+
+    if (!keepTool) {
+      this.state.tool = { mode: "select" };
+    }
+    this.syncSelectionGizmo();
+    this.callbacks.onSelectionChange();
+    this.callbacks.onEditsChange();
+  }
+
+  private handleSelectClick(clientX: number, clientY: number): void {
+    const rect = this.canvas.getBoundingClientRect();
+    this.ndc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(this.ndc, this.stage.camera);
+    const hits = this.raycaster.intersectObjects(this.pickables, true);
+    if (hits.length === 0) {
+      if (this.state.selection !== null) {
+        this.state.selection = null;
+        this.syncSelectionGizmo();
+        this.callbacks.onSelectionChange();
+      }
+      return;
+    }
+
+    for (const hit of hits) {
+      let cur: Object3D | null = hit.object;
+      while (cur) {
+        if (cur.userData.autoParcelInstanced && hit.instanceId !== undefined) {
+          this.state.selection = { kind: "autoParcel", spawnIndex: hit.instanceId };
+          this.syncSelectionGizmo();
+          this.callbacks.onSelectionChange();
+          return;
+        }
+        if (cur.userData.autoCoinInstanced && hit.instanceId !== undefined) {
+          const site = this.autoCoinSites[hit.instanceId];
+          if (site) {
+            this.state.selection = { kind: "autoCoin", siteIndex: site.index };
+            this.syncSelectionGizmo();
+            this.callbacks.onSelectionChange();
+            return;
+          }
+        }
+        if (cur.userData.selection) {
+          this.state.selection = cur.userData.selection as EditorSelection;
+          this.syncSelectionGizmo();
+          this.callbacks.onSelectionChange();
+          return;
+        }
+        cur = cur.parent;
+      }
+    }
+  }
+
+  getAutoCoinAnchor(siteIndex: number): Vec2 | undefined {
+    return this.autoCoinSites.find((s) => s.index === siteIndex)?.anchor;
+  }
+
+  private collectPickables(): void {
+    this.pickables = [];
+    for (const group of this.layerGroups.values()) {
+      if (!group.visible) continue;
+      group.traverse((obj) => {
+        if (
+          obj.userData.selection ||
+          obj.userData.autoParcelInstanced ||
+          obj.userData.autoCoinInstanced
+        ) {
+          this.pickables.push(obj);
+        }
+      });
+    }
+  }
+
+  private buildRampLayer(group: Group, bumpsOnly: boolean): void {
+    const isTarget = (prop: Prop): prop is RampProp =>
+      prop.kind === "ramp" && (bumpsOnly ? prop.style === "bump" : prop.style !== "bump");
+
+    const edited = this.state.edits.addProps.filter(
+      (prop): prop is RampProp & { editorId: string } => isTarget(prop),
+    );
+    if (edited.length > 0) {
+      const geo = buildRampsGeometry(edited, (x, y) => this.groundAt(x, y) + 0.03);
+      if (geo) {
+        const mesh = new Mesh(geo, this.rampMaterials);
+        this.markOwnedGeo(mesh);
+        group.add(mesh);
+      }
+    }
+
+    const proxyMat = this.ownedMat(
+      new MeshBasicMaterial({
+        color: bumpsOnly ? "#f97316" : "#fbbf24",
+        wireframe: true,
+        transparent: true,
+        opacity: 0.45,
+      }),
+    );
+    const autoProxyMat = this.ownedMat(
+      new MeshBasicMaterial({
+        color: "#94a3b8",
+        wireframe: true,
+        transparent: true,
+        opacity: 0.25,
+      }),
+    );
+    const excludedMat = this.ownedMat(
+      new MeshBasicMaterial({ color: "#ef4444", wireframe: true, transparent: true, opacity: 0.7 }),
+    );
+
+    const addBoxProxy = (ramp: RampProp, mat: Material, selection: EditorSelection): void => {
+      const geo = new BoxGeometry(ramp.length, Math.max(0.5, ramp.height), ramp.width);
+      const mesh = new Mesh(geo, mat);
+      const z = this.groundAt(ramp.position[0], ramp.position[1]);
+      mesh.position.set(ramp.position[0], z + Math.max(0.5, ramp.height) / 2, -ramp.position[1]);
+      mesh.rotation.y = ramp.heading;
+      mesh.userData.selection = selection;
+      mesh.userData.ownedGeo = true;
+      group.add(mesh);
+    };
+
+    for (const ramp of edited) {
+      addBoxProxy(ramp, proxyMat, { kind: "addProp", editorId: ramp.editorId });
+      if (
+        this.state.selection?.kind === "addProp" &&
+        this.state.selection.editorId === ramp.editorId &&
+        ramp.style !== "bump"
+      ) {
+        this.addFlightTrajectory(group, ramp);
+      }
+    }
+
+    this.state.baseCity.props.forEach((prop, index) => {
+      if (prop.editorId || !isTarget(prop)) return;
+      const excluded = isBasePropExcluded(prop, this.state.edits);
+      addBoxProxy(prop, excluded ? excludedMat : autoProxyMat, { kind: "autoProp", index });
+      if (
+        this.state.selection?.kind === "autoProp" &&
+        this.state.selection.index === index &&
+        prop.style !== "bump"
+      ) {
+        this.addFlightTrajectory(group, prop);
+      }
+    });
+  }
+
+  private addFlightTrajectory(group: Group, ramp: RampProp): void {
+    const cos = Math.cos(ramp.heading);
+    const sin = Math.sin(ramp.heading);
+    const half = ramp.length / 2;
+    const lipX = ramp.position[0] + cos * half;
+    const lipY = ramp.position[1] + sin * half;
+    const tailX = ramp.position[0] - cos * half;
+    const tailY = ramp.position[1] - sin * half;
+    const slope = (this.groundAt(lipX, lipY) - this.groundAt(tailX, tailY)) / ramp.length;
+
+    for (const [speed, color] of [
+      [36, "#38bdf8"],
+      [46, "#fbbf24"],
+    ] as const) {
+      const pts: Vector3[] = [];
+      let d = half;
+      let z = this.groundAt(lipX, lipY) + ramp.height;
+      const vh = speed * 0.97;
+      let vz = vh * (ramp.height / ramp.length + slope);
+      pts.push(new Vector3(lipX, z, -lipY));
+      for (let step = 0; step < 120; step++) {
+        d += vh * TICK_DT;
+        vz -= AIR_GRAVITY * TICK_DT;
+        z += vz * TICK_DT;
+        const px = ramp.position[0] + cos * d;
+        const py = ramp.position[1] + sin * d;
+        const gz = this.groundAt(px, py);
+        pts.push(new Vector3(px, Math.max(z, gz), -py));
+        if (z <= gz) break;
+      }
+      const lineGeo = new BufferGeometry().setFromPoints(pts);
+      const lineMat = new LineBasicMaterial({ color });
+      const line = new Line(lineGeo, lineMat);
+      line.userData.ownedGeo = true;
+      line.userData.ownedMat = true;
+      group.add(line);
+    }
+  }
+
+  private buildSmashableLayer(group: Group): void {
+    const edited = this.state.edits.addProps.filter((p) => p.kind !== "ramp");
+    const proxyMat = this.ownedMat(
+      new MeshBasicMaterial({
+        color: "#a3e635",
+        wireframe: true,
+        transparent: true,
+        opacity: 0.55,
+      }),
+    );
+    const autoMat = this.ownedMat(
+      new MeshBasicMaterial({
+        color: "#94a3b8",
+        wireframe: true,
+        transparent: true,
+        opacity: 0.35,
+      }),
+    );
+    const exclMat = this.ownedMat(
+      new MeshBasicMaterial({
+        color: "#ef4444",
+        wireframe: true,
+        transparent: true,
+        opacity: 0.75,
+      }),
+    );
+    const blockadeMat = this.ownedMat(
+      new MeshStandardMaterial({ color: "#f59e0b", roughness: 0.6 }),
+    );
+
+    for (const prop of edited) {
+      const z = this.groundAt(prop.position[0], prop.position[1]);
+      if (prop.kind === "blockade") {
+        const barGeo = new BoxGeometry(0.6, 1.0, prop.width);
+        const bar = new Mesh(barGeo, blockadeMat);
+        bar.position.set(prop.position[0], z + 0.5, -prop.position[1]);
+        bar.rotation.y = prop.heading;
+        bar.userData.ownedGeo = true;
+        bar.userData.selection = { kind: "addProp", editorId: prop.editorId };
+        group.add(bar);
+      } else {
+        const modelName =
+          prop.kind === "bump_sign" || prop.kind === "road_end_sign"
+            ? undefined
+            : SMASHABLE_MODELS[prop.kind].model;
+        const template = modelName ? this.assets.models.get(modelName) : undefined;
+        if (template) {
+          const clone = template.clone(true);
+          clone.position.set(prop.position[0], z, -prop.position[1]);
+          clone.rotation.y = prop.heading;
+          clone.userData.selection = { kind: "addProp", editorId: prop.editorId };
+          group.add(clone);
+        }
+        const hitGeo = new BoxGeometry(1.4, 1.6, 1.4);
+        const hit = new Mesh(hitGeo, proxyMat);
+        hit.position.set(prop.position[0], z + 0.8, -prop.position[1]);
+        hit.rotation.y = prop.heading;
+        hit.userData.ownedGeo = true;
+        hit.userData.selection = { kind: "addProp", editorId: prop.editorId };
+        group.add(hit);
+      }
+    }
+
+    this.state.baseCity.props.forEach((prop, index) => {
+      if (prop.editorId || prop.kind === "ramp") return;
+      const excluded = isBasePropExcluded(prop, this.state.edits);
+      const z = this.groundAt(prop.position[0], prop.position[1]);
+      const width = prop.kind === "blockade" ? prop.width : 1.3;
+      const hitGeo = new BoxGeometry(1.2, 1.4, width);
+      const hit = new Mesh(hitGeo, excluded ? exclMat : autoMat);
+      hit.position.set(prop.position[0], z + 0.7, -prop.position[1]);
+      hit.rotation.y = prop.heading;
+      hit.userData.ownedGeo = true;
+      hit.userData.selection = { kind: "autoProp", index };
+      group.add(hit);
+    });
+  }
+
+  private buildStreetPropsLayer(group: Group): void {
+    const proxyMat = this.ownedMat(
+      new MeshBasicMaterial({ color: "#34d399", wireframe: true, transparent: true, opacity: 0.6 }),
+    );
+    for (const item of this.state.edits.streetProps.add) {
+      const z = this.groundAt(item.position[0], item.position[1]);
+      const template = this.assets.models.get(item.kind);
+      if (template) {
+        const clone = template.clone(true);
+        clone.position.set(item.position[0], z, -item.position[1]);
+        clone.rotation.y = item.heading;
+        clone.userData.selection = { kind: "streetAdd", editorId: item.editorId };
+        group.add(clone);
+      }
+      const hitGeo = new CylinderGeometry(0.75, 0.75, 2.0, 10);
+      const hit = new Mesh(hitGeo, proxyMat);
+      hit.position.set(item.position[0], z + 1.0, -item.position[1]);
+      hit.userData.ownedGeo = true;
+      hit.userData.selection = { kind: "streetAdd", editorId: item.editorId };
+      group.add(hit);
+    }
+  }
+
+  private buildStreetExclusionsLayer(group: Group): void {
+    const fillMat = this.ownedMat(
+      new MeshBasicMaterial({
+        color: "#ef4444",
+        transparent: true,
+        opacity: 0.22,
+        side: DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    const ringMat = this.ownedMat(new MeshBasicMaterial({ color: "#f87171", side: DoubleSide }));
+    for (const zone of this.state.edits.streetProps.exclude) {
+      const z = this.groundAt(zone.position[0], zone.position[1]) + 0.12;
+      const discGeo = new CylinderGeometry(zone.radius, zone.radius, 0.12, 28);
+      const disc = new Mesh(discGeo, fillMat);
+      disc.position.set(zone.position[0], z, -zone.position[1]);
+      disc.userData.ownedGeo = true;
+      disc.userData.selection = { kind: "streetExclude", editorId: zone.editorId };
+      group.add(disc);
+
+      const ringGeo = new RingGeometry(Math.max(0.2, zone.radius - 0.35), zone.radius, 32);
+      const ring = new Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(zone.position[0], z + 0.08, -zone.position[1]);
+      ring.userData.ownedGeo = true;
+      group.add(ring);
+    }
+  }
+
+  private buildPodiumLayer(group: Group): void {
+    const effective = this.state.effectiveCity();
+    const anchor = resolvePodiumAnchor(effective, this.groundAt);
+    const root = new Group();
+    root.position.set(anchor.x, anchor.z, -anchor.y);
+    root.rotation.y = anchor.rotationY;
+    root.userData.selection = { kind: "podium" } satisfies EditorSelection;
+
+    if (this.podiumSetModel) {
+      const setClone = this.podiumSetModel.clone(true);
+      root.add(setClone);
+    }
+
+    const padMat = this.ownedMat(
+      new MeshBasicMaterial({ color: "#facc15", wireframe: true, transparent: true, opacity: 0.8 }),
+    );
+    for (const slot of PODIUM_SLOTS) {
+      const carBoxGeo = new BoxGeometry(2.1, 1.3, 4.4);
+      const carBox = new Mesh(carBoxGeo, padMat);
+      carBox.position.set(slot.carX, 0.65, slot.carZ);
+      carBox.rotation.y = slot.carYaw;
+      carBox.userData.ownedGeo = true;
+      root.add(carBox);
+    }
+
+    const hitGeo = new CylinderGeometry(5.5, 5.5, 1.8, 16);
+    const hitMat = this.ownedMat(
+      new MeshBasicMaterial({
+        color: "#facc15",
+        transparent: true,
+        opacity: this.state.edits.podium ? 0.22 : 0.1,
+        depthWrite: false,
+      }),
+    );
+    const hitMesh = new Mesh(hitGeo, hitMat);
+    hitMesh.position.set(0, 0.9, 0);
+    hitMesh.userData.ownedGeo = true;
+    root.add(hitMesh);
+
+    const camGeo = new ConeGeometry(0.9, 2.2, 8);
+    const camMat = this.ownedMat(new MeshBasicMaterial({ color: "#38bdf8", wireframe: true }));
+    const camMesh = new Mesh(camGeo, camMat);
+    camMesh.position.set(0, 2.0, 12.5);
+    camMesh.rotation.x = Math.PI / 2;
+    camMesh.userData.ownedGeo = true;
+    root.add(camMesh);
+
+    const sightPts = [new Vector3(0, 2.0, 12.5), new Vector3(0, 2.0, -24)];
+    const sightGeo = new BufferGeometry().setFromPoints(sightPts);
+    const sightMat = this.ownedMat(new LineBasicMaterial({ color: "#38bdf8" }));
+    const sightLine = new Line(sightGeo, sightMat);
+    sightLine.userData.ownedGeo = true;
+    root.add(sightLine);
+
+    group.add(root);
+
+    const keepoutMat = this.ownedMat(
+      new MeshBasicMaterial({
+        color: "#fde047",
+        transparent: true,
+        opacity: 0.55,
+        side: DoubleSide,
+      }),
+    );
+    for (const zone of podiumKeepouts(effective)) {
+      const ringGeo = new RingGeometry(Math.max(0.5, zone.radius - 0.45), zone.radius, 36);
+      const ring = new Mesh(ringGeo, keepoutMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(
+        zone.position[0],
+        this.groundAt(zone.position[0], zone.position[1]) + 0.14,
+        -zone.position[1],
+      );
+      ring.userData.ownedGeo = true;
+      group.add(ring);
+    }
+  }
+
+  private buildBridgesLayer(group: Group): void {
+    const effective = this.state.effectiveCity();
+    const addedRoads = this.state.edits.addBridges.map(bridgeFromEditor);
+    if (addedRoads.length > 0) {
+      const spans = bridgeSpans(
+        addedRoads,
+        (x, y) => this.world.terrainHeight(x, y),
+        effective.roads.filter((r) => !r.bridge && r.kind !== "pedestrian"),
+      );
+      const geo = buildBridgesGeometry(
+        effective.roads,
+        this.cityView.surface,
+        spans,
+        effective.buildings,
+        new Set(),
+        new Map(),
+      );
+      if (geo) {
+        const mat = this.ownedMat(
+          new MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }),
+        );
+        const mesh = new Mesh(geo, mat);
+        mesh.position.y = 0.03;
+        mesh.userData.ownedGeo = true;
+        group.add(mesh);
+      }
+    }
+
+    const vtxMat = this.ownedMat(new MeshBasicMaterial({ color: "#38bdf8" }));
+    const vtxSelMat = this.ownedMat(new MeshBasicMaterial({ color: "#fbbf24" }));
+    const lineMat = this.ownedMat(new LineBasicMaterial({ color: "#38bdf8" }));
+
+    for (const bridge of this.state.edits.addBridges) {
+      const linePts: Vector3[] = [];
+      bridge.points.forEach(([x, y], vertexIndex) => {
+        const z = this.groundAt(x, y) + 0.6;
+        linePts.push(new Vector3(x, z, -y));
+        const isSel =
+          this.state.selection?.kind === "bridgeVertex" &&
+          this.state.selection.editorId === bridge.editorId &&
+          this.state.selection.vertexIndex === vertexIndex;
+        const sphereGeo = new SphereGeometry(isSel ? 1.15 : 0.85, 12, 10);
+        const sphere = new Mesh(sphereGeo, isSel ? vtxSelMat : vtxMat);
+        sphere.position.set(x, z, -y);
+        sphere.userData.ownedGeo = true;
+        sphere.userData.selection = {
+          kind: "bridgeVertex",
+          editorId: bridge.editorId,
+          vertexIndex,
+        } satisfies EditorSelection;
+        group.add(sphere);
+      });
+
+      const lineGeo = new BufferGeometry().setFromPoints(linePts);
+      const line = new Line(lineGeo, lineMat);
+      line.userData.ownedGeo = true;
+      group.add(line);
+
+      const mid = bridgeMidpoint(bridge.points);
+      const hitGeo = new BoxGeometry(4, 1.5, 4);
+      const hitMat = this.ownedMat(
+        new MeshBasicMaterial({
+          color: "#38bdf8",
+          wireframe: true,
+          transparent: true,
+          opacity: 0.7,
+        }),
+      );
+      const hit = new Mesh(hitGeo, hitMat);
+      hit.position.set(mid[0], this.groundAt(mid[0], mid[1]) + 0.75, -mid[1]);
+      hit.userData.ownedGeo = true;
+      hit.userData.selection = { kind: "addBridge", editorId: bridge.editorId };
+      group.add(hit);
+    }
+
+    const autoMat = this.ownedMat(
+      new MeshBasicMaterial({
+        color: "#64748b",
+        wireframe: true,
+        transparent: true,
+        opacity: 0.45,
+      }),
+    );
+    const exclMat = this.ownedMat(
+      new MeshBasicMaterial({
+        color: "#ef4444",
+        wireframe: true,
+        transparent: true,
+        opacity: 0.85,
+      }),
+    );
+    this.state.baseCity.roads.forEach((road, roadIndex) => {
+      if (!road.bridge || road.editorId) return;
+      const excluded = isBaseBridgeExcluded(road, this.state.edits);
+      const mid = bridgeMidpoint(road.points);
+      const hitGeo = new BoxGeometry(3.2, 1.4, 3.2);
+      const hit = new Mesh(hitGeo, excluded ? exclMat : autoMat);
+      hit.position.set(mid[0], this.groundAt(mid[0], mid[1]) + 0.7, -mid[1]);
+      hit.userData.ownedGeo = true;
+      hit.userData.selection = { kind: "autoBridge", roadIndex };
+      group.add(hit);
+    });
+
+    if (this.state.bridgeDraft.length > 0) {
+      const draftMat = this.ownedMat(new MeshBasicMaterial({ color: "#fde047" }));
+      const draftPts = this.state.bridgeDraft.map(
+        ([x, y]) => new Vector3(x, this.groundAt(x, y) + 0.7, -y),
+      );
+      for (const p of draftPts) {
+        const dot = new Mesh(new SphereGeometry(0.9, 10, 8), draftMat);
+        dot.position.copy(p);
+        dot.userData.ownedGeo = true;
+        group.add(dot);
+      }
+      if (draftPts.length >= 2) {
+        const line = new Line(new BufferGeometry().setFromPoints(draftPts), draftMat);
+        line.userData.ownedGeo = true;
+        group.add(line);
+      }
+    }
+  }
+
+  private buildOrbsLayer(group: Group): void {
+    const custom = this.state.edits.orbSpawns;
+    const isCustom = custom.length > 0;
+    const orbColor = isCustom ? "#c084fc" : "#94a3b8";
+    const ringMat = this.ownedMat(
+      new MeshBasicMaterial({ color: orbColor, side: DoubleSide, transparent: true, opacity: 0.7 }),
+    );
+    const orbMat = this.ownedMat(
+      new MeshStandardMaterial({
+        color: orbColor,
+        emissive: new Color(orbColor),
+        emissiveIntensity: 0.45,
+        roughness: 0.3,
+      }),
+    );
+    const tetherMat = this.ownedMat(new LineBasicMaterial({ color: orbColor }));
+
+    const entries: {
+      editorId?: string;
+      name: string;
+      position: Vec2;
+      height?: number;
+      claimRadius: number;
+      airborne?: boolean;
+    }[] = isCustom
+      ? custom.map((o) => ({
+          editorId: o.editorId,
+          name: o.name,
+          position: o.position,
+          height: o.height,
+          claimRadius: o.claimRadius ?? 6.5,
+          airborne: o.airborne,
+        }))
+      : (() => {
+          const cityId = this.state.baseCity.id as CityId;
+          const preferred = CHAOS_PEDESTAL_LANDMARKS[cityId];
+          const indices = preferred
+            ? preferred
+                .map((id) => this.state.baseCity.landmarks.findIndex((l) => l.id === id))
+                .filter((i) => i >= 0)
+            : this.state.baseCity.landmarks.slice(0, 6).map((_, i) => i);
+          return indices
+            .map((idx) => resolveChaosPedestal({ id: cityId, data: this.state.baseCity }, idx))
+            .filter((p): p is NonNullable<typeof p> => p !== null);
+        })();
+
+    for (const entry of entries) {
+      const gz = this.groundAt(entry.position[0], entry.position[1]);
+      const orbY = entry.height ?? gz + 3.2;
+
+      const ringGeo = new RingGeometry(
+        Math.max(0.4, entry.claimRadius - 0.35),
+        entry.claimRadius,
+        32,
+      );
+      const ring = new Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(entry.position[0], gz + 0.16, -entry.position[1]);
+      ring.userData.ownedGeo = true;
+      if (entry.editorId) {
+        ring.userData.selection = { kind: "orb", editorId: entry.editorId };
+      }
+      group.add(ring);
+
+      const sphereGeo = new IcosahedronGeometry(1.35, 1);
+      const sphere = new Mesh(sphereGeo, orbMat);
+      sphere.position.set(entry.position[0], orbY, -entry.position[1]);
+      sphere.userData.ownedGeo = true;
+      if (entry.editorId) {
+        sphere.userData.selection = { kind: "orb", editorId: entry.editorId };
+      }
+      group.add(sphere);
+
+      if (entry.airborne || entry.height !== undefined) {
+        const lineGeo = new BufferGeometry().setFromPoints([
+          new Vector3(entry.position[0], gz, -entry.position[1]),
+          new Vector3(entry.position[0], orbY, -entry.position[1]),
+        ]);
+        const line = new Line(lineGeo, tetherMat);
+        line.userData.ownedGeo = true;
+        group.add(line);
+      }
+
+      const label = this.makeLabelSprite(
+        isCustom ? entry.name : `${entry.name} (default)`,
+        isCustom ? "#e9d5ff" : "#cbd5e1",
+      );
+      label.position.set(entry.position[0], orbY + 2.4, -entry.position[1]);
+      group.add(label);
+    }
+  }
+
+  private buildCoinsLayer(group: Group): void {
+    const effective = this.state.effectiveCity();
+    const sites = coinSites(effective, this.world);
+    const manualCount = this.state.edits.coinSpawns.manual.length;
+    const manualSites = sites.slice(0, manualCount);
+    this.autoCoinSites = sites.slice(manualCount);
+
+    const coinGeo = new CylinderGeometry(0.44, 0.44, 0.14, 12);
+    coinGeo.rotateX(Math.PI / 2);
+    const coinMat = this.ownedMat(
+      new MeshStandardMaterial({
+        color: "#fbbf24",
+        emissive: new Color("#f59e0b"),
+        emissiveIntensity: 0.35,
+        roughness: 0.25,
+      }),
+    );
+    const ringMat = this.ownedMat(new MeshBasicMaterial({ color: "#fbbf24", side: DoubleSide }));
+
+    manualSites.forEach((site, i) => {
+      const spec = this.state.edits.coinSpawns.manual[i];
+      if (!spec) return;
+      const sel: EditorSelection = { kind: "coin", editorId: spec.editorId };
+      const gz = this.groundAt(site.anchor[0], site.anchor[1]);
+      const ringGeo = new RingGeometry(0.9, 1.35, 18);
+      const ring = new Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(site.anchor[0], gz + 0.15, -site.anchor[1]);
+      ring.userData.ownedGeo = true;
+      ring.userData.selection = sel;
+      group.add(ring);
+
+      for (const c of site.coins) {
+        const mesh = new Mesh(coinGeo, coinMat);
+        mesh.position.set(c.x, c.z, -c.y);
+        mesh.rotation.y = site.heading + Math.PI / 2;
+        mesh.userData.selection = sel;
+        group.add(mesh);
+      }
+    });
+
+    if (this.autoCoinSites.length > 0) {
+      const autoGeo = new RingGeometry(0.65, 1.05, 14);
+      autoGeo.rotateX(-Math.PI / 2);
+      const autoMat = this.ownedMat(
+        new MeshBasicMaterial({
+          color: "#f59e0b",
+          transparent: true,
+          opacity: 0.45,
+          side: DoubleSide,
+        }),
+      );
+      const inst = new InstancedMesh(autoGeo, autoMat, this.autoCoinSites.length);
+      const matrix = new Matrix4();
+      const quat = new Quaternion();
+      const scale = new Vector3(1, 1, 1);
+      const pos = new Vector3();
+      this.autoCoinSites.forEach((site, idx) => {
+        const z = this.groundAt(site.anchor[0], site.anchor[1]) + 0.14;
+        matrix.compose(pos.set(site.anchor[0], z, -site.anchor[1]), quat, scale);
+        inst.setMatrixAt(idx, matrix);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      inst.userData.ownedGeo = true;
+      inst.userData.autoCoinInstanced = true;
+      group.add(inst);
+    }
+
+    coinGeo.dispose();
+  }
+
+  private buildParcelsLayer(group: Group): void {
+    const giftGeo = new BoxGeometry(1.15, 1.15, 1.15);
+    const giftMat = this.ownedMat(
+      new MeshStandardMaterial({
+        color: "#ec4899",
+        emissive: new Color("#be185d"),
+        emissiveIntensity: 0.35,
+        roughness: 0.35,
+      }),
+    );
+    const ringMat = this.ownedMat(new MeshBasicMaterial({ color: "#f472b6", side: DoubleSide }));
+
+    for (const spot of this.state.edits.parcelSpawns.manual) {
+      const z = this.groundAt(spot.position[0], spot.position[1]);
+      const sel: EditorSelection = { kind: "parcel", editorId: spot.editorId };
+      const box = new Mesh(giftGeo, giftMat);
+      box.position.set(spot.position[0], z + 1.0, -spot.position[1]);
+      box.rotation.set(0.35, 0.5, 0.25);
+      box.userData.selection = sel;
+      group.add(box);
+
+      const ringGeo = new RingGeometry(0.85, 1.25, 18);
+      const ring = new Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(spot.position[0], z + 0.14, -spot.position[1]);
+      ring.userData.ownedGeo = true;
+      ring.userData.selection = sel;
+      group.add(ring);
+    }
+    giftGeo.dispose();
+
+    const effective = this.state.effectiveCity();
+    if (effective.parcelSpawns?.mode !== "manual" && this.state.baseCity.spawnPoints.length > 0) {
+      const excludes = effective.parcelSpawns?.exclude ?? [];
+      const autoGeo = new RingGeometry(0.55, 0.9, 12);
+      autoGeo.rotateX(-Math.PI / 2);
+      const autoMat = this.ownedMat(
+        new MeshBasicMaterial({
+          color: "#2dd4bf",
+          transparent: true,
+          opacity: 0.42,
+          side: DoubleSide,
+        }),
+      );
+      const points = this.state.baseCity.spawnPoints;
+      const inst = new InstancedMesh(autoGeo, autoMat, points.length);
+      const matrix = new Matrix4();
+      const quat = new Quaternion();
+      const hidden = new Vector3(0, 0, 0);
+      const visible = new Vector3(1, 1, 1);
+      const pos = new Vector3();
+      points.forEach(([x, y], idx) => {
+        const excluded = excludes.some(
+          (e) => Math.hypot(x - e.position[0], y - e.position[1]) <= e.radius,
+        );
+        const z = this.groundAt(x, y) + 0.11;
+        matrix.compose(pos.set(x, z, -y), quat, excluded ? hidden : visible);
+        inst.setMatrixAt(idx, matrix);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      inst.userData.ownedGeo = true;
+      inst.userData.autoParcelInstanced = true;
+      group.add(inst);
+    }
+  }
+
+  private buildEventsLayer(group: Group): void {
+    const colorOf = (kind: CityEvent["kind"]): string =>
+      kind === "roadworks" ? "#f59e0b" : kind === "protest" ? "#ef4444" : "#fb7185";
+
+    for (const ev of this.state.edits.eventSpawns.manual) {
+      const z = this.groundAt(ev.position[0], ev.position[1]) + 0.22;
+      const color = colorOf(ev.kind);
+      const ribbonGeo = new PlaneGeometry(ev.length, ev.roadWidth);
+      ribbonGeo.rotateX(-Math.PI / 2);
+      const ribbonMat = this.ownedMat(
+        new MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.42,
+          side: DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      const ribbon = new Mesh(ribbonGeo, ribbonMat);
+      ribbon.position.set(ev.position[0], z, -ev.position[1]);
+      ribbon.rotation.y = ev.heading;
+      ribbon.userData.ownedGeo = true;
+      ribbon.userData.selection = { kind: "event", editorId: ev.editorId };
+      group.add(ribbon);
+
+      const barMat = this.ownedMat(new MeshBasicMaterial({ color }));
+      for (const sign of [-1, 1] as const) {
+        const barGeo = new BoxGeometry(0.5, 0.9, ev.roadWidth);
+        const bar = new Mesh(barGeo, barMat);
+        const dx = Math.cos(ev.heading) * (ev.length / 2) * sign;
+        const dy = Math.sin(ev.heading) * (ev.length / 2) * sign;
+        const bz = this.groundAt(ev.position[0] + dx, ev.position[1] + dy) + 0.45;
+        bar.position.set(ev.position[0] + dx, bz, -(ev.position[1] + dy));
+        bar.rotation.y = ev.heading;
+        bar.userData.ownedGeo = true;
+        bar.userData.selection = { kind: "event", editorId: ev.editorId };
+        group.add(bar);
+      }
+    }
+
+    if (this.previewAutoEvents) {
+      const today = new Date().toISOString().slice(0, 10);
+      const effective = this.state.effectiveCity();
+      const events = pickCityEvents(effective, today);
+      for (const ev of events) {
+        const color = colorOf(ev.kind);
+        const pts = ev.path.map(([x, y]) => new Vector3(x, this.groundAt(x, y) + 0.35, -y));
+        const line = new Line(
+          new BufferGeometry().setFromPoints(pts),
+          this.ownedMat(new LineBasicMaterial({ color })),
+        );
+        line.userData.ownedGeo = true;
+        group.add(line);
+      }
+    }
+  }
+
+  private makeLabelSprite(text: string, color: string): Sprite {
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+      ctx.fillRect(4, 10, 248, 44);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, 10, 248, 44);
+      ctx.fillStyle = color;
+      ctx.font = "700 20px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text.slice(0, 22), 128, 32);
+    }
+    const tex = new CanvasTexture(canvas);
+    tex.colorSpace = SRGBColorSpace;
+    const mat = new SpriteMaterial({ map: tex, depthTest: false });
+    const sprite = new Sprite(mat);
+    sprite.scale.set(9, 2.25, 1);
+    sprite.userData.ownedMat = true;
+    sprite.userData.ownedTex = tex;
+    return sprite;
+  }
+
+  private ownedMat<T extends Material>(mat: T): T {
+    mat.userData.owned = true;
+    return mat;
+  }
+
+  private markOwnedGeo(obj: Object3D): void {
+    obj.userData.ownedGeo = true;
+  }
+
+  private clearGroup(group: Group): void {
+    const seenMat = new Set<Material>();
+    group.traverse((obj) => {
+      if (obj instanceof Mesh || obj instanceof Line || obj instanceof InstancedMesh) {
+        if (obj.userData.ownedGeo) {
+          obj.geometry.dispose();
+        }
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          if ((mat?.userData?.owned || obj.userData.ownedMat) && !seenMat.has(mat)) {
+            seenMat.add(mat);
+            mat.dispose();
+          }
+        }
+      } else if (obj instanceof Sprite) {
+        if (obj.userData.ownedTex) (obj.userData.ownedTex as CanvasTexture).dispose();
+        if (obj.userData.ownedMat) obj.material.dispose();
+      }
+    });
+    group.clear();
+  }
+}

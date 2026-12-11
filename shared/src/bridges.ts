@@ -15,7 +15,9 @@ export function demoteFlatBridges(roads: readonly Road[], heightAt: HeightAt): R
     return own.length > 0 && own.every((span) => deepestDip(span, heightAt) <= BRIDGE_MIN_DIP);
   };
   return roads.map((road) =>
-    road.bridge && !road.cantilever && spansNothing(road) ? { ...road, bridge: false } : road,
+    road.bridge && !road.cantilever && !road.editorId && spansNothing(road)
+      ? { ...road, bridge: false }
+      : road,
   );
 }
 

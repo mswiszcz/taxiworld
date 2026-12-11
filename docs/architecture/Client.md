@@ -790,6 +790,14 @@ The cab box comes from a second render of the preset cab alone: its meshes sit o
 
 Production builds leave it out: `vite build` only takes `index.html` as input, and nothing in `src/` imports `src/dev/`. It is served by the dev server only.
 
+## Dev city editor
+
+`client/dev/city-editor.html` (entry `src/dev/cityEditor/main.ts`) is an interactive 3D editor served during `npm run dev` (also reachable via **Open City Editor** in the in-game Dev Panel's Inspect tab, carrying the current city and camera pose). Like `camera.html`, it is excluded from production `vite build`.
+
+- **Scene & gizmos** (`src/dev/cityEditor/overlayScene.ts`, `cameraController.ts`): renders the live `CityView`, `Stage`, and `TransformControls` (`Move`/`Rotate`, ground/road/grid snapping) with three camera modes (`3D Fly`, `Top-Down`, `Podium Shot`), per-layer visibility toggles, ramp jump trajectory arcs, live bridge geometry & vertex handles, and `podium_set.glb` + keepout rings.
+- **State & overrides** (`src/dev/cityEditor/state.ts`): supports 60-step undo/redo, promoting auto-generated props to editable copies, suppressing/restoring auto props, bridges, coin sites, and parcel spawns, and editing all manual spawn categories (ramps, speed bumps, gameplay & decorative street props + exclusion zones, end-game stage, bridges, Chaos Orbs, coins, gifts, and city events).
+- **Save & bake endpoint** (`src/dev/cityEditorEndpoint.ts`, wired in `client/vite.config.ts` with `apply: "serve"`): serves `GET/POST /__dev/city-editor/:city` (same-origin, 4 MB cap, Zod `cityEditsSchema` validation) to write `shared/data/<city>.edits.json` and apply edits into `shared/data/<city>.json`, plus `POST /__dev/city-editor/:city/bake` to run `tools/citybake/index.ts --force <city>`.
+
 ## Crowd test page
 
 `client/dev/crowd.html` (script `src/dev/crowd.ts`) is the phone test for the crowd rendering path ([[Low-Poly Fidelity Plan]] 2.3, risk 3 in [[Fidelity Gap - Vehicles and Characters]]). It renders 60, 100 or 160 copies of the stand-in figure `tools/art/intake_fixtures/body_base_male.glb` in a 60 m square field under the real `Stage` (sky, sun, fog, shadow map), with a fixed camera at the field edge. Like the dev camera it is a separate Vite page that `index.html` never imports, so neither the page nor the GLB (imported with `?url`) reaches a production build.

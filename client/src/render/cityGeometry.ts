@@ -436,7 +436,7 @@ export function buildCityGeometry(
     city.bounds,
     groundDecks,
   );
-  const bridgeGeo = buildBridges(
+  const bridgeGeo = buildBridgesGeometry(
     city.roads,
     surface,
     spans,
@@ -499,7 +499,7 @@ export function buildCityGeometry(
     roadHoles,
     bridges: bridgeGeo,
     ...buildWater(water, surface, city.bounds),
-    ramps: buildRamps(ramps, (x, y) =>
+    ramps: buildRampsGeometry(ramps, (x, y) =>
       bridgeDecks.contains(x, y)
         ? surface.deckHeight(x, y) + DECK_LIFT
         : surface.surfaceHeight(x, y) - sink.depth(x, y),
@@ -3686,7 +3686,7 @@ function interpolateDeckHeight(
   return bestHeight;
 }
 
-function buildBridges(
+export function buildBridgesGeometry(
   roads: readonly Road[],
   surface: CitySurface,
   spans: readonly BridgeSpan[],
@@ -5169,7 +5169,10 @@ export function bumpSignParts(): { body: BufferGeometry; faces: BufferGeometry }
   return { body: part(1), faces: part(7) };
 }
 
-function buildRamps(ramps: readonly RampProp[], groundAt: HeightAt): BufferGeometry | undefined {
+export function buildRampsGeometry(
+  ramps: readonly RampProp[],
+  groundAt: HeightAt,
+): BufferGeometry | undefined {
   if (ramps.length === 0) return undefined;
   const buf = emptyRampBuffers();
   for (const ramp of ramps) {

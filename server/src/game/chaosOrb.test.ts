@@ -376,4 +376,53 @@ describe("Chaos Orbs in Simulation", () => {
     expect(hasEffect(host.effects, "kaiju")).toBe(true);
     expect(hasEffect(rival.effects, "pinball")).toBe(true);
   });
+
+  it("uses custom city.orbSpawns overrides for pedestals and airborne claim height", () => {
+    const customCityData: CityData = {
+      ...buildTestCity(),
+      orbSpawns: [
+        {
+          editorId: "orb-custom-1",
+          name: "Sky Tower",
+          position: [80, 10],
+          height: 15,
+          claimRadius: 7,
+          airborne: true,
+        },
+      ],
+    };
+    const pedestal = resolveChaosPedestal({ id: "london", data: customCityData }, 0);
+    expect(pedestal).toEqual({
+      landmark: 0,
+      name: "Sky Tower",
+      position: [80, 10],
+      height: 15,
+      claimRadius: 7,
+      airborne: true,
+    });
+
+    const director = new ChaosOrbDirector(
+      { id: "london", data: customCityData, dropoffs: [] },
+      () => 0,
+    );
+    expect(director.pedestalCount).toBe(1);
+    const spawned = director.forceSpawn("pinballBomb", 0);
+    expect(spawned?.landmark).toBe(0);
+
+    // Too low at ground level when height is 15 (+ 3.2 orb center lift = 18.2)
+    expect(
+      director.tryClaim(
+        { net: 1, bot: false, onShift: true, parked: false, x: 80, y: 10, z: 0, name: "P1" },
+        1,
+      ),
+    ).toBeNull();
+
+    // At jump height it claims cleanly
+    expect(
+      director.tryClaim(
+        { net: 1, bot: false, onShift: true, parked: false, x: 80, y: 10, z: 18, name: "P1" },
+        1,
+      ),
+    ).not.toBeNull();
+  });
 });

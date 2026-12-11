@@ -1,9 +1,9 @@
-import type { CityData, RampProp, Road, Vec2 } from "./city.ts";
+import type { CityData, CoinSiteKind, ManualCoinSite, RampProp, Road, Vec2 } from "./city.ts";
 import { COINS } from "./constants.ts";
 import { insidePerimeter, isBlockade, nearBlockade } from "./perimeter.ts";
 import type { CollisionWorld } from "./physics.ts";
 
-export type CoinSiteKind = "major" | "minor" | "ramp" | "bridge";
+export type { CoinSiteKind };
 
 export interface CoinPoint {
   x: number;
@@ -25,7 +25,8 @@ export type CoinGround = Pick<
   "groundHeight" | "terrainHeight" | "isBlocked" | "isInWater"
 >;
 
-export type CoinCity = Pick<CityData, "roads" | "props" | "bounds">;
+export type CoinCity = Pick<CityData, "roads" | "props" | "bounds"> &
+  Partial<Pick<CityData, "coinSpawns">>;
 
 interface Polyline {
   points: Vec2[];
@@ -60,6 +61,12 @@ export function fullMask(site: Pick<CoinSite, "coins">): number {
 
 export function coinSites(city: CoinCity, ground: CoinGround): CoinSite[] {
   const placer = new SitePlacer(ground, city);
+  for (const spec of city.coinSpawns?.manual ?? []) {
+    placer.addManual(manualCoinDraft(spec, ground));
+  }
+  if (city.coinSpawns?.mode === "manual") {
+    return placer.sites;
+  }
   for (const prop of city.props) if (prop.kind === "ramp") placer.add(rampRing(prop, ground));
   for (const road of city.roads) {
     if (road.bridge && road.kind !== "pedestrian") placer.add(bridgeRing(road, ground));
@@ -85,13 +92,25 @@ class SitePlacer {
     this.blockades = city.props.filter(isBlockade);
   }
 
-  add(draft: SiteDraft | null): void {
-    if (!draft || !this.clear(draft) || this.crowded(draft.anchor)) return;
+  addManual(draft: SiteDraft): void {
     const [ax, ay] = draft.anchor;
-    const reach = Math.max(...draft.coins.map((coin) => Math.hypot(coin.x - ax, coin.y - ay)));
+    const reach = Math.max(0, ...draft.coins.map((coin) => Math.hypot(coin.x - ax, coin.y - ay)));
     this.sites.push({ ...draft, index: this.sites.length, reach });
     const key = this.key(ax, ay);
     this.cells.set(key, [...(this.cells.get(key) ?? []), draft.anchor]);
+  }
+
+  add(draft: SiteDraft | null): void {
+    if (!draft || this.excluded(draft.anchor) || !this.clear(draft) || this.crowded(draft.anchor)) {
+      return;
+    }
+    this.addManual(draft);
+  }
+
+  private excluded([x, y]: Vec2): boolean {
+    return (this.city.coinSpawns?.exclude ?? []).some(
+      ({ position, radius }) => Math.hypot(x - position[0], y - position[1]) <= radius,
+    );
   }
 
   private clear(draft: SiteDraft): boolean {
@@ -158,17 +177,53 @@ function bridgeRing(road: Road, ground: CoinGround): SiteDraft | null {
   );
 }
 
-function ring(kind: CoinSiteKind, anchor: Vec2, heading: number, centreZ: number): SiteDraft {
+function manualCoinDraft(spec: ManualCoinSite, ground: CoinGround): SiteDraft {
+  const [x, y] = spec.position;
+  if (spec.shape === "ring") {
+    const centreZ = ground.groundHeight(x, y) + (spec.lift ?? COINS.bridgeRingLift);
+    return ring(
+      spec.kind,
+      [x, y],
+      spec.heading,
+      centreZ,
+      spec.count ?? COINS.ringCoins,
+      spec.radius ?? COINS.ringRadius,
+    );
+  }
+  const count = spec.count ?? 5;
+  const spacing = spec.spacing ?? COINS.spacing;
+  const lift = spec.lift ?? COINS.hoverHeight;
+  const cos = Math.cos(spec.heading);
+  const sin = Math.sin(spec.heading);
+  const coins: CoinPoint[] = [];
+  for (let i = 0; i < count; i++) {
+    const along = (i - (count - 1) / 2) * spacing;
+    const cx = x + cos * along;
+    const cy = y + sin * along;
+    const z = ground.groundHeight(cx, cy, ground.terrainHeight(cx, cy)) + lift;
+    coins.push({ x: cx, y: cy, z });
+  }
+  return { kind: spec.kind, anchor: [x, y], heading: spec.heading, coins };
+}
+
+function ring(
+  kind: CoinSiteKind,
+  anchor: Vec2,
+  heading: number,
+  centreZ: number,
+  count: number = COINS.ringCoins,
+  radius: number = COINS.ringRadius,
+): SiteDraft {
   const lateralX = -Math.sin(heading);
   const lateralY = Math.cos(heading);
   const coins: CoinPoint[] = [];
-  for (let k = 0; k < COINS.ringCoins; k++) {
-    const angle = (k / COINS.ringCoins) * Math.PI * 2;
-    const side = Math.cos(angle) * COINS.ringRadius;
+  for (let k = 0; k < count; k++) {
+    const angle = (k / count) * Math.PI * 2;
+    const side = Math.cos(angle) * radius;
     coins.push({
       x: anchor[0] + lateralX * side,
       y: anchor[1] + lateralY * side,
-      z: centreZ + Math.sin(angle) * COINS.ringRadius,
+      z: centreZ + Math.sin(angle) * radius,
     });
   }
   return { kind, anchor, heading, coins };

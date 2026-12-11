@@ -1,6 +1,8 @@
 import type {
   BlockadeProp,
   CityData,
+  CityEventKind,
+  ManualEventSpawn,
   Road,
   ShortcutGate,
   SmashableKind,
@@ -20,7 +22,7 @@ import { CollisionWorld, SMASHABLE_RADIUS } from "./physics.ts";
 import { mulberry32 } from "./random.ts";
 import { RoadGraph } from "./roadGraph.ts";
 
-export type CityEventKind = "roadworks" | "protest" | "collapse";
+export type { CityEventKind };
 
 const SHUT_EVENT_KINDS: ReadonlySet<CityEventKind> = new Set(["protest", "collapse"]);
 
@@ -127,7 +129,23 @@ interface Box {
 }
 
 export function pickCityEvents(city: CityData, day: string): CityEvent[] {
-  return new EventPicker(city, mulberry32(hashText(`${city.id}:${day}`))).pick();
+  const random = mulberry32(hashText(`${city.id}:${day}`));
+  const picker = new EventPicker(city, random);
+  const cfg = city.eventSpawns;
+  if (cfg?.mode === "manual") {
+    const built = cfg.manual.map((spec) => picker.buildManual(spec));
+    const limit = eventTarget(city.bounds);
+    if (built.length <= limit) return built;
+    for (let i = built.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [built[i], built[j]] = [built[j]!, built[i]!];
+    }
+    return built.slice(0, limit);
+  }
+  if (cfg?.manual.length) {
+    for (const spec of cfg.manual) picker.addManual(spec);
+  }
+  return picker.pick();
 }
 
 class EventPicker {
@@ -173,12 +191,79 @@ class EventPicker {
 
   pick(): CityEvent[] {
     const shutCount = Math.ceil(this.target / 2);
-    for (let n = 0; n < shutCount; n++) {
+    const roadworksCount = this.target - shutCount;
+    const manualShut = this.shutPlaced().length;
+    const manualRoadworks = this.placed.length - manualShut;
+    for (let n = manualShut; n < shutCount; n++) {
       const kind: CityEventKind = this.shutPlaced().length % 2 === 0 ? "protest" : "collapse";
       this.place(() => this.shutCandidate(kind));
     }
-    for (let n = shutCount; n < this.target; n++) this.place(() => this.roadworksCandidate());
+    for (let n = manualRoadworks; n < roadworksCount; n++) {
+      this.place(() => this.roadworksCandidate());
+    }
     return this.placed.map(({ event }) => event);
+  }
+
+  buildManual(spec: ManualEventSpawn): CityEvent {
+    const halfLen = spec.length / 2;
+    const cos = Math.cos(spec.heading);
+    const sin = Math.sin(spec.heading);
+    const start: Vec2 = [
+      roundTenth(spec.position[0] - cos * halfLen),
+      roundTenth(spec.position[1] - sin * halfLen),
+    ];
+    const end: Vec2 = [
+      roundTenth(spec.position[0] + cos * halfLen),
+      roundTenth(spec.position[1] + sin * halfLen),
+    ];
+    const path: Vec2[] = [start, end];
+    const heading = roundHeading(spec.heading);
+    if (spec.kind === "roadworks") {
+      const side = this.random() < 0.5 ? 1 : -1;
+      return {
+        kind: "roadworks",
+        street: spec.street ?? null,
+        path,
+        roadWidth: spec.roadWidth,
+        ends: [
+          blockadeAt(start, heading, spec.roadWidth),
+          blockadeAt(end, heading, spec.roadWidth),
+        ],
+        obstacles: this.roadworksObstacles(path, spec.roadWidth / 2, side),
+      };
+    }
+    const first =
+      this.sealAt(start, heading, spec.roadWidth / 2) ??
+      blockadeAt(start, heading, spec.roadWidth + SEAL_OVERLAP);
+    const last =
+      this.sealAt(end, heading, spec.roadWidth / 2) ??
+      blockadeAt(end, heading, spec.roadWidth + SEAL_OVERLAP);
+    return {
+      kind: spec.kind,
+      street: spec.street ?? null,
+      path,
+      roadWidth: spec.roadWidth,
+      ends: [first, last],
+      obstacles: [],
+    };
+  }
+
+  addManual(spec: ManualEventSpawn): void {
+    const event = this.buildManual(spec);
+    const heading = roundHeading(spec.heading);
+    const placement: Placement = {
+      track: {
+        road: { kind: "major", width: spec.roadWidth, bridge: false, points: event.path },
+        arcs: [0, spec.length],
+        total: spec.length,
+      },
+      from: 0,
+      to: spec.length,
+      path: event.path,
+      midpoint: [...spec.position],
+      headings: [heading, heading],
+    };
+    this.placed.push({ placement, event });
   }
 
   private place(candidate: () => Placed | null | undefined): void {
@@ -259,6 +344,12 @@ class EventPicker {
 
   private fitsSite({ path, midpoint }: Placement): boolean {
     const { bounds } = this.city;
+    const excluded = (this.city.eventSpawns?.exclude ?? []).some(
+      ({ position, radius }) =>
+        Math.hypot(midpoint[0] - position[0], midpoint[1] - position[1]) <= radius ||
+        distanceToPath(position[0], position[1], path) <= radius,
+    );
+    if (excluded) return false;
     return (
       path.every(([x, y]) => insidePerimeter(bounds, x, y, PERIMETER_MARGIN)) &&
       this.placed.every(
@@ -277,7 +368,10 @@ class EventPicker {
   }
 
   private seal(point: Vec2, heading: number, track: Track): BlockadeProp | null {
-    const half = track.road.width / 2;
+    return this.sealAt(point, heading, track.road.width / 2);
+  }
+
+  private sealAt(point: Vec2, heading: number, half: number): BlockadeProp | null {
     const left = this.wallDistance(point, heading + Math.PI / 2, half);
     const right = this.wallDistance(point, heading - Math.PI / 2, half);
     if (left === null || right === null) return null;
@@ -374,14 +468,15 @@ class EventPicker {
         heading: roundHeading(heading + turn),
       });
     };
-    for (let along = TAPER_LENGTH; along <= length - TAPER_LENGTH; along += BARRIER_SPACING) {
+    const taper = Math.min(TAPER_LENGTH, length * 0.25);
+    for (let along = taper; along <= length - taper; along += BARRIER_SPACING) {
       add("barrier", along, BARRIER_OFFSET, Math.PI / 2);
     }
     for (let cone = 0; cone < TAPER_CONES; cone++) {
       const t = cone / (TAPER_CONES - 1);
       const offset = half - (half - BARRIER_OFFSET) * t;
-      add("cone", TAPER_LENGTH * t, offset, 0);
-      add("cone", length - TAPER_LENGTH * t, offset, 0);
+      add("cone", taper * t, offset, 0);
+      add("cone", length - taper * t, offset, 0);
     }
     add("barrier", length / 3, half / 2, 0);
     add("barrier", (length * 2) / 3, half / 2, 0);

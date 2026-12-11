@@ -25,7 +25,7 @@ export function placeStreetLife(
     })),
     ...podiumKeepouts(city),
   ];
-  return scatterStreetLife(
+  const items = scatterStreetLife(
     city,
     {
       isFree: (x, y, r) =>
@@ -42,4 +42,27 @@ export function placeStreetLife(
     ),
     geometry.roadHoles,
   );
+  const excludes = city.streetProps?.exclude ?? [];
+  const filtered =
+    excludes.length === 0
+      ? items
+      : items.filter(
+          (item) =>
+            !excludes.some(
+              (zone) =>
+                (!zone.kinds?.length || zone.kinds.includes(item.kind)) &&
+                Math.hypot(
+                  item.position[0] - zone.position[0],
+                  item.position[1] - zone.position[1],
+                ) <= zone.radius,
+            ),
+        );
+  const added: ScatterItem[] = (city.streetProps?.add ?? [])
+    .filter((prop) => !shut.contains(prop.position[0], prop.position[1], 0.5))
+    .map((prop) => ({
+      kind: prop.kind,
+      position: prop.position,
+      heading: prop.heading,
+    }));
+  return added.length === 0 ? filtered : [...filtered, ...added];
 }

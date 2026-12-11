@@ -364,6 +364,18 @@ It always prints counts of roads, buildings, areas, landmarks, spawn points, the
 3. Run `npm run mapgen -- <id>` and read the warnings: missing featured names usually mean a different OSM spelling.
 4. Check the counts, relief and size, then commit `shared/data/<id>.json`.
 
+## Manual city edits
+
+Manual layout overrides authored in the [[Client#Dev city editor]] live in `shared/data/<id>.edits.json` (`CityEdits`, validated by `cityEditsSchema` in `shared/src/cityEdits.ts`). Saving in the editor writes `<id>.edits.json` and runs `applyCityEdits` idempotently into `shared/data/<id>.json`; `npm run mapgen -- <id>` validates the generated base city first and then re-applies `<id>.edits.json` so manual placements survive OSM regeneration.
+
+Supported overrides:
+
+- **Props (`addProps`, `excludeProps`)**: add, move, rotate, resize, or suppress ramps, speed bumps (`style: "bump"`), smashable props, and blockades. Editor-owned entries carry `editorId`.
+- **Street props (`streetProps`)**: add decorative `SCATTER_KINDS` items or define `PropExclusionZone` circles cleared by `placeStreetLife` (`client/src/render/streetPlacement.ts`) in both live rendering and `citybake`.
+- **Additional bridges (`addBridges`, `excludeBridges`)**: add polyline bridges (tagged `editorId`, preserved by `demoteFlatBridges` in `shared/src/bridges.ts`) or suppress generated bridges.
+- **End-game stage (`podium`)**: override the podium anchor position, heading/sightline, and keepout discs consumed by `resolvePodiumAnchor` and `podiumKeepouts` (`client/src/game/podiumLayout.ts`).
+- **Spawn overrides**: `orbSpawns` (`shared/src/chaosOrb.ts`), `coinSpawns` (`shared/src/coins.ts`), `parcelSpawns` (`resolveParcelSpots` used by `server/src/game/simulation.ts` and `client/src/game/soloSession.ts`), and `eventSpawns` (`shared/src/cityEvents.ts`). Coins, gifts, and events each support `"merge"` (manual + auto minus exclusions) or `"manual"` (manual-only) modes. `applyDistrict` and `districtVisualCity` (`shared/src/districts.ts`) clip all override coordinates to district bounds.
+
 ## Daily events
 
 The day's city is the base city plus that day's events. Both sides derive it in memory at load; the JSON on disk and `GET /api/cities/:id` stay the base city. Rules and player view: [[Game Design Document#Daily city events]].

@@ -139,6 +139,18 @@ describe("podiumLayout", () => {
     );
     expect([fallback.x, fallback.y]).toEqual([0, 0]);
     expect(fallback.landmark).toEqual([30, 0]);
+
+    const customCity = {
+      origin: { lat: 0, lon: 0 },
+      landmarks: [{ id: "big-ben", name: "Big Ben", position: [100, -560] as [number, number] }],
+      spawnPoints: [[0, 0] as [number, number]],
+      podium: { position: [50, 75] as [number, number], heading: Math.PI / 2 },
+    };
+    const customAnchor = resolvePodiumAnchor(customCity, () => 4.5);
+    expect([customAnchor.x, customAnchor.y, customAnchor.z]).toEqual([50, 75, 4.5]);
+    const customKeepouts = podiumKeepouts(customCity);
+    expect(customKeepouts).toHaveLength(3);
+    expect(inPodiumKeepout(50, 75, 0.5, customKeepouts)).toBe(true);
   });
 
   it("computes responsive podium camera framing for desktop, mobile landscape, and portrait", () => {

@@ -363,11 +363,61 @@ export function podiumDisplayOrder<T>(entries: readonly T[]): { entry: T; rank: 
   return ordered;
 }
 
+export function derivePodiumKeepouts(pos: Vec2, ux: number, uy: number): PodiumKeepout[] {
+  return [
+    { position: pos, radius: 17 },
+    { position: [pos[0] - ux * 12.6, pos[1] - uy * 12.6], radius: 12 },
+    { position: [pos[0] + ux * 22.2, pos[1] + uy * 22.2], radius: 11 },
+  ];
+}
+
+function customPodiumBasis(
+  city: Pick<CityData, "landmarks"> & Partial<Pick<CityData, "origin" | "podium">>,
+): { pos: Vec2; ux: number; uy: number; landmark: Vec2 } | null {
+  const custom = city.podium;
+  if (!custom) return null;
+  const pos = custom.position;
+  if (custom.heading !== undefined) {
+    const ux = Math.cos(custom.heading);
+    const uy = Math.sin(custom.heading);
+    return {
+      pos,
+      ux,
+      uy,
+      landmark: custom.lookAt ?? [pos[0] + ux * 120, pos[1] + uy * 120],
+    };
+  }
+  const target =
+    custom.lookAt ??
+    (city.origin && city.landmarks.some((candidate) => candidate.id === "big-ben")
+      ? projectLatLon(city.origin, ELIZABETH_TOWER_AT)
+      : undefined);
+  if (target) {
+    const dx = target[0] - pos[0];
+    const dy = target[1] - pos[1];
+    const len = Math.hypot(dx, dy);
+    const ux = len > 1e-4 ? dx / len : 1;
+    const uy = len > 1e-4 ? dy / len : 0;
+    return { pos, ux, uy, landmark: target };
+  }
+  return { pos, ux: 1, uy: 0, landmark: [pos[0] + 120, pos[1]] };
+}
+
 /** Places the podium in Westminster facing Big Ben when present, or a clean street spot in other maps. */
 export function resolvePodiumAnchor(
-  city: Pick<CityData, "origin" | "landmarks" | "spawnPoints">,
+  city: Pick<CityData, "origin" | "landmarks" | "spawnPoints"> & Partial<Pick<CityData, "podium">>,
   groundAt: (x: number, y: number) => number,
 ): PodiumAnchor {
+  const custom = customPodiumBasis(city);
+  if (custom) {
+    return {
+      x: custom.pos[0],
+      y: custom.pos[1],
+      z: groundAt(custom.pos[0], custom.pos[1]),
+      rotationY: Math.atan2(-custom.ux, custom.uy),
+      landmark: custom.landmark,
+    };
+  }
   let pos: Vec2;
   let landmark: Vec2;
   if (city.landmarks.some((candidate) => candidate.id === "big-ben")) {
@@ -397,7 +447,14 @@ export function resolvePodiumAnchor(
 }
 
 /** Reserves Westminster podium, camera corridor, and Big Ben sightline so street props never block the view. */
-export function podiumKeepouts(city: Pick<CityData, "landmarks">): PodiumKeepout[] {
+export function podiumKeepouts(
+  city: Pick<CityData, "landmarks"> & Partial<Pick<CityData, "origin" | "podium">>,
+): PodiumKeepout[] {
+  if (city.podium) {
+    if (city.podium.keepouts) return city.podium.keepouts;
+    const basis = customPodiumBasis(city)!;
+    return derivePodiumKeepouts(basis.pos, basis.ux, basis.uy);
+  }
   if (!city.landmarks.some((landmark) => landmark.id === "big-ben")) return [];
   return [
     { position: WESTMINSTER_PODIUM_POS, radius: 17 },

@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { decodeHeights, type CityData } from "@taxiworld/shared";
+import { applyCityEdits, cityEditsSchema, decodeHeights, type CityData } from "@taxiworld/shared";
 import { CITIES } from "./cities.ts";
 import { convertCity } from "./convert.ts";
 import { renderDebugSvg } from "./debugSvg.ts";
@@ -86,6 +86,27 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
+const editsFile = join(outDir, `${config.id}.edits.json`);
+const rawEdits = await readFile(editsFile, "utf8").then(
+  (text) => cityEditsSchema.parse(JSON.parse(text)),
+  (error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  },
+);
+const finalCity = rawEdits ? applyCityEdits(city, rawEdits) : city;
+const finalJson = rawEdits ? JSON.stringify(finalCity) : json;
+if (rawEdits) {
+  const finalBytes = Buffer.byteLength(finalJson);
+  if (finalBytes > MAX_FILE_BYTES) {
+    console.error(`error: Edited output is ${finalBytes} bytes, limit ${MAX_FILE_BYTES}`);
+    process.exit(1);
+  }
+  console.log(
+    `applied ${editsFile}: +${rawEdits.addProps.length} props, -${rawEdits.excludeProps.length} props, +${rawEdits.addBridges.length} bridges, -${rawEdits.excludeBridges.length} bridges`,
+  );
+}
+
 await mkdir(outDir, { recursive: true });
-await writeFile(outFile, json);
+await writeFile(outFile, finalJson);
 console.log(`Wrote ${outFile}`);

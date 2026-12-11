@@ -254,6 +254,72 @@ describe("coinSites", () => {
     );
     expect(sites.map((site) => site.index)).toEqual(sites.map((_, i) => i));
   });
+
+  it("supports manual trails/rings, merge exclusions, and manual-only mode", () => {
+    const baseRoad = road("major", [
+      [0, 0],
+      [100, 0],
+    ]);
+    const { source, world } = city([baseRoad]);
+    const autoOnly = coinSites(source, world);
+    expect(autoOnly.length).toBeGreaterThan(0);
+
+    const excluded = coinSites(
+      {
+        ...source,
+        coinSpawns: {
+          mode: "merge",
+          manual: [
+            {
+              editorId: "c-ring",
+              kind: "ramp",
+              shape: "ring",
+              position: [150, 50],
+              heading: 0,
+              count: 4,
+              radius: 3,
+              lift: 4,
+            },
+          ],
+          exclude: [{ position: autoOnly[0]!.anchor, radius: 5 }],
+        },
+      },
+      world,
+    );
+    expect(
+      excluded.some((s) => s.anchor[0] === 150 && s.anchor[1] === 50 && s.coins.length === 4),
+    ).toBe(true);
+    expect(
+      excluded.some(
+        (s) =>
+          Math.hypot(s.anchor[0] - autoOnly[0]!.anchor[0], s.anchor[1] - autoOnly[0]!.anchor[1]) <
+          1,
+      ),
+    ).toBe(false);
+
+    const manualOnly = coinSites(
+      {
+        ...source,
+        coinSpawns: {
+          mode: "manual",
+          manual: [
+            {
+              editorId: "c-trail",
+              kind: "major",
+              shape: "trail",
+              position: [200, 20],
+              heading: 0,
+              count: 3,
+              spacing: 5,
+            },
+          ],
+        },
+      },
+      world,
+    );
+    expect(manualOnly).toHaveLength(1);
+    expect(manualOnly[0]!.coins.map((c) => c.x)).toEqual([195, 200, 205]);
+  });
 });
 
 describe("coinInReach", () => {

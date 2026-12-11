@@ -44,6 +44,7 @@ import {
   pickFareDestination,
   randomPersona,
   resolveCarPair,
+  resolveParcelSpots,
   RoadNetwork,
   samplePathAt,
   speedOf,
@@ -1240,7 +1241,7 @@ export class SoloSession {
       this.parcelRespawnTimer -= dt;
       if (this.parcelRespawnTimer <= 0) {
         this.parcelRespawnTimer = PARCEL_RESPAWN_SECONDS;
-        const point = this.randomRoadPoint([this.car.x, this.car.y], 55);
+        const point = this.pickParcelSpot([this.car.x, this.car.y], 55);
         if (point) {
           this.parcels.push({
             id: this.nextParcelId++,
@@ -1409,9 +1410,32 @@ export class SoloSession {
     }
   }
 
+  private pickParcelSpot(anchor: Vec2, minDist: number, maxDist = Infinity): Vec2 | undefined {
+    if (this.city.parcelSpawns) {
+      const spots = resolveParcelSpots(this.city);
+      if (spots.length > 0) {
+        const unoccupied = spots.filter(
+          (spot) =>
+            !this.parcels.some(
+              (existing) => Math.hypot(existing.x - spot[0], existing.y - spot[1]) < 4,
+            ),
+        );
+        const pool = unoccupied.length > 0 ? unoccupied : spots;
+        const inRange = pool.filter((pt) => {
+          const d = Math.hypot(pt[0] - anchor[0], pt[1] - anchor[1]);
+          return d >= minDist && d <= maxDist;
+        });
+        const chosenPool = inRange.length > 0 ? inRange : pool;
+        return chosenPool[Math.floor(this.random() * chosenPool.length)];
+      }
+      if (this.city.parcelSpawns.mode === "manual") return undefined;
+    }
+    return this.randomRoadPoint(anchor, minDist, maxDist);
+  }
+
   private spawnInitialParcels(spawn: Vec2, nearDropoff?: Vec2): void {
-    const firstNear = nearDropoff ? this.randomRoadPoint(nearDropoff, 25, 110) : undefined;
-    const spots = [firstNear, this.randomRoadPoint(spawn, 60)].filter((p): p is Vec2 => Boolean(p));
+    const firstNear = nearDropoff ? this.pickParcelSpot(nearDropoff, 25, 110) : undefined;
+    const spots = [firstNear, this.pickParcelSpot(spawn, 60)].filter((p): p is Vec2 => Boolean(p));
     for (const point of spots) {
       if (this.parcels.length >= SOLO_PARCEL_TARGET) break;
       this.parcels.push({

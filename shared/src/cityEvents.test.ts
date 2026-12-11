@@ -597,3 +597,75 @@ describe("isDayKey", () => {
     });
   });
 });
+
+describe("manual eventSpawns", () => {
+  it("supports manual-only roadworks, protest, and collapse events", () => {
+    const manualCity: CityData = {
+      ...STREET,
+      eventSpawns: {
+        mode: "manual",
+        manual: [
+          {
+            editorId: "ev-1",
+            kind: "roadworks",
+            position: [0, 0],
+            heading: 0,
+            length: 30,
+            roadWidth: 8,
+            street: "Test Ave",
+          },
+          {
+            editorId: "ev-2",
+            kind: "protest",
+            position: [120, 0],
+            heading: Math.PI / 2,
+            length: 20,
+            roadWidth: 8,
+          },
+        ],
+      },
+    };
+    const events = pickCityEvents(manualCity, "2026-12-11");
+    expect(events).toHaveLength(2);
+    expect(events[0]!.kind).toBe("roadworks");
+    expect(events[0]!.street).toBe("Test Ave");
+    expect(events[0]!.obstacles.length).toBeGreaterThan(0);
+    expect(events[1]!.kind).toBe("protest");
+    expect(events[1]!.ends).toHaveLength(2);
+  });
+
+  it("merges manual events and excludes procedural candidates inside exclusion zones", () => {
+    const roadCity: CityData = {
+      ...STREET,
+      roads: [
+        {
+          kind: "major",
+          width: 10,
+          bridge: false,
+          name: "Long Road",
+          points: [
+            [-400, 0],
+            [400, 0],
+          ],
+        },
+      ],
+      eventSpawns: {
+        mode: "merge",
+        manual: [
+          {
+            editorId: "ev-m",
+            kind: "collapse",
+            position: [0, 100],
+            heading: 0,
+            length: 22,
+            roadWidth: 8,
+          },
+        ],
+        exclude: [{ position: [0, 0], radius: 450 }],
+      },
+    };
+    const events = pickCityEvents(roadCity, "2026-12-11");
+    expect(events).toHaveLength(1);
+    expect(events[0]!.kind).toBe("collapse");
+  });
+});

@@ -144,11 +144,23 @@ const AIRBORNE_VERTICAL_TOLERANCE = 8.5;
 export function resolveChaosPedestal(
   city: {
     id: CityId;
-    data: Pick<CityData, "landmarks">;
+    data: Pick<CityData, "landmarks"> & Partial<Pick<CityData, "orbSpawns">>;
     dropoffs?: readonly (Vec2 | null)[];
   },
   landmarkIndex: number,
 ): ChaosPedestal | null {
+  if (city.data.orbSpawns && city.data.orbSpawns.length > 0) {
+    const custom = city.data.orbSpawns[landmarkIndex];
+    if (!custom) return null;
+    return {
+      landmark: landmarkIndex,
+      name: custom.name,
+      position: custom.position,
+      ...(custom.height !== undefined && { height: custom.height }),
+      claimRadius: custom.claimRadius ?? CHAOS_ORB_CONFIG.claimRadius,
+      ...(custom.airborne && { airborne: true }),
+    };
+  }
   const landmark = city.data.landmarks[landmarkIndex];
   if (!landmark) return null;
   const custom = city.id.startsWith("london") ? CHAOS_CUSTOM_PEDESTALS[landmark.id] : undefined;
@@ -221,10 +233,15 @@ const CLOCK_EPSILON = 1e-6;
 
 function buildPedestals(city: {
   id: CityId;
-  data: Pick<CityData, "landmarks">;
+  data: Pick<CityData, "landmarks"> & Partial<Pick<CityData, "orbSpawns">>;
   dropoffs: readonly (Vec2 | null)[];
   hotspots?: readonly string[];
 }): ChaosPedestal[] {
+  if (city.data.orbSpawns && city.data.orbSpawns.length > 0) {
+    return city.data.orbSpawns
+      .map((_, index) => resolveChaosPedestal(city, index))
+      .filter((entry): entry is ChaosPedestal => entry !== null);
+  }
   const byId = new Map<string, ChaosPedestal>();
   city.data.landmarks.forEach((landmark, index) => {
     const resolved = resolveChaosPedestal(city, index);
@@ -253,7 +270,7 @@ export class ChaosOrbDirector {
   constructor(
     city: {
       id: CityId;
-      data: Pick<CityData, "landmarks">;
+      data: Pick<CityData, "landmarks"> & Partial<Pick<CityData, "orbSpawns">>;
       dropoffs: readonly (Vec2 | null)[];
       hotspots?: readonly string[];
     },

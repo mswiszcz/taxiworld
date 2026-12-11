@@ -51,6 +51,82 @@ function pointsOverlapBounds(points: readonly Vec2[], bounds: CityData["bounds"]
   return maxX >= bounds.minX && minX <= bounds.maxX && maxY >= bounds.minY && minY <= bounds.maxY;
 }
 
+function filterEditorOverrides(
+  base: CityData,
+  bounds: CityData["bounds"],
+): Partial<
+  Pick<
+    CityData,
+    "podium" | "streetProps" | "orbSpawns" | "coinSpawns" | "parcelSpawns" | "eventSpawns"
+  >
+> {
+  const inBounds = ([x, y]: Vec2) => insidePerimeter(bounds, x, y);
+  const out: Partial<
+    Pick<
+      CityData,
+      "podium" | "streetProps" | "orbSpawns" | "coinSpawns" | "parcelSpawns" | "eventSpawns"
+    >
+  > = {};
+
+  if (base.podium && inBounds(base.podium.position)) {
+    out.podium = base.podium;
+  }
+
+  if (base.streetProps) {
+    const add = base.streetProps.add?.filter((p) => inBounds(p.position));
+    const exclude = base.streetProps.exclude?.filter((e) => inBounds(e.position));
+    if ((add && add.length > 0) || (exclude && exclude.length > 0)) {
+      out.streetProps = {
+        ...(add && add.length > 0 ? { add } : {}),
+        ...(exclude && exclude.length > 0 ? { exclude } : {}),
+      };
+    }
+  }
+
+  if (base.orbSpawns) {
+    const orbSpawns = base.orbSpawns.filter((o) => inBounds(o.position));
+    if (orbSpawns.length > 0) out.orbSpawns = orbSpawns;
+  }
+
+  const filterSpawnCfg = <
+    T extends { position: Vec2 },
+    C extends {
+      mode: "merge" | "manual";
+      manual: T[];
+      exclude?: { position: Vec2; radius: number }[];
+    },
+  >(
+    cfg: C | undefined,
+  ): C | undefined => {
+    if (!cfg) return undefined;
+    const manual = cfg.manual.filter((entry) => inBounds(entry.position));
+    const exclude = cfg.exclude?.filter((entry) => inBounds(entry.position));
+    if (cfg.mode === "manual") {
+      if (manual.length === 0) return undefined;
+      return {
+        mode: "manual",
+        manual,
+        ...(exclude && exclude.length > 0 ? { exclude } : {}),
+      } as C;
+    }
+    if (manual.length === 0 && (!exclude || exclude.length === 0)) return undefined;
+    return {
+      mode: "merge",
+      manual,
+      ...(exclude && exclude.length > 0 ? { exclude } : {}),
+    } as C;
+  };
+
+  const coinSpawns = filterSpawnCfg(base.coinSpawns);
+  if (coinSpawns) out.coinSpawns = coinSpawns;
+  const parcelSpawns = filterSpawnCfg(base.parcelSpawns);
+  if (parcelSpawns) out.parcelSpawns = parcelSpawns;
+  const eventSpawns = filterSpawnCfg(base.eventSpawns);
+  if (eventSpawns) out.eventSpawns = eventSpawns;
+
+  return out;
+}
+
 const visualCache = new WeakMap<CityData, Map<DistrictId, CityData>>();
 
 export function districtVisualCity(base: CityData, id: CityId): CityData {
@@ -82,6 +158,7 @@ export function districtVisualCity(base: CityData, id: CityId): CityData {
     ),
   );
 
+  const overrides = filterEditorOverrides(base, vis);
   const visual: CityData = {
     ...base,
     id,
@@ -96,7 +173,14 @@ export function districtVisualCity(base: CityData, id: CityId): CityData {
     props,
     adSlots,
     ...(shortcuts && { shortcuts }),
+    ...overrides,
   };
+  if (!overrides.podium) delete visual.podium;
+  if (!overrides.streetProps) delete visual.streetProps;
+  if (!overrides.orbSpawns) delete visual.orbSpawns;
+  if (!overrides.coinSpawns) delete visual.coinSpawns;
+  if (!overrides.parcelSpawns) delete visual.parcelSpawns;
+  if (!overrides.eventSpawns) delete visual.eventSpawns;
 
   let byId = visualCache.get(base);
   if (!byId) {
@@ -213,6 +297,7 @@ export function applyDistrict(base: CityData, id: CityId): CityData {
   );
   const closureRibbons = [...baseRibbons, ...closures.ribbons];
 
+  const overrides = filterEditorOverrides(base, bounds);
   const derived: CityData = {
     ...base,
     id,
@@ -226,7 +311,14 @@ export function applyDistrict(base: CityData, id: CityId): CityData {
     perimeter: closures.perimeter,
     ...(closureRibbons.length > 0 ? { closureRibbons } : {}),
     ...(base.shortcuts && { shortcuts }),
+    ...overrides,
   };
+  if (!overrides.podium) delete derived.podium;
+  if (!overrides.streetProps) delete derived.streetProps;
+  if (!overrides.orbSpawns) delete derived.orbSpawns;
+  if (!overrides.coinSpawns) delete derived.coinSpawns;
+  if (!overrides.parcelSpawns) delete derived.parcelSpawns;
+  if (!overrides.eventSpawns) delete derived.eventSpawns;
 
   let byId = derivedCache.get(base);
   if (!byId) {

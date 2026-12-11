@@ -1,11 +1,13 @@
 import {
   CARS,
+  SCATTER_KINDS,
   buildRoadLayout,
   pointInPolygon,
   type Area,
   type CityData,
   type RampProp,
   type Road,
+  type ScatterKind,
   type Vec2,
 } from "@taxiworld/shared";
 import {
@@ -49,45 +51,7 @@ import { NEAR_ONLY, instanceSize, isSolid } from "./vegetation.ts";
 import { PROP_BODIES } from "./propHits.ts";
 import { dressForecourts, dressPlazaIslands, type ForecourtSite } from "./forecourts.ts";
 
-export const SCATTER_KINDS = [
-  "tree_round",
-  "tree_tall",
-  "tree_small",
-  "tree_autumn",
-  "bush",
-  "hedge",
-  "flower_planter",
-  "lamp_post",
-  "phone_box",
-  "post_box",
-  "bench",
-  "bus_stop",
-  "planter",
-  "traffic_light",
-  "guard_rail",
-  "street_sign",
-  "banner_pole",
-  "bike_rack",
-  "cafe_set",
-  "parasol",
-  "a_board",
-  "crate_stack",
-  "barrel",
-  "flower_cart",
-  "rock",
-  "rock_flat",
-  "grass_tuft",
-  "grass_clump",
-  "flowers_yellow",
-  "flowers_white",
-  "fern",
-  "reeds",
-  "play_slide",
-  "play_swing",
-  "play_seesaw",
-  "scaffold",
-] as const;
-export type ScatterKind = (typeof SCATTER_KINDS)[number];
+export { SCATTER_KINDS, type ScatterKind };
 
 export const FAR_LOD_KINDS: readonly ScatterKind[] = [
   "tree_round",
@@ -129,7 +93,7 @@ export type ScatterCity = Pick<
   CityData,
   "roads" | "areas" | "buildings" | "props" | "landmarks" | "spawnPoints" | "shortcuts"
 > &
-  Partial<Pick<CityData, "origin" | "busStops" | "bounds">>;
+  Partial<Pick<CityData, "origin" | "busStops" | "bounds" | "streetProps">>;
 
 export const RADIUS: Record<ScatterKind, number> = {
   tree_round: 2.4,
