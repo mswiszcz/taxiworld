@@ -2,7 +2,6 @@ import type { ShiftStats } from "./challenges.ts";
 import { LICENCE_GRADES, type LicenceGrade } from "./constants.ts";
 import type { CosmeticId, ShopItemId } from "./cosmetics.ts";
 import type { CarId } from "./roster.ts";
-import type { TuningPartId } from "./tuning.ts";
 
 export interface GarageTierSpec {
   tier: 1 | 2 | 3 | 4 | 5;
@@ -130,7 +129,7 @@ const milestone = (stat: ProgressStat, target: number, label: string): UnlockRul
 const grade = (value: LicenceGrade): UnlockRule => ({ kind: "grade", grade: value });
 const all = (...rules: UnlockRule[]): UnlockRule => ({ kind: "all", rules });
 
-type FencedItemId = CarId | TuningPartId | CosmeticId;
+type FencedItemId = CarId | CosmeticId;
 
 export const ITEM_UNLOCKS: Partial<Record<FencedItemId, UnlockRule>> = {
   // Body Shop
@@ -253,16 +252,6 @@ export const ITEM_UNLOCKS: Partial<Record<FencedItemId, UnlockRule>> = {
 
   neonSpectrum: tier(5),
   trailGold: tier(5),
-
-  // Performance Tuning
-  longGears: tier(2),
-  softDampers: tier(2),
-  driftCompound: tier(2),
-  carbonPanels: tier(2),
-  shortShift: tier(3),
-  coilovers: tier(3),
-  semiSlicks: tier(3),
-  rollCage: tier(4),
 };
 
 export function tierSpec(tierNumber: GarageTier): GarageTierSpec {

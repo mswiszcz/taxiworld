@@ -93,7 +93,6 @@ import {
   tickEffects,
   trafficBodies,
   trafficCuts,
-  tunedSpec,
   unlockedPassengersForTier,
   viewpointApproaches,
   type BodyShape,
@@ -501,7 +500,7 @@ export class Simulation implements ItemContext {
     const cab: Cab = {
       net: this.nextNet++,
       profile,
-      spec: tunedSpec(CARS[profile.car], profile.loadout.tuning),
+      spec: CARS[profile.car],
       car: createCarState([0, 0]),
       input: { ...IDLE_INPUT },
       inputs: new InputQueue(),
@@ -1256,7 +1255,7 @@ export class Simulation implements ItemContext {
       guest: false,
       bot: true,
       platform: "web",
-      loadout: { tuning: {}, cosmetics: {} },
+      loadout: { cosmetics: {} },
       passport: null,
     });
   }

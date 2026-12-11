@@ -5,12 +5,8 @@ import {
   COSMETIC_IDS,
   COSMETICS,
   EMPTY_PROGRESS,
-  TUNING_PART_IDS,
-  TUNING_PARTS,
-  TUNING_SLOTS,
   fitsCar,
   isCar,
-  tunedSpec,
   unlockStatus,
   type CabBody,
   type CarId,
@@ -19,9 +15,6 @@ import {
   type CosmeticLoadout,
   type ShopItemId,
   type ShopState,
-  type TuningLoadout,
-  type TuningPartId,
-  type TuningSlot,
 } from "@taxiworld/shared";
 import type { Cue } from "../audio/sound.ts";
 import type { CabPickerView } from "./cabPicker.ts";
@@ -50,13 +43,10 @@ export type GarageTab = (typeof GARAGE_TABS)[number];
 export const REWARD_TABS = ["challenges", "pass", "hotShift", "passport", "leaderboard"] as const;
 export type PanelEntry = (typeof REWARD_TABS)[number];
 
-export const CATEGORIES = ["bodyKit", "wheels", "paint", "decals", "extras", "tuning"] as const;
+export const CATEGORIES = ["bodyKit", "wheels", "paint", "decals", "extras"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
-export type Chip =
-  | { type: "tuning"; slot: TuningSlot }
-  | { type: "cosmetic"; kind: CosmeticKind }
-  | { type: "body"; body: CabBody };
+export type Chip = { type: "cosmetic"; kind: CosmeticKind } | { type: "body"; body: CabBody };
 
 export interface Tile {
   item: ShopItemId | undefined;
@@ -114,8 +104,7 @@ export interface RailEntry {
 
 export interface StatBar {
   stat: keyof CarStats;
-  now: number;
-  next: number;
+  value: number;
 }
 
 export interface MenuView {
@@ -262,7 +251,7 @@ function rewardTabs({ party, leaderboard }: MenuContext): PanelEntry[] {
 }
 
 function lockOf({ car, body }: MenuContext, category: Category): string | undefined {
-  return category === "tuning" ? undefined : styleLock(category, car, body);
+  return styleLock(category, car, body);
 }
 
 function cosmeticsOf(kind: CosmeticKind, car: CarId): CosmeticId[] {
@@ -270,7 +259,6 @@ function cosmeticsOf(kind: CosmeticKind, car: CarId): CosmeticId[] {
 }
 
 export function chipsFor(context: MenuContext, category: Category): Chip[] {
-  if (category === "tuning") return TUNING_SLOTS.map((slot) => ({ type: "tuning", slot }));
   if (lockOf(context, category)) return [];
   const kinds: readonly CosmeticKind[] = STYLE_TABS[category];
   return kinds
@@ -283,7 +271,6 @@ function bodyChips({ picker }: MenuContext): Chip[] {
 }
 
 function equippedIn({ shop, car }: MenuContext, chip: Chip): ShopItemId | undefined {
-  if (chip.type === "tuning") return shop.tuning[car]?.[chip.slot];
   if (chip.type === "cosmetic") return shopCosmetics(shop, car)[chip.kind];
   return undefined;
 }
@@ -297,17 +284,14 @@ function swatchOf(id: CosmeticId): string | undefined {
 function tilesFor(context: MenuContext, chip: Chip | undefined): Tile[] {
   if (!chip || chip.type === "body") return [];
   const equipped = equippedIn(context, chip);
-  const items: ShopItemId[] =
-    chip.type === "tuning"
-      ? TUNING_PART_IDS.filter((id) => TUNING_PARTS[id].slot === chip.slot)
-      : cosmeticsOf(chip.kind, context.car);
+  const items: ShopItemId[] = cosmeticsOf(chip.kind, context.car);
   return [
     { item: undefined, view: undefined, equipped: equipped === undefined, swatch: undefined },
     ...items.map((item) => ({
       item,
       view: itemView(context.shop, item, context.car),
       equipped: item === equipped,
-      swatch: chip.type === "cosmetic" ? swatchOf(item as CosmeticId) : undefined,
+      swatch: swatchOf(item as CosmeticId),
     })),
   ];
 }
@@ -389,26 +373,18 @@ function tryOnFor(context: MenuContext, chip: Chip | undefined, tile: Tile | und
   return withoutKind(shopCosmetics(context.shop, context.car), chip.kind);
 }
 
-function bars(now: CarStats, next: CarStats): StatBar[] {
-  return (Object.keys(now) as (keyof CarStats)[]).map((stat) => ({
+function bars(stats: CarStats): StatBar[] {
+  return (Object.keys(stats) as (keyof CarStats)[]).map((stat) => ({
     stat,
-    now: now[stat],
-    next: next[stat],
+    value: stats[stat],
   }));
 }
 
-function statsFor(context: MenuContext, state: MenuState, chip: Chip | undefined, tile?: Tile) {
+function statsFor(context: MenuContext, state: MenuState): StatBar[] | undefined {
   if (state.level === "home" || state.level === "cabs") {
-    const stock = carStats(CARS[context.picker.selected]);
-    return bars(stock, stock);
+    return bars(carStats(CARS[context.picker.selected]));
   }
-  if (chip?.type !== "tuning" || !tile) return undefined;
-  const { shop, car } = context;
-  const tuning: TuningLoadout = { ...shop.tuning[car] };
-  const now = carStats(tunedSpec(CARS[car], tuning));
-  if (tile.item) tuning[chip.slot] = tile.item as TuningPartId;
-  else delete tuning[chip.slot];
-  return bars(now, carStats(tunedSpec(CARS[car], tuning)));
+  return undefined;
 }
 
 function cabAction(tile: Tile | undefined): MenuAction {
@@ -504,7 +480,7 @@ export function menuView(context: MenuContext, state: MenuState): MenuView {
     tryOn: browsing ? tryOnFor(context, chips[chip], focused) : undefined,
     focus: browsing ? chipFocus(chips[chip]) : "whole",
     action: actionFor(context, { ...at, chip, tile }, chips[chip], focused, lock),
-    stats: statsFor(context, at, chips[chip], focused),
+    stats: statsFor(context, at),
     horn: browsing ? hornOf(chips[chip], focused) : undefined,
   };
 }

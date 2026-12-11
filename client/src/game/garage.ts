@@ -3,18 +3,14 @@ import {
   EMPTY_PROGRESS,
   LONDON_KINDS,
   PASSPORT,
-  TUNING_PARTS,
   WALLET,
   cabBody,
   cabBuild,
-  isTuningPart,
   shopPrice,
-  tunedSpec,
   unlockStatus,
   type CabBody,
   type CabBuild,
   type CarId,
-  type CarSpec,
   type ChallengeView,
   type CosmeticId,
   type CosmeticKind,
@@ -23,8 +19,6 @@ import {
   type ShopItemId,
   type ShopState,
   type StatKey,
-  type TunableStat,
-  type TuningPartId,
   type UnlockStatus,
 } from "@taxiworld/shared";
 
@@ -44,7 +38,6 @@ export function formatCoins(amount: number): string {
 }
 
 function isEquipped(shop: ShopState, item: ShopItemId, car: CarId): boolean {
-  if (isTuningPart(item)) return shop.tuning[car]?.[TUNING_PARTS[item].slot] === item;
   return shopCosmetics(shop, car)[COSMETICS[item as CosmeticId].kind] === item;
 }
 
@@ -108,36 +101,6 @@ export function itemView(shop: ShopState, item: ShopItemId, car: CarId): ItemVie
 
 export function shortStatus(cost: number, balance: number): string {
   return `Need ${coinFormat.format(cost - balance)} more`;
-}
-
-export interface StatDelta {
-  stat: TunableStat;
-  label: string;
-  percent: number;
-  text: string;
-}
-
-const DELTA_LABELS: Partial<Record<TunableStat, string>> = {
-  maxSpeed: "Top speed",
-  acceleration: "Acceleration",
-  turnRate: "Turning",
-  grip: "Grip",
-  driftGrip: "Drift",
-  mass: "Weight",
-};
-
-function signedPercent(percent: number): string {
-  return percent > 0 ? `+${percent}%` : `−${Math.abs(percent)}%`;
-}
-
-export function partDeltas(stock: CarSpec, part: TuningPartId): StatDelta[] {
-  const tuned = tunedSpec(stock, { [TUNING_PARTS[part].slot]: part });
-  return Object.entries(DELTA_LABELS).flatMap(([key, label]) => {
-    const stat = key as TunableStat;
-    const ratio = (tuned[stat] - stock[stat]) / stock[stat];
-    const percent = Math.sign(ratio) * Math.round(Math.abs(ratio) * 100);
-    return percent === 0 ? [] : [{ stat, label, percent, text: signedPercent(percent) }];
-  });
 }
 
 export interface ChallengeRow {

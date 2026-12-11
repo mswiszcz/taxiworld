@@ -1148,50 +1148,13 @@
   z-index: 2;
 }
 
-.garage-stat-fill,
-.garage-stat-change {
+.garage-stat-fill {
   bottom: 0;
   display: block;
   position: absolute;
   top: 0;
-}
-
-.garage-stat-fill {
   background: linear-gradient(90deg, var(--cyan), #8bf0ff);
   left: 0;
-}
-
-.garage-stat-change.is-gain {
-  background: var(--go);
-}
-
-.garage-stat-change.is-loss {
-  background: var(--stop);
-}
-
-.garage-deltas {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.garage-deltas li {
-  border: 2px solid var(--outline);
-  color: var(--outline);
-  font-size: 12px;
-  font-weight: 700;
-  padding: 0 6px;
-}
-
-.delta-up {
-  background: var(--go);
-}
-
-.delta-down {
-  background: var(--stop);
 }
 
 .garage-card-foot {
@@ -1851,11 +1814,6 @@ html.touch .garage-chip {
     display: none;
   }
 
-  .garage-deltas {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
   .garage-card-foot {
     display: contents;
   }
@@ -2082,8 +2040,7 @@ html.touch .garage-chip {
   }
 
   .garage-card-note,
-  .garage-stats,
-  .garage-deltas {
+  .garage-stats {
     display: none;
   }
 

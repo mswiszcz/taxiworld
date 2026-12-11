@@ -43,7 +43,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 | Business Criterion             | Score      | Verified Reality in Code                                                                                                                                                                                                       | Key Gap / Next Task                                                                                                                                |
 | ------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Core Loop & Arcade Feel**    | `9.0 / 10` | 3:00 3-act `.io` waves, 5 Chaos Orbs, 2-tier drift mini-turbo, 7 rank-unlocked passenger types, 11+ perked cabs, Westminster 3D podium, 45 s Rookie Intro, `WORLD_BOT_FILL = 30` / `MAX_PLAYERS_PER_WORLD = 60` (`R0-10` done) | Rework tuning sidegrades (`R1-05`), speed cameras & drop-off postcards (`R1-07`)                                                                   |
+| **Core Loop & Arcade Feel**    | `9.0 / 10` | 3:00 3-act `.io` waves, 5 Chaos Orbs, 2-tier drift mini-turbo, 7 rank-unlocked passenger types, 11+ perked cabs, Westminster 3D podium, 45 s Rookie Intro, `WORLD_BOT_FILL = 30` / `MAX_PLAYERS_PER_WORLD = 60` (`R0-10` done) | Speed cameras & drop-off postcards (`R1-07`)                                                                                                       |
 | **Cold Load & C2P (<4–5 s)**   | `7.5 / 10` | Dedicated cropped `london-westminster` `.twcity.br` (`4.15–5.91 MB`), gzipped starter packs bundled into Poki zip, off-district landmark & solo traffic GLBs deferred (`R0-09` done)                                           | Pack/obfuscate Poly Pro `.glb` models (license + HTTP waterfall) and verify `< 4 s` C2P on Poki Inspector                                          |
 | **Chromebook / Low-End Reach** | `7.0 / 10` | `selectQuality()` detects `CrOS`, software renderers, low-end integrated GPUs, and `<= 4 GB` / `<= 2`-core laptops + runtime `FpsGuardrail` (`p95 > 28 ms` for 5 s, `R0-01` done)                                              | Deeper Chromebook/GPU perf pass (`low` `507k–552k` tris → `<= 400k`, `BatchedMesh` spatial split, indexed `pointInPolygon`) & mid-range phone pass |
 | **D1 / D7 Retention Meta**     | `6.0 / 10` | Daily Wheel (`wheel.ts`), Daily/Weekly Challenges, Passport, 1 city (`london`)                                                                                                                                                 | Add 7-day login streak (`R2-01`), Daily Hot Shift (`R2-03`), Pass (`R2-02`), City #2 (`R2-04`)                                                     |
@@ -83,7 +83,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 | `R1-02` | P1 · Core Addiction | Signature Passive Abilities on Every Unlockable Cab                                    | Cab chase, Test Drive RV       | `M`    | `R0-05`                   | [x] done (`6d6dbe17`) |
 | `R1-03` | P1 · Core Addiction | Synchronized 3:00 .io Waves (`<=15 s` Join), Rebalanced Clocks, Streaks & 3-Act Shifts | Fair .io rank, tension, eCPM   | `L`    | —                         | [x] done (`90e23e8c`) |
 | `R1-04` | P1 · Core Addiction | Podium High-Intent Rewarded Boost ("Next Round 2× Coins + Superpower" / Solo Overtime) | RV/session (+40–80%)           | `M`    | `R1-03`                   | [x] done (`a9ebada7`) |
-| `R1-05` | P1 · Core Addiction | Rework Unrewarding Tuning Sidegrades into Expressive Kits                              | Coin sink satisfaction         | `S`    | —                         | [ ] todo              |
+| `R1-05` | P1 · Core Addiction | Cut Tuning Sidegrades (Keep Garage Purely Visual)                                      | Coin sink satisfaction         | `S`    | —                         | [x] cut               |
 | `R1-06` | P1 · Core Addiction | Top-3 3D Podium Between Synchronized Waves                                             | Cosmetic sink, RV CTR, replay  | `M`    | `R1-03`                   | [x] done              |
 | `R1-07` | P1 · Core Addiction | London Speed Cameras ("Photo Radar") & Landmark Drop-Off Postcards                     | Clippability, charm, Passport  | `S`    | `R1-06`                   | [x] done              |
 | `R1-08` | P1 · Core Addiction | Quake-Style Landmark Chaos Orbs (Server-Wide Events)                                   | .io convergence, chaos, replay | `M`    | `R1-03`                   | [x] done (`91167d1e`) |
@@ -474,20 +474,9 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ---
 
-### - [ ] **R1-05 · Rework Unrewarding Tuning Sidegrades into Expressive Playstyle Kits**
+### - [x] **R1-05 · Cut Tuning Sidegrades (Keep Garage Purely Visual)**
 
-- **Problem (Evidence):**
-  - `TUNING_PARTS` in `shared/src/tuning.ts` charges 180–420 Cab Coins for parts that noticeably punish other stats (`-5% maxSpeed`, `-16% driftGrip`, `-8% turnRate`). Players feel buyers' remorse rather than excitement.
-- **Target Files:**
-  - `shared/src/tuning.ts`, `shared/src/tuning.test.ts`
-  - `client/src/ui/garageLabels.ts`, `client/src/play/gameAudio.ts`
-- **Exact Changes:**
-  1. Rebalance `TUNING_PARTS` within `MAX_PART_COST` (`shared/src/tuning.test.ts`) so tradeoffs feel **heroic and intentional** rather than punitive (e.g., pair a crisp +8% drift/nitro/cornering specialization with a gentle -2–3% offset on an unrelated stat instead of -16% to -28% penalties).
-  2. Rename and theme parts into clear **build archetypes** (_Drift King_, _Battering Ram_, _Nitro Sprinter_, _Apex Grip_) and trigger subtle audio/VFX identity (e.g., turbo blow-off chirp on `shortShift`/`torqueCam`, deeper exhaust burble on `rollCage`).
-- **Guardrails:**
-  - Must pass `shared/src/tuning.test.ts` (`performanceIndex(tunedSpec) <= performanceIndex(stock)`).
-- **Verification:**
-  - Run `npm run test:related -- shared/src/tuning.ts`.
+- **Resolution:** Removed the tuning sidegrades (`shared/src/tuning.ts`, `equipped_tuning`, and the garage Performance tab) completely so the car editor stays purely visual and Cab Coins go toward distinct perked cabs and cosmetics. (`022_drop_tuning.sql`).
 
 ---
 

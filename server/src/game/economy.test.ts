@@ -1,6 +1,5 @@
 import {
   encodeBuild,
-  CARS,
   COSMETICS,
   MISSIONS,
   NITRO,
@@ -60,17 +59,11 @@ function ram(sim: Simulation, attacker: Cab, victim: Cab): GameEvent[] {
 }
 
 describe("shift economy", () => {
-  describe("with a tuned loadout", () => {
-    it("simulates the tuned spec", () => {
-      const { sim } = setup();
-      const cab = join(sim, "a", { loadout: { tuning: { engine: "longGears" }, cosmetics: {} } });
-      expect(cab.spec.maxSpeed).toBeGreaterThan(CARS.cabbie.maxSpeed);
-    });
-
+  describe("with a cosmetic loadout", () => {
     it("shows cosmetics in the roster", () => {
       const { sim } = setup();
       const cosmetics = { paint: COSMETICS.paintRacingGreen.id, horn: COSMETICS.hornDuck.id };
-      const cab = join(sim, "a", { loadout: { tuning: {}, cosmetics } });
+      const cab = join(sim, "a", { loadout: { cosmetics } });
       const build = encodeBuild({ body: "hackney", cosmetics, plate: undefined });
       expect(ofKind(sim.step(), "joined")[0]!.player).toMatchObject({ net: cab.net, build });
       expect(sim.roster()[0]).toMatchObject({ build });

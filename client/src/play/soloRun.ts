@@ -13,7 +13,6 @@ import {
   nameFromSeed,
   resolveChaosPedestal,
   speedOf,
-  tunedSpec,
   type CarSpec,
   type CityData,
   type CityEvent,
@@ -300,9 +299,7 @@ export class SoloRun {
       (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
     );
     const shop = this.setup.shop;
-    const spec = shop
-      ? tunedSpec(CARS[this.setup.loadout.car], shop.tuning[this.setup.loadout.car] ?? {})
-      : CARS[this.setup.loadout.car];
+    const spec = CARS[this.setup.loadout.car];
     const look = cabLook(
       shop
         ? shopBuild(shop, this.setup.loadout.car, this.setup.loadout.body)

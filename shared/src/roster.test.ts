@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CAR_RADIUS } from "./physics.ts";
-import { CAR_IDS, CAB_PERK_IDS, CARS, type CarId } from "./roster.ts";
-import { performanceIndex } from "./tuning.ts";
+import { CAR_IDS, CAB_PERK_IDS, CARS, performanceIndex, type CarId } from "./roster.ts";
 
 const FREE = CAR_IDS.filter((id) => CARS[id].price === 0);
 const PAID = CAR_IDS.filter((id) => CARS[id].price > 0);

@@ -3,7 +3,6 @@ import {
   COSMETICS,
   PART_SLOTS,
   STYLE_KINDS,
-  TUNING_SLOTS,
   encodePersona,
   fitsCar,
   formatUnlockError,
@@ -11,7 +10,6 @@ import {
   isPartSlot,
   isPersonaItem,
   isShopItemId,
-  isTuningPart,
   personaSchema,
   sanitisePersona,
   shopPrice,
@@ -31,7 +29,6 @@ const itemSchema = z.string().max(64);
 const buySchema = z.object({ item: itemSchema });
 const equipSchema = z.object({ item: itemSchema, car: z.enum(CAR_IDS).optional() });
 const unequipSchema = z.union([
-  z.strictObject({ slot: z.enum(TUNING_SLOTS), car: z.enum(CAR_IDS) }),
   z.strictObject({ part: z.enum(PART_SLOTS), car: z.enum(CAR_IDS) }),
   z.strictObject({ kind: z.enum(STYLE_KINDS), car: z.enum(CAR_IDS) }),
 ]);
@@ -89,7 +86,7 @@ export function registerShopRoutes(
     if (!isShopItemId(item) || isPersonaItem(item) || isCar(item)) {
       return reply.code(400).send({ error: "Unknown item" });
     }
-    const part = !isTuningPart(item) && isPartSlot(COSMETICS[item].kind);
+    const part = isPartSlot(COSMETICS[item].kind);
     if (!car) {
       return reply.code(400).send({ error: "Choose a car for this item" });
     }
@@ -99,8 +96,7 @@ export function registerShopRoutes(
     if (shopPrice(item) > 0 && !(await loadouts.owns(ownerId, item))) {
       return reply.code(403).send({ error: "You don't own that" });
     }
-    if (isTuningPart(item)) await loadouts.equipTuning(ownerId, car, item);
-    else if (part) await loadouts.equipPart(ownerId, car, item);
+    if (part) await loadouts.equipPart(ownerId, car, item);
     else await loadouts.equipCosmetic(ownerId, car, item);
     return loadouts.state(ownerId);
   });
@@ -108,7 +104,7 @@ export function registerShopRoutes(
   app.post("/api/shop/unequip", writeRoute, async (request, reply) => {
     const ownerId = sessionOf(request).identity.id;
     const parsed = unequipSchema.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: "Name a car slot or cosmetic kind" });
+    if (!parsed.success) return reply.code(400).send({ error: "Name a car part or cosmetic kind" });
     await loadouts.unequip(ownerId, parsed.data);
     return loadouts.state(ownerId);
   });

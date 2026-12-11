@@ -106,7 +106,7 @@ Shared, in `shared/src/cosmetics.ts`:
 ### Persistence
 
 - Livery kinds stay in `equipped_cosmetics (owner_id, car, kind)` per car (migration `018_per_car_cosmetics.sql`).
-- Body-kit parts go in `equipped_parts (owner_id, car, slot, item)`, mirroring `equipped_tuning` (migration `007_cab_parts.sql`).
+- Body-kit parts go in `equipped_parts (owner_id, car, slot, item)` (migration `007_cab_parts.sql`).
 - The plate goes in `cab_plates (owner_id, plate)`. `owner_id` is text since migration `012_owner_loadouts.sql`: an account id or a guest id ([[Server#Postgres schema]]).
 - Buying uses the shared `inventory` and wallet. The body choice is not stored server-side: like the car, the client keeps it in its saved loadout and sends it in `hello`.
 
@@ -115,7 +115,7 @@ Shared, in `shared/src/cosmetics.ts`:
 - `POST /api/shop/equip { item, car }`: every equippable item needs `car`; a body-kit part that does not fit that car is `400 "That part doesn't fit this car"`.
 - `POST /api/shop/unequip { part, car }` clears a body-kit slot; `{ kind, car }` clears a style kind on that car.
 - `POST /api/shop/plate { plate }` sets the plate (400 on a bad pattern).
-- `GET /api/shop` returns per-car `cosmetics`, `parts`, and `tuning`, plus `plate`.
+- `GET /api/shop` returns per-car `cosmetics` and `parts`, plus `plate`.
 
 ## How others see your build
 

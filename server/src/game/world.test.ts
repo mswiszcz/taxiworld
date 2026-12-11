@@ -252,20 +252,20 @@ describe("World", () => {
   it("welcomes the driver with their own plate", () => {
     const world = quietWorld();
     const { messages, client } = recorder();
-    world.add(profileFor("a", { loadout: { tuning: {}, cosmetics: {}, plate: "CAB 9" } }), client);
+    world.add(profileFor("a", { loadout: { cosmetics: {}, plate: "CAB 9" } }), client);
     const welcome = messages[0] as Extract<ServerMessage, { t: "welcome" }>;
     expect(welcome.plate).toBe("CAB 9");
     expect(cabBuildSchema.parse(welcome.roster[0]!.build).plate).toBeUndefined();
   });
 
-  it("welcomes with the tuned spec", () => {
+  it("welcomes with the stock car spec", () => {
     const world = quietWorld();
     const { messages, client } = recorder();
-    const loadout = { tuning: { engine: "longGears" as const }, cosmetics: {} };
+    const loadout = { cosmetics: {} };
     world.add(profileFor("a", { loadout }), client);
     const welcome = messages[0] as Extract<ServerMessage, { t: "welcome" }>;
     expect(welcome.spec).toBe(world.simulation.find("a")!.spec);
-    expect(welcome.spec.maxSpeed).toBeGreaterThan(CARS.cabbie.maxSpeed);
+    expect(welcome.spec).toEqual(CARS.cabbie);
   });
 
   describe("when a driver disconnects", () => {

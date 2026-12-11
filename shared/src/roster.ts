@@ -313,3 +313,16 @@ export const CARS: Record<CarId, CarSpec> = {
     },
   },
 };
+
+export function performanceIndex(spec: CarSpec): number {
+  return (
+    spec.maxSpeed ** 0.35 *
+    spec.acceleration ** 0.25 *
+    spec.turnRate ** 0.15 *
+    spec.grip ** 0.1 *
+    spec.driftGrip ** 0.05 *
+    spec.braking ** 0.05 *
+    spec.nitroThrust ** 0.05 *
+    spec.mass ** 0.05
+  );
+}

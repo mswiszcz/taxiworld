@@ -7,7 +7,6 @@ import {
   PARTY,
   PARTY_ERRORS,
   cabBuild,
-  tunedSpec,
   type CarId,
   type LessonId,
   type LessonStars,
@@ -645,7 +644,7 @@ function openSchool(session: Session, loadout: Loadout, renewed = false): void {
         loadout,
         kit,
         cab: shop.then((state) => ({
-          spec: tunedSpec(CARS[loadout.car], state?.tuning[loadout.car] ?? {}),
+          spec: CARS[loadout.car],
           look: cabLook(
             state
               ? shopBuild(state, loadout.car, loadout.body)

@@ -524,7 +524,7 @@ describe("WebSocket /ws passport", () => {
       users: new UserRepository(database.pool),
       lobby: new Lobby(host, { botTarget: 0 }),
       loadouts: {
-        load: async () => ({ loadout: { tuning: {}, cosmetics: {} }, owned: new Set() }),
+        load: async () => ({ loadout: { cosmetics: {} }, owned: new Set() }),
       },
       passport: { load },
       parties,
@@ -701,7 +701,7 @@ describe("Poki lean mode (storageMode: lean, redis: null)", () => {
         id: "poki-12345678",
         name: "LeanCab_1",
         rep: 300,
-        loadout: { tuning: { engine: "torqueCam" }, cosmetics: {}, plate: "POKI1" },
+        loadout: { cosmetics: {}, plate: "POKI1" },
         passport: [{ landmark: "big-ben", gold: false }],
         firstShiftEligible: true,
         coinBoostShifts: 0,
@@ -721,7 +721,7 @@ describe("Poki lean mode (storageMode: lean, redis: null)", () => {
       t: "startShift",
       profile: {
         rep: 420,
-        loadout: { tuning: { engine: "torqueCam" }, cosmetics: {}, plate: "POKI2" },
+        loadout: { cosmetics: {}, plate: "POKI2" },
         passport: [{ landmark: "big-ben", gold: true }],
         firstShiftEligible: false,
         coinBoostShifts: 1,

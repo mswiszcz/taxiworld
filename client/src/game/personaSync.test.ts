@@ -18,20 +18,6 @@ function shopWith(persona: string | null): ShopState {
   return {
     balance: 100,
     owned: [],
-    tuning: {
-      cabbie: {},
-      roadster: {},
-      cruiser: {},
-      hatch: {},
-      float: {},
-      cart: {},
-      tuktuk: {},
-      icecream: {},
-      ecar: {},
-      cabrio: {},
-      limo: {},
-      pickup: {},
-    },
     cosmetics: {
       cabbie: {},
       roadster: {},

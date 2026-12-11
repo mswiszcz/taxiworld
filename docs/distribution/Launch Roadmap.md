@@ -154,7 +154,7 @@ flowchart TD
 ### 4A. Near-Term Polish (Before or Right After Player Fit)
 
 - [ ] **GFX Phase 4C (Hero `cabbie` & Driver Polish):** Replace dark interior slab on the swinging rear door with an extruded inner door card + clear window aperture, widen recessed optical taillights, strengthen rear bumper/tyre stance, and add visible seated driver arm-wave / fist-pump reactions on pickups and big air (`tools/art/cabs/`, `client/src/render/models/cabin.ts`).
-- [ ] **Expressive Playstyle Tuning Kits (`R1-05`):** Rebalance `TUNING_PARTS` (`shared/src/tuning.ts`) from punitive sidegrades into themed playstyle builds (_Drift King_, _Battering Ram_, _Nitro Sprinter_, _Apex Grip_) with matching audio/VFX cues while keeping `performanceIndex <= stock`.
+- [x] **Cut Tuning Sidegrades (`R1-05`):** Removed `TUNING_PARTS`, `equipped_tuning`, and the garage Performance tab completely so the car editor stays purely visual.
 - [x] **London Speed Cameras & Landmark Drop-Off Postcards (`R1-07`):** Client-local yellow GATSO speed traps (non-destructible elevated wall & outboard parapet `speed_camera.glb`) + Speedy drop-off Polaroid shots captured via offscreen 2D canvas blit inside `stage.afterRender` (never `canvas.toDataURL()` mid-drive; max 2 in RAM; disabled on `low`).
 - [ ] **5th Rewarded Ad Placement — Bonus Daily Challenge / Reroll:** Completes the 5-placement rewarded suite (alongside Podium Boost, Test Drive, 2× Coin Booster, and Daily Mystery Wheel).
 

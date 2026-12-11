@@ -1,7 +1,6 @@
 import {
   COSMETICS,
   GUEST_NAME_PATTERN,
-  TUNING_PARTS,
   cabBody,
   encodePersona,
   fitsCar,
@@ -10,7 +9,6 @@ import {
   isPartSlot,
   isPersonaItem,
   isShopItemId,
-  isTuningPart,
   plateError,
   type CabBody,
   type CarId,
@@ -21,8 +19,6 @@ import {
   type PokiHelloProfile,
   type PokiShiftUpdate,
   type StyleKind,
-  type TuningLoadout,
-  type TuningSlot,
 } from "@taxiworld/shared";
 import { PARTY } from "@taxiworld/shared";
 import type { CabProfile } from "./cab.ts";
@@ -30,17 +26,9 @@ import type { PartyRecord } from "./partyStore.ts";
 import type { Loadout } from "./progress.ts";
 
 export function sanitizePokiLoadout(raw: PokiShiftUpdate["loadout"], car: CarId): Loadout {
-  const tuning: TuningLoadout = {};
-  for (const [slot, item] of Object.entries(raw.tuning)) {
-    if (!isShopItemId(item) || !isTuningPart(item)) continue;
-    if (TUNING_PARTS[item].slot === (slot as TuningSlot)) {
-      tuning[TUNING_PARTS[item].slot] = item;
-    }
-  }
-
   const cosmetics: CosmeticLoadout = {};
   for (const [kind, item] of Object.entries(raw.cosmetics)) {
-    if (!isShopItemId(item) || isTuningPart(item) || isPersonaItem(item) || isCar(item)) continue;
+    if (!isShopItemId(item) || isPersonaItem(item) || isCar(item)) continue;
     const spec = COSMETICS[item];
     if (spec.kind !== kind) continue;
     if (isPartSlot(spec.kind) && !fitsCar(item as CosmeticId, car)) continue;
@@ -48,7 +36,7 @@ export function sanitizePokiLoadout(raw: PokiShiftUpdate["loadout"], car: CarId)
   }
 
   const plate = raw.plate && !plateError(raw.plate) ? raw.plate : undefined;
-  return { tuning, cosmetics, ...(plate ? { plate } : {}) };
+  return { cosmetics, ...(plate ? { plate } : {}) };
 }
 
 export function sanitizePokiProfile(

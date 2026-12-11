@@ -168,7 +168,7 @@ describe("LocalProfileStore", () => {
     expect(unequipped.cosmetics.cabbie.paint).toBeUndefined();
 
     expect(() => store.buy("cabbie")).toThrowError(ApiError);
-    expect(() => store.equip("torqueCam", "cabbie")).toThrowError(ApiError);
+    expect(() => store.equip("hornDuck", "cabbie")).toThrowError(ApiError);
     expect(() => store.setPlate("TAXI1")).not.toThrow();
     expect(store.shopState().plate).toBe("TAXI1");
   });

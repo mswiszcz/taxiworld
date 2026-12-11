@@ -34,7 +34,6 @@ import type {
   ShopState,
   StreakClaimResponse,
   StreakState,
-  TuningSlot,
   WheelSpinMode,
   WheelSpinResponse,
   WheelState,
@@ -300,11 +299,6 @@ export function savePersona(token: string, persona: string): Promise<ShopState> 
 export function equipItem(token: string, item: ShopItemId, car: CarId): Promise<ShopState> {
   if (isLocalPoki()) return Promise.resolve(pokiProfile.equip(item, car));
   return post("/api/shop/equip", token, { item, car });
-}
-
-export function unequipTuning(token: string, slot: TuningSlot, car: CarId): Promise<ShopState> {
-  if (isLocalPoki()) return Promise.resolve(pokiProfile.unequip({ slot, car }));
-  return post("/api/shop/unequip", token, { slot, car });
 }
 
 export function unequipCosmetic(token: string, kind: StyleKind, car: CarId): Promise<ShopState> {

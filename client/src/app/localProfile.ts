@@ -20,7 +20,6 @@ import {
   SCHOOL,
   SCHOOL_STAR_REP,
   STREAK_REWARDS,
-  TUNING_PARTS,
   WALLET,
   WHEEL_MAX_AD_SPINS,
   WHEEL_SLICES,
@@ -42,7 +41,6 @@ import {
   isPersonaItem,
   isPossibleScore,
   isShopItemId,
-  isTuningPart,
   maxGrade,
   periodEnd,
   periodKey,
@@ -95,8 +93,6 @@ import {
   type StreakState,
   type StyleKind,
   type StyleLoadout,
-  type TuningLoadout,
-  type TuningSlot,
   type WheelReward,
   type WheelSpinMode,
   type WheelSpinResponse,
@@ -138,7 +134,6 @@ export interface LocalProfileV1 {
   name: string;
   wallet: number;
   owned: ShopItemId[];
-  tuning: Record<CarId, TuningLoadout>;
   cosmetics: Record<CarId, StyleLoadout>;
   parts: Record<CarId, PartLoadout>;
   plate: string | null;
@@ -162,10 +157,7 @@ export interface LocalProfileV1 {
   pendingBonus: { ref: string; amount: number } | null;
 }
 
-export type UnequipTarget =
-  | { car: CarId; slot: TuningSlot }
-  | { car: CarId; part: PartSlot }
-  | { car: CarId; kind: StyleKind };
+export type UnequipTarget = { car: CarId; part: PartSlot } | { car: CarId; kind: StyleKind };
 
 export interface LocalProfileDeps {
   storage?: StorageLike | null;
@@ -250,7 +242,6 @@ export class LocalProfileStore {
     return {
       balance: data.wallet,
       owned: [...data.owned],
-      tuning: structuredClone(data.tuning),
       cosmetics: structuredClone(data.cosmetics),
       parts: structuredClone(data.parts),
       plate: data.plate,
@@ -283,7 +274,7 @@ export class LocalProfileStore {
       throw new ApiError(400, "Unknown item");
     }
     if (!car) throw new ApiError(400, "Choose a car for this item");
-    const part = !isTuningPart(rawItem) && isPartSlot(COSMETICS[rawItem].kind);
+    const part = isPartSlot(COSMETICS[rawItem].kind);
     if (part && !fitsCar(rawItem as CosmeticId, car)) {
       throw new ApiError(400, "That part doesn't fit this car");
     }
@@ -291,9 +282,7 @@ export class LocalProfileStore {
     if (shopPrice(rawItem) > 0 && !data.owned.includes(rawItem)) {
       throw new ApiError(403, "You don't own that");
     }
-    if (isTuningPart(rawItem)) {
-      data.tuning[car][TUNING_PARTS[rawItem].slot] = rawItem;
-    } else if (part) {
+    if (part) {
       data.parts[car][COSMETICS[rawItem].kind as PartSlot] = rawItem;
     } else {
       data.cosmetics[car][COSMETICS[rawItem].kind as StyleKind] = rawItem;
@@ -305,8 +294,7 @@ export class LocalProfileStore {
   unequip(target: UnequipTarget): ShopState {
     const data = this.profile();
     if ("kind" in target) delete data.cosmetics[target.car][target.kind];
-    else if ("part" in target) delete data.parts[target.car][target.part];
-    else delete data.tuning[target.car][target.slot];
+    else delete data.parts[target.car][target.part];
     this.save(data);
     return this.shopState();
   }
@@ -717,7 +705,6 @@ export class LocalProfileStore {
     return {
       rep: data.progress.rep,
       loadout: {
-        tuning: { ...data.tuning[car] },
         cosmetics: { ...data.cosmetics[car], ...data.parts[car] },
         ...(data.plate ? { plate: data.plate } : {}),
       },
@@ -868,7 +855,6 @@ export class LocalProfileStore {
       name: randomName(this.random).replace(/\s+/g, "_").slice(0, 16),
       wallet: 0,
       owned: [],
-      tuning: perCar<TuningLoadout>(),
       cosmetics: perCar<StyleLoadout>(),
       parts: perCar<PartLoadout>(),
       plate: null,
@@ -908,7 +894,6 @@ export class LocalProfileStore {
         name: typeof parsed.name === "string" && parsed.name ? parsed.name : "Cabby",
         wallet: typeof parsed.wallet === "number" ? parsed.wallet : 0,
         owned: Array.isArray(parsed.owned) ? parsed.owned.filter(isShopItemId) : [],
-        tuning: parsed.tuning ?? perCar<TuningLoadout>(),
         cosmetics: parsed.cosmetics ?? perCar<StyleLoadout>(),
         parts: parsed.parts ?? perCar<PartLoadout>(),
         plate: typeof parsed.plate === "string" ? parsed.plate : null,

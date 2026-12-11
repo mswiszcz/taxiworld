@@ -129,7 +129,7 @@ describe("Simulation", () => {
     it("announces the effective build", () => {
       const { sim } = setup();
       const cosmetics = { paint: "paintThamesTeal", hood: "hoodScoop", horn: "hornBus" } as const;
-      join(sim, "a", { body: "london", loadout: { tuning: {}, cosmetics, plate: "CAB 9" } });
+      join(sim, "a", { body: "london", loadout: { cosmetics, plate: "CAB 9" } });
       const [joined] = ofKind(sim.step(), "joined");
       expect(cabBuildSchema.parse(joined!.player.build)).toEqual({
         body: "london",
@@ -143,7 +143,7 @@ describe("Simulation", () => {
       const cosmetics = Object.fromEntries(
         COSMETIC_IDS.map((id) => [COSMETICS[id].kind, id]),
       ) as CosmeticLoadout;
-      const cab = join(sim, "a", { loadout: { tuning: {}, cosmetics, plate: "CAB 9" } });
+      const cab = join(sim, "a", { loadout: { cosmetics, plate: "CAB 9" } });
       expect(cab.spec).toEqual(CARS.cabbie);
     });
   });

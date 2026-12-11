@@ -3,12 +3,10 @@ import type { ItemId } from "./constants.ts";
 import type { PartLoadout, ShopItemId, StyleLoadout } from "./cosmetics.ts";
 import type { OwnerProgress } from "./progression.ts";
 import type { CarId } from "./roster.ts";
-import type { TuningLoadout } from "./tuning.ts";
 
 export interface ShopState {
   balance: number;
   owned: ShopItemId[];
-  tuning: Record<CarId, TuningLoadout>;
   cosmetics: Record<CarId, StyleLoadout>;
   parts: Record<CarId, PartLoadout>;
   plate: string | null;

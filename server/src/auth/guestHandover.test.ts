@@ -106,23 +106,19 @@ describe("handOverGuest", () => {
 
 describe("handing over a guest's loadout", () => {
   interface Look {
-    engine: string;
     horn: string;
     plate: string;
     persona: string;
   }
 
-  const guestLook = { engine: "torqueCam", horn: "hornDuck", plate: "GUEST 1", persona: "g" };
-  const accountLook = { engine: "longGears", horn: "hornBugle", plate: "MINE 1", persona: "a" };
+  const guestLook = { horn: "hornDuck", plate: "GUEST 1", persona: "g" };
+  const accountLook = { horn: "hornBugle", plate: "MINE 1", persona: "a" };
 
   async function seed(ownerId: string, sql: string, values: unknown[] = []): Promise<void> {
     await database.pool.query(sql, [ownerId, ...values]);
   }
 
-  async function dress(ownerId: string, { engine, horn, plate, persona }: Look): Promise<void> {
-    await seed(ownerId, "INSERT INTO equipped_tuning VALUES ($1, 'cabbie', 'engine', $2)", [
-      engine,
-    ]);
+  async function dress(ownerId: string, { horn, plate, persona }: Look): Promise<void> {
     await seed(
       ownerId,
       "INSERT INTO equipped_cosmetics (owner_id, car, kind, item) VALUES ($1, 'cabbie', 'horn', $2)",
@@ -166,7 +162,6 @@ describe("handing over a guest's loadout", () => {
     await dress(GUEST, guestLook);
     await handOver();
     expect(await loadouts.state(userId)).toMatchObject({
-      tuning: { cabbie: { engine: "torqueCam" } },
       cosmetics: { cabbie: { horn: "hornDuck" } },
       parts: { cabbie: { hood: "hoodScoop" } },
       plate: "GUEST 1",
@@ -180,7 +175,6 @@ describe("handing over a guest's loadout", () => {
       await dress(GUEST, guestLook);
       await handOver();
       expect(await loadouts.state(userId)).toMatchObject({
-        tuning: { cabbie: { engine: "longGears" } },
         cosmetics: { cabbie: { horn: "hornBugle" } },
         plate: "MINE 1",
         persona: "a",
@@ -188,7 +182,6 @@ describe("handing over a guest's loadout", () => {
       const guest = await loadouts.state(GUEST);
       expect(guest).toMatchObject({ plate: null, persona: null });
       expect(guest.cosmetics.cabbie).toEqual({});
-      expect(guest.tuning.cabbie).toEqual({});
       expect(guest.parts.cabbie).toEqual({});
     });
   });

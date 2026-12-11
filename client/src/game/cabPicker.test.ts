@@ -20,7 +20,6 @@ function shop(balance: number, owned: string[] = []): ShopState {
   return {
     balance,
     owned: owned as ShopState["owned"],
-    tuning: empty,
     cosmetics: empty,
     parts: empty,
     plate: null,

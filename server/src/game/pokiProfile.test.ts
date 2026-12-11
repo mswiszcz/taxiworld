@@ -3,14 +3,13 @@ import { describe, expect, it } from "vitest";
 import { InMemoryPartyStore, applyPokiShiftUpdate, sanitizePokiProfile } from "./pokiProfile.ts";
 
 describe("sanitizePokiProfile", () => {
-  it("accepts valid profile and filters invalid tuning/cosmetics/plates", () => {
+  it("accepts valid profile and filters invalid cosmetics/plates", () => {
     const cab = sanitizePokiProfile(
       {
         id: "poki-12345678",
         name: "AceCab_1",
         rep: 250,
         loadout: {
-          tuning: { engine: "torqueCam", suspension: "forgedPart" },
           cosmetics: {
             paint: "paintRacingGreen",
             spoiler: "spoilerWing",
@@ -28,7 +27,6 @@ describe("sanitizePokiProfile", () => {
       "hackney",
     );
     expect(cab).not.toBeNull();
-    expect(cab!.loadout.tuning).toEqual({ engine: "torqueCam" });
     expect(cab!.loadout.cosmetics).toEqual({ paint: "paintRacingGreen", spoiler: "spoilerWing" });
     expect(cab!.loadout.plate).toBeUndefined();
     expect(cab!.rep).toBe(250);
@@ -39,7 +37,7 @@ describe("sanitizePokiProfile", () => {
     const base = {
       id: "poki-12345678",
       rep: 0,
-      loadout: { tuning: {}, cosmetics: {} },
+      loadout: { cosmetics: {} },
       passport: [],
       firstShiftEligible: false,
       coinBoostShifts: 0,
@@ -63,7 +61,7 @@ describe("sanitizePokiProfile", () => {
         id: "poki-12345678",
         name: "AceCab_1",
         rep: 0,
-        loadout: { tuning: {}, cosmetics: {} },
+        loadout: { cosmetics: {} },
         passport: [],
         firstShiftEligible: true,
         coinBoostShifts: 0,
@@ -74,7 +72,7 @@ describe("sanitizePokiProfile", () => {
     )!;
     const next = applyPokiShiftUpdate(cab, {
       rep: 400,
-      loadout: { tuning: {}, cosmetics: {}, plate: "CAB1" },
+      loadout: { cosmetics: {}, plate: "CAB1" },
       passport: [{ landmark: "big-ben", gold: false }],
       firstShiftEligible: false,
       coinBoostShifts: 1,

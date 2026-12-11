@@ -695,34 +695,26 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
 - Wire: `self.nitro` is the meter (0 to 1, four decimals) and `self.boosting` is whether a burn is lit ([[Protocol#Snapshot]]).
 - Client: in a match, the client sends `nitro: false` while input is locked (round held, a modal open, an ad break or an input lock). See [[Client#Controls]].
 
-## Tuning parts
-
-- Four slots, two parts each: `TUNING_SLOTS` = engine, suspension, tyres, body. Parts are in `TUNING_PARTS`; prices are in code.
-- A part multiplies some of a car's `CarSpec` stats (`TunableStat`). Each part trades one stat up and one down (a sidegrade). `tunedSpec` applies the multipliers and rounds each stat to 3 decimals.
-- A part only applies in its own slot. Parts fit any car. The loadout is per car: `TuningLoadout` maps slot to part, stored per account and car.
-- Balance: `performanceIndex` is a weighted product of the stats, mass included (exponent 0.05, so heavier is a gain and lighter a cost). Each single part's index ratio must stay within `[1 - MAX_PART_COST, 1]` with `MAX_PART_COST` = **1 %**, so a part may cost a little but never gains. Therefore no loadout of any car raises the index above stock. Tests enforce this (`shared/src/tuning.test.ts`).
-- The server is authoritative. It loads the owner's loadout for the car at join (`LoadoutRepository.load`, guests included) and sends the tuned spec to the client in `welcome.spec`.
-
 ## Cosmetics
 
 - `COSMETIC_KINDS` = the style kinds (`STYLE_KINDS`: paint, roof sign, trail, horn, paint finish, window tint, lamp tint, chequer band, stripes, graphics) plus the body-kit slots (`PART_SLOTS`: front and rear bumper, side skirts, bonnet, spoiler, rims, tyre profile, mirrors, exhaust tips). Items live in `COSMETICS`. Emotes are not built. Slots, meshes and rendering: [[Cab Customisation]].
-- Style is per owner: one item per kind, shown on every car. Body-kit parts are per car, like tuning, and list the cars they fit (`cars`). Rims, tyres, spoilers and exhaust tips have no `cars` list, so they fit every cab. Bumpers, skirts, hood and all decals list only the Hackney Classic (`cabbie`). Equipping a part on a car it doesn't fit is refused.
+- Style is per owner: one item per kind, shown on every car. Body-kit parts are per car and list the cars they fit (`cars`). Rims, tyres, spoilers and exhaust tips have no `cars` list, so they fit every cab. Bumpers, skirts, hood and all decals list only the Hackney Classic (`cabbie`). Equipping a part on a car it doesn't fit is refused.
 - The number plate is free text per account (`plateError`: 2–8 of A–Z, 0–9, space, hyphen; the real UK format and offensive words are refused).
 - The **London black cab** body (`hello.body = "london"`, cab only) keeps the Hackney's handling and takes only roof sign, trail and horn (`LONDON_KINDS`); `cabBuild` drops the rest.
 - Every player sees the effective build through `RosterEntry.build` ([[Protocol#Net ids and the roster]]).
-- Cosmetics change looks only; they never change physics or tips. Visual parts are cosmetics, not tuning: the cab's spec ignores them (test-enforced).
+- Cosmetics change looks only; they never change physics or tips. Visual customisation is purely cosmetic: the cab's spec ignores all shop items (`CARS[car]`, test-enforced).
 
 ## Shop
 
 Guests and accounts use the same shop. Each owner (account id or guest id) has its own inventory, equipped items and persona.
 
-| Route                    | Body                                           | Result                                                                                                                                                                         |
-| ------------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/shop`          | –                                              | `ShopState`: balance, owned items, tuning per car, equipped style, body-kit parts per car, plate, persona.                                                                     |
-| `POST /api/shop/buy`     | `{ item }`                                     | `200` new state. `400 "Unknown item"`, `400 "That item is free."` (free persona piece), `400 "That cab is free."`, `402 "Not enough Cab Coins"`, `409 "You already own that"`. |
-| `POST /api/shop/equip`   | `{ item, car? }`                               | `200` new state. Tuning and body-kit parts need `car`; a part that doesn't fit the car is `400`. A cab id is `400 "Unknown item"`. `403 "You don't own that"`.                 |
-| `POST /api/shop/unequip` | `{ slot, car }`, `{ part, car }` or `{ kind }` | `200` new state.                                                                                                                                                               |
-| `POST /api/shop/plate`   | `{ plate }`                                    | `200` new state. Trimmed and upper-cased; `400` with the reason when `plateError` refuses it.                                                                                  |
+| Route                    | Body                               | Result                                                                                                                                                                         |
+| ------------------------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/shop`          | –                                  | `ShopState`: balance, owned items, equipped style per car, body-kit parts per car, plate, persona.                                                                             |
+| `POST /api/shop/buy`     | `{ item }`                         | `200` new state. `400 "Unknown item"`, `400 "That item is free."` (free persona piece), `400 "That cab is free."`, `402 "Not enough Cab Coins"`, `409 "You already own that"`. |
+| `POST /api/shop/equip`   | `{ item, car? }`                   | `200` new state. Style and body-kit items need `car`; a part that doesn't fit the car is `400`. A cab id is `400 "Unknown item"`. `403 "You don't own that"`.                  |
+| `POST /api/shop/unequip` | `{ part, car }` or `{ kind, car }` | `200` new state.                                                                                                                                                               |
+| `POST /api/shop/plate`   | `{ plate }`                        | `200` new state. Trimmed and upper-cased; `400` with the reason when `plateError` refuses it.                                                                                  |
 
 - Writes are rate-limited to **30 per minute**.
 - Prices come from `shopPrice`, in Cab Coins only. There is no premium currency and no real-money checkout.

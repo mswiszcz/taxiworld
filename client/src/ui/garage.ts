@@ -5,11 +5,9 @@ import {
   DEFAULT_PLATE_BG,
   DEFAULT_PLATE_BORDER,
   EMPTY_PROGRESS,
-  TUNING_PARTS,
   WALLET,
   isCar,
   isPartSlot,
-  isTuningPart,
   nextTierForRep,
   tierForRep,
   type CabBody,
@@ -32,11 +30,10 @@ import {
   fetchShop,
   unequipCosmetic,
   unequipPart,
-  unequipTuning,
 } from "../app/api.ts";
 import type { Session } from "../app/storage.ts";
 import type { CabPickerView } from "../game/cabPicker.ts";
-import { formatCoins, partDeltas, shopCosmetics } from "../game/garage.ts";
+import { formatCoins, shopCosmetics } from "../game/garage.ts";
 import type { GarageFocus } from "../game/garageFocus.ts";
 import {
   CATEGORIES,
@@ -71,7 +68,6 @@ import {
   HOME_ICONS,
   HOME_LABELS,
   KIND_GLYPHS,
-  TUNING_NOTE,
   cabArt,
   chipLabel,
   hasPartArt,
@@ -194,7 +190,6 @@ function perCar<T>(): Record<CarId, T> {
 const EMPTY_SHOP: ShopState = {
   balance: 0,
   owned: [],
-  tuning: perCar(),
   cosmetics: perCar(),
   parts: perCar(),
   plate: null,
@@ -361,7 +356,6 @@ export function garage(options: GarageOptions): Garage {
   const cardNote = el("p", { class: "garage-card-note" });
   const cardPerk = el("p", { class: "garage-card-perk", hidden: true });
   const cardStats = el("div", { class: "garage-stats" });
-  const cardDeltas = el("ul", { class: "garage-deltas", "aria-label": "Stat changes" });
   const cardUnlock = el("div", { class: "garage-unlock", hidden: true });
   const cardPrice = el("span", { class: "garage-price" });
   const cardState = el("span", { class: "garage-state" });
@@ -380,7 +374,6 @@ export function garage(options: GarageOptions): Garage {
     cardNote,
     cardPerk,
     cardStats,
-    cardDeltas,
     cardUnlock,
     el(
       "div",
@@ -725,8 +718,7 @@ export function garage(options: GarageOptions): Garage {
       void run(() => buyItem(auth, item), `Bought ${name}.`, cue, "Bought", drive);
       return;
     }
-    const part = isTuningPart(item) ? TUNING_PARTS[item] : undefined;
-    const kind = part ? undefined : COSMETICS[item as CosmeticId].kind;
+    const kind = COSMETICS[item as CosmeticId].kind;
     if (request.verb === "buy") {
       void run(
         async () => {
@@ -743,11 +735,9 @@ export function garage(options: GarageOptions): Garage {
       void run(() => equipItem(auth, item, target), `${name} equipped.`, cue, "Fitted");
       return;
     }
-    const unequip = part
-      ? () => unequipTuning(auth, part.slot, target)
-      : kind && isPartSlot(kind)
-        ? () => unequipPart(auth, kind, target)
-        : () => unequipCosmetic(auth, kind as StyleKind, target);
+    const unequip = isPartSlot(kind)
+      ? () => unequipPart(auth, kind, target)
+      : () => unequipCosmetic(auth, kind as StyleKind, target);
     void run(unequip, `${name} taken off.`, cue, "Off");
   }
 
@@ -1078,18 +1068,6 @@ export function garage(options: GarageOptions): Garage {
     cardPerk.hidden = !cabPerk;
     cardStats.replaceChildren(...statBars(view.stats ?? []));
     cardStats.hidden = !view.stats;
-    const deltas =
-      tile.item && isTuningPart(tile.item) ? partDeltas(CARS[context().car], tile.item) : [];
-    cardDeltas.replaceChildren(
-      ...deltas.map((delta) =>
-        el(
-          "li",
-          { class: delta.percent > 0 ? "delta-up" : "delta-down" },
-          `${delta.label} ${delta.text}`,
-        ),
-      ),
-    );
-    cardDeltas.hidden = deltas.length === 0;
     const unlock = tile.view?.action === "locked" ? tile.view.unlock : undefined;
     if (unlock && unlock.requirements.length > 0) {
       cardUnlock.replaceChildren(
@@ -1133,8 +1111,6 @@ export function garage(options: GarageOptions): Garage {
 
   function cardNoteText(view: MenuView, tile: Tile): string {
     if (view.level === "cabs" && tile.item && isCar(tile.item)) return CARS[tile.item].tagline;
-    if (tile.item && isTuningPart(tile.item)) return TUNING_PARTS[tile.item].blurb;
-    if (view.category === "tuning") return TUNING_NOTE(CARS[context().car].name);
     return CATEGORY_NOTES[view.category] ?? "";
   }
 

@@ -79,7 +79,6 @@ describe("unlockStatus", () => {
   it("unlocks Tier 1 starters at empty progress", () => {
     expect(unlockStatus("cabbie", EMPTY_PROGRESS).unlocked).toBe(true);
     expect(unlockStatus("frontBumperSport", EMPTY_PROGRESS).unlocked).toBe(true);
-    expect(unlockStatus("torqueCam", EMPTY_PROGRESS).unlocked).toBe(true);
   });
 
   it("unlocks all paid cabs at empty progress", () => {

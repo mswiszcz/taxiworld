@@ -85,7 +85,6 @@ export const PLATFORMS = ["web", "poki"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export const pokiLoadoutSchema = z.object({
-  tuning: z.record(z.string(), z.string()).default({}),
   cosmetics: z.record(z.string(), z.string()).default({}),
   plate: z.string().max(16).optional(),
 });
@@ -99,7 +98,7 @@ export type PokiStamp = z.infer<typeof pokiStampSchema>;
 
 export const pokiShiftUpdateSchema = z.object({
   rep: z.number().int().min(0).max(1_000_000).default(0),
-  loadout: pokiLoadoutSchema.default({ tuning: {}, cosmetics: {} }),
+  loadout: pokiLoadoutSchema.default({ cosmetics: {} }),
   passport: z.array(pokiStampSchema).max(100).default([]),
   firstShiftEligible: z.boolean().default(false),
   coinBoostShifts: z.number().int().min(0).max(20).default(0),

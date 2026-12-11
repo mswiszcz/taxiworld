@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  CARS,
   EMPTY_PROGRESS,
   type ChallengeView,
   type PassportResponse,
@@ -11,7 +10,6 @@ import {
   endsIn,
   formatCoins,
   itemView,
-  partDeltas,
   passportView,
   styleLock,
   tryOn,
@@ -21,20 +19,6 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
   return {
     balance: 250,
     owned: [],
-    tuning: {
-      cabbie: {},
-      roadster: {},
-      cruiser: {},
-      hatch: {},
-      float: {},
-      cart: {},
-      tuktuk: {},
-      icecream: {},
-      ecar: {},
-      cabrio: {},
-      limo: {},
-      pickup: {},
-    },
     cosmetics: {
       cabbie: {},
       roadster: {},
@@ -73,10 +57,10 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
 describe("itemView", () => {
   describe("with an affordable item", () => {
     it("offers to buy", () => {
-      expect(itemView(shop(), "streetSlicks", "cabbie")).toMatchObject({
+      expect(itemView(shop(), "paintRacingGreen", "cabbie")).toMatchObject({
         action: "buy",
         status: "",
-        price: "180 Cab Coins",
+        price: "200 Cab Coins",
         unlock: { unlocked: true },
       });
     });
@@ -102,16 +86,20 @@ describe("itemView", () => {
 
   describe("with an item over the balance", () => {
     it("says how many coins are missing", () => {
-      const view = itemView(shop(), "torqueCam", "cabbie");
-      expect(view).toMatchObject({ action: "short", status: "Need 50 more" });
+      const view = itemView(
+        shop({ progress: { ...EMPTY_PROGRESS, rep: 250 } }),
+        "trailMagenta",
+        "cabbie",
+      );
+      expect(view).toMatchObject({ action: "short", status: "Need 30 more" });
     });
   });
 
   describe("with an owned part not on this car", () => {
     it("offers to equip", () => {
-      const tuning = { ...shop().tuning, roadster: { engine: "torqueCam" as const } };
-      const state = shop({ owned: ["torqueCam"], tuning });
-      expect(itemView(state, "torqueCam", "cabbie")).toMatchObject({
+      const parts = { ...shop().parts, roadster: { frontBumper: "frontBumperSport" as const } };
+      const state = shop({ owned: ["frontBumperSport"], parts });
+      expect(itemView(state, "frontBumperSport", "cabbie")).toMatchObject({
         action: "equip",
         status: "Owned",
       });
@@ -120,9 +108,9 @@ describe("itemView", () => {
 
   describe("with a part equipped on this car", () => {
     it("offers to unequip", () => {
-      const tuning = { ...shop().tuning, cabbie: { engine: "torqueCam" as const } };
-      const state = shop({ owned: ["torqueCam"], tuning });
-      expect(itemView(state, "torqueCam", "cabbie")).toMatchObject({
+      const parts = { ...shop().parts, cabbie: { frontBumper: "frontBumperSport" as const } };
+      const state = shop({ owned: ["frontBumperSport"], parts });
+      expect(itemView(state, "frontBumperSport", "cabbie")).toMatchObject({
         action: "unequip",
         status: "Equipped",
       });
@@ -153,28 +141,6 @@ describe("itemView", () => {
         status: "Owned",
       });
     });
-  });
-});
-
-describe("partDeltas", () => {
-  const cabbie = CARS.cabbie;
-
-  it("signs gains and losses", () => {
-    expect(partDeltas(cabbie, "torqueCam")).toEqual([
-      { stat: "maxSpeed", label: "Top speed", percent: -5, text: "−5%" },
-      { stat: "acceleration", label: "Acceleration", percent: 5, text: "+5%" },
-    ]);
-  });
-
-  it("covers handling parts", () => {
-    expect(partDeltas(cabbie, "softDampers").map((delta) => delta.text)).toEqual(["−7%", "+12%"]);
-  });
-
-  it("shows weight changes", () => {
-    expect(partDeltas(cabbie, "carbonPanels")).toEqual([
-      { stat: "acceleration", label: "Acceleration", percent: 2, text: "+2%" },
-      { stat: "mass", label: "Weight", percent: -14, text: "−14%" },
-    ]);
   });
 });
 

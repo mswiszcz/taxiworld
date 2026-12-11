@@ -144,7 +144,7 @@ const worlds = Array.from({ length: WORLDS }, (_, w) => {
         bot: false,
         platform: "web",
         body: "hackney",
-        loadout: { tuning: {}, cosmetics: {} },
+        loadout: { cosmetics: {} },
         passport: null,
         ...(BINARY && { binary: true }),
       },

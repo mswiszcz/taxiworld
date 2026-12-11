@@ -53,7 +53,7 @@ for (let i = 0; i < HUMANS; i++) {
       bot: false,
       platform: "web",
       body: "hackney",
-      loadout: { tuning: {}, cosmetics: {} },
+      loadout: { cosmetics: {} },
       passport: null,
     },
     {

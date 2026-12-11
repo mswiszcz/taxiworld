@@ -5,7 +5,6 @@ import type {
   LicenceGrade,
   ShiftStats,
   StampView,
-  TuningLoadout,
 } from "@taxiworld/shared";
 
 export interface ShiftMetrics {
@@ -58,7 +57,6 @@ export function shiftWalletRef({ ownerId, playedAt }: Pick<ShiftOutcome, "ownerI
 }
 
 export interface Loadout {
-  tuning: TuningLoadout;
   cosmetics: CosmeticLoadout;
   plate?: string;
 }

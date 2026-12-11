@@ -288,7 +288,6 @@ Gameplay progression lets every player earn distinctive specialist cabs via Cab 
 - **Cosmetics:** paint (with a gloss, metallic, pearl or matte finish), roof signs, trails, horns, persona pieces (hair, beards, hats, clothes), window and lamp tints, layered decals and a free vanity plate. The Hackney Classic also takes visual body-kit parts in the spirit of NFS: Most Wanted (2005): bumpers, skirts and bonnet. Rims, tyre profile, spoilers and exhaust tips fit every cab. Visual parts never change handling. Emotes are not built. Bought with the wallet only. See [[Cab Customisation]].
 - **New garage content**, one line per kind: paint (six more colours), roof sign (two), trail (two), horn (two voices), window tint (one), lamp tint (one), decal band (one), decal stripe (two), decal graphic (three, Hackney Classic only), rims (Wire Wheels) and spoiler (Big Wing).
 - **London black cab:** a free body choice for the Hackney Classic's handling, in a fixed black livery. It takes a roof sign, trail and horn, but no paint, decals or body kit.
-- **Tuning parts:** chassis weight, suspension, engine and similar. They are **sidegrades**: each part trades one strength for one weakness and never raises the car's overall performance index (test-enforced). Earned with the wallet only, never sold for real money (**current design**). Rules: [[Game Rules#Tuning parts]].
 
 ### The garage showroom
 

@@ -24,7 +24,6 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
   return {
     balance: 250,
     owned: [],
-    tuning: perCar(),
     cosmetics: perCar(),
     parts: perCar(),
     plate: null,
@@ -70,10 +69,7 @@ function browse(category: Category, chip = 0, tile = 0): MenuState {
 
 function chipIndex(ctx: MenuContext, category: Category, kind: string): number {
   return chipsFor(ctx, category).findIndex(
-    (chip) =>
-      (chip.type === "cosmetic" && chip.kind === kind) ||
-      (chip.type === "tuning" && chip.slot === kind) ||
-      chip.type === kind,
+    (chip) => (chip.type === "cosmetic" && chip.kind === kind) || chip.type === kind,
   );
 }
 
@@ -195,10 +191,6 @@ describe("the strip", () => {
     expect(menuView(ctx, { ...horns, tile: 1 }).focused?.swatch).toBeUndefined();
   });
 
-  it("tries nothing on in tuning", () => {
-    expect(menuView(ctx, { ...browse("tuning"), tile: 1 }).tryOn).toBeUndefined();
-  });
-
   it.each([
     ["plateBg", "plateBgYellow"],
     ["plateBorder", "plateBorderGold"],
@@ -211,12 +203,12 @@ describe("the strip", () => {
 
   describe("after the shop state shrinks", () => {
     it("clamps a stale tile", () => {
-      const view = menuView(ctx, { ...browse("tuning"), tile: 99 });
+      const view = menuView(ctx, { ...browse("paint"), tile: 99 });
       expect(view.tile).toBe(view.tiles.length - 1);
     });
 
     it("clamps a stale chip", () => {
-      const view = menuView(ctx, browse("tuning", 99));
+      const view = menuView(ctx, browse("paint", 99));
       expect(view.chip).toBe(view.chips.length - 1);
     });
   });
@@ -227,11 +219,11 @@ describe("step", () => {
 
   describe("with up and down on the rail", () => {
     it("wraps from the top to the bottom", () => {
-      expect(drive(ctx, enterCategory(ctx, "tuning"), "up").category).toBe("extras");
+      expect(drive(ctx, enterCategory(ctx, "bodyKit"), "up").category).toBe("extras");
     });
 
     it("wraps from the bottom to the top", () => {
-      expect(drive(ctx, enterCategory(ctx, "extras"), "down").category).toBe("tuning");
+      expect(drive(ctx, enterCategory(ctx, "extras"), "down").category).toBe("bodyKit");
     });
   });
 
@@ -250,7 +242,7 @@ describe("step", () => {
   it("stops at the end of the strip", () => {
     const state = drive(
       ctx,
-      enterCategory(ctx, "tuning"),
+      enterCategory(ctx, "bodyKit"),
       "right",
       "right",
       "right",
@@ -303,7 +295,7 @@ describe("step", () => {
   });
 
   it("wraps the chips", () => {
-    expect(drive(ctx, enterCategory(ctx, "tuning"), "prevChip").chip).toBe(3);
+    expect(drive(ctx, enterCategory(ctx, "paint"), "prevChip").chip).toBe(3);
   });
 
   describe("when reopened on a category", () => {
@@ -357,11 +349,11 @@ describe("act", () => {
   describe("with the equipped item", () => {
     it("asks to unequip", () => {
       const state = shop({
-        owned: ["torqueCam"],
-        tuning: { ...perCar(), cabbie: { engine: "torqueCam" } },
+        owned: ["paintRacingGreen"],
+        cosmetics: { ...perCar(), cabbie: { paint: "paintRacingGreen" } },
       });
-      const result = actOn(state, "tuning", "engine", "torqueCam");
-      expect(result.request).toEqual({ verb: "unequip", item: "torqueCam" });
+      const result = actOn(state, "paint", "paint", "paintRacingGreen");
+      expect(result.request).toEqual({ verb: "unequip", item: "paintRacingGreen" });
     });
   });
 
@@ -439,7 +431,7 @@ describe("focus", () => {
     ["extras", "underglow", "underglow"],
     ["extras", "plateBg", "plate"],
     ["extras", "plateBorder", "plate"],
-    ["tuning", "engine", "whole"],
+    ["paint", "paint", "whole"],
   ] as const)("in %s %s shows %s", (category, kind, focus) => {
     expect(menuView(ctx, browse(category, chipIndex(ctx, category, kind))).focus).toBe(focus);
   });
@@ -525,21 +517,16 @@ describe("cues", () => {
 describe("stats", () => {
   const ctx = context();
 
-  it("draws a part's change on the bars", () => {
-    const at = browse("tuning", chipIndex(ctx, "tuning", "engine"));
-    const view = menuView(ctx, { ...at, tile: tileOf(ctx, at, "torqueCam") });
-    const speed = view.stats?.find((bar) => bar.stat === "speed");
-    expect(speed!.next).toBeLessThan(speed!.now);
+  it("shows stock cab stat bars on home and cabs", () => {
+    const homeStats = menuView(ctx, homeState()).stats;
+    expect(homeStats).toHaveLength(3);
+    expect(homeStats?.every((bar) => bar.value > 0 && bar.value <= 1)).toBe(true);
+
+    const cabsStats = menuView(ctx, { ...homeState(), level: "cabs" }).stats;
+    expect(cabsStats).toEqual(homeStats);
   });
 
-  describe("with nothing fitted", () => {
-    it("shows no change on Stock", () => {
-      const view = menuView(ctx, browse("tuning"));
-      expect(view.stats?.every((bar) => bar.next === bar.now)).toBe(true);
-    });
-  });
-
-  it("has no bars outside tuning", () => {
+  it("has no bars in customise categories", () => {
     expect(menuView(ctx, browse("paint")).stats).toBeUndefined();
   });
 });

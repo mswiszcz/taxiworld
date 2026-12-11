@@ -1,11 +1,9 @@
 import {
   CAR_IDS,
   COSMETICS,
-  TUNING_PARTS,
   isCar,
   isPersonaItem,
   isShopItemId,
-  isTuningPart,
   plateError,
   shopPrice,
   type CarId,
@@ -17,9 +15,6 @@ import {
   type ShopState,
   type StyleKind,
   type StyleLoadout,
-  type TuningLoadout,
-  type TuningPartId,
-  type TuningSlot,
 } from "@taxiworld/shared";
 import type { Pool } from "pg";
 import type { AccountLoadout, LoadoutSource } from "../game/progress.ts";
@@ -28,10 +23,7 @@ import { ProgressionRepository } from "./progression.ts";
 import { WalletRepository } from "./wallet.ts";
 
 export type BuyResult = "bought" | "owned" | "poor";
-export type EquipTarget =
-  | { car: CarId; slot: TuningSlot }
-  | { car: CarId; part: PartSlot }
-  | { car: CarId; kind: StyleKind };
+export type EquipTarget = { car: CarId; part: PartSlot } | { car: CarId; kind: StyleKind };
 
 class BuyRejected extends Error {
   constructor(readonly result: Exclude<BuyResult, "bought">) {
@@ -39,16 +31,8 @@ class BuyRejected extends Error {
   }
 }
 
-function tuningPartFor(slot: string, item: string): TuningPartId | null {
-  return isShopItemId(item) && isTuningPart(item) && TUNING_PARTS[item].slot === slot ? item : null;
-}
-
 function cosmeticFor(kind: CosmeticKind, item: string): CosmeticId | null {
-  return isShopItemId(item) &&
-    !isTuningPart(item) &&
-    !isPersonaItem(item) &&
-    !isCar(item) &&
-    COSMETICS[item].kind === kind
+  return isShopItemId(item) && !isPersonaItem(item) && !isCar(item) && COSMETICS[item].kind === kind
     ? item
     : null;
 }
@@ -67,33 +51,31 @@ export class LoadoutRepository implements LoadoutSource {
   }
 
   async load(ownerId: string, car: CarId): Promise<AccountLoadout> {
-    const [owned, tuning, cosmetics, parts, plate, progress] = await Promise.all([
+    const [owned, cosmetics, parts, plate, progress] = await Promise.all([
       this.owned(ownerId),
-      this.tuning(ownerId),
       this.cosmetics(ownerId),
       this.parts(ownerId),
       this.plate(ownerId),
       this.progression.load(ownerId),
     ]);
     return {
-      loadout: { tuning: tuning[car], cosmetics: { ...cosmetics[car], ...parts[car] }, plate },
+      loadout: { cosmetics: { ...cosmetics[car], ...parts[car] }, plate },
       owned: new Set(owned),
       rep: progress.rep,
     };
   }
 
   async state(ownerId: string): Promise<ShopState> {
-    const [balance, owned, tuning, cosmetics, parts, plate, persona, progress] = await Promise.all([
+    const [balance, owned, cosmetics, parts, plate, persona, progress] = await Promise.all([
       this.wallet.balance(ownerId),
       this.owned(ownerId),
-      this.tuning(ownerId),
       this.cosmetics(ownerId),
       this.parts(ownerId),
       this.plate(ownerId),
       this.persona(ownerId),
       this.progression.load(ownerId),
     ]);
-    return { balance, owned, tuning, cosmetics, parts, plate: plate ?? null, persona, progress };
+    return { balance, owned, cosmetics, parts, plate: plate ?? null, persona, progress };
   }
 
   async owned(ownerId: string): Promise<ShopItemId[]> {
@@ -130,14 +112,6 @@ export class LoadoutRepository implements LoadoutSource {
       if (error instanceof BuyRejected) return error.result;
       throw error;
     }
-  }
-
-  async equipTuning(ownerId: string, car: CarId, item: TuningPartId): Promise<void> {
-    await this.pool.query(
-      `INSERT INTO equipped_tuning (owner_id, car, slot, item) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (owner_id, car, slot) DO UPDATE SET item = EXCLUDED.item`,
-      [ownerId, car, TUNING_PARTS[item].slot, item],
-    );
   }
 
   async equipPart(ownerId: string, car: CarId, item: CosmeticId): Promise<void> {
@@ -180,16 +154,9 @@ export class LoadoutRepository implements LoadoutSource {
       );
       return;
     }
-    if ("part" in target) {
-      await this.pool.query(
-        "DELETE FROM equipped_parts WHERE owner_id = $1 AND car = $2 AND slot = $3",
-        [ownerId, target.car, target.part],
-      );
-      return;
-    }
     await this.pool.query(
-      "DELETE FROM equipped_tuning WHERE owner_id = $1 AND car = $2 AND slot = $3",
-      [ownerId, target.car, target.slot],
+      "DELETE FROM equipped_parts WHERE owner_id = $1 AND car = $2 AND slot = $3",
+      [ownerId, target.car, target.part],
     );
   }
 
@@ -201,13 +168,6 @@ export class LoadoutRepository implements LoadoutSource {
       [guestId, userId],
     );
     await client.query("DELETE FROM inventory WHERE owner_id = $1", [guestId]);
-    await client.query(
-      `INSERT INTO equipped_tuning (owner_id, car, slot, item)
-       SELECT $2, car, slot, item FROM equipped_tuning WHERE owner_id = $1
-       ON CONFLICT DO NOTHING`,
-      [guestId, userId],
-    );
-    await client.query("DELETE FROM equipped_tuning WHERE owner_id = $1", [guestId]);
     await client.query(
       `INSERT INTO equipped_cosmetics (owner_id, car, kind, item)
        SELECT $2, car, kind, item FROM equipped_cosmetics WHERE owner_id = $1
@@ -236,19 +196,6 @@ export class LoadoutRepository implements LoadoutSource {
       [guestId, userId],
     );
     await client.query("DELETE FROM personas WHERE owner_id = $1", [guestId]);
-  }
-
-  private async tuning(ownerId: string): Promise<Record<CarId, TuningLoadout>> {
-    const { rows } = await this.pool.query<{ car: string; slot: TuningSlot; item: string }>(
-      "SELECT car, slot, item FROM equipped_tuning WHERE owner_id = $1",
-      [ownerId],
-    );
-    const tuning = perCar<TuningLoadout>();
-    for (const row of rows) {
-      const part = tuningPartFor(row.slot, row.item);
-      if (part && row.car in tuning) tuning[row.car as CarId][row.slot] = part;
-    }
-    return tuning;
   }
 
   private async cosmetics(ownerId: string): Promise<Record<CarId, StyleLoadout>> {

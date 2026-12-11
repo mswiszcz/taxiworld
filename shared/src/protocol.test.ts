@@ -307,7 +307,7 @@ describe("clientMessageSchema", () => {
       t: "startShift",
       profile: {
         rep: 250,
-        loadout: { tuning: { engine: "sportEngine" }, cosmetics: {}, plate: "TAXI1" },
+        loadout: { cosmetics: {}, plate: "TAXI1" },
         passport: [{ landmark: "big-ben", gold: true }],
         firstShiftEligible: false,
         coinBoostShifts: 1,

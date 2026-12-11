@@ -1,7 +1,6 @@
 import partNodePattern from "./partNode.json" with { type: "json" };
 import { PERSONA_ITEM_IDS, PERSONA_ITEMS, isPersonaItem, type PersonaItemId } from "./persona.ts";
 import { CAR_IDS, CARS, type CarId } from "./roster.ts";
-import { TUNING_PART_IDS, TUNING_PARTS, type TuningPartId } from "./tuning.ts";
 
 export const BASE_STYLE_KINDS = [
   "paint",
@@ -1350,10 +1349,9 @@ export function fitsCar(id: CosmeticId, car: CarId): boolean {
   return COSMETICS[id].cars?.includes(car) ?? true;
 }
 
-export type ShopItemId = TuningPartId | CosmeticId | PersonaItemId | CarId;
+export type ShopItemId = CosmeticId | PersonaItemId | CarId;
 
 export const SHOP_ITEM_IDS: readonly ShopItemId[] = [
-  ...TUNING_PART_IDS,
   ...COSMETIC_IDS,
   ...PERSONA_ITEM_IDS,
   ...CAR_IDS,
@@ -1361,10 +1359,6 @@ export const SHOP_ITEM_IDS: readonly ShopItemId[] = [
 
 export function isShopItemId(value: string): value is ShopItemId {
   return (SHOP_ITEM_IDS as readonly string[]).includes(value);
-}
-
-export function isTuningPart(id: ShopItemId): id is TuningPartId {
-  return id in TUNING_PARTS;
 }
 
 export function isCar(id: ShopItemId): id is CarId {
@@ -1377,7 +1371,6 @@ export function ownsCar(owned: ReadonlySet<string>, car: CarId): boolean {
 
 export function shopPrice(id: ShopItemId): number {
   if (isCar(id)) return CARS[id].price;
-  if (isTuningPart(id)) return TUNING_PARTS[id].price;
   if (isPersonaItem(id)) return PERSONA_ITEMS[id].price;
   return COSMETICS[id].price;
 }

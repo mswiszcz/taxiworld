@@ -1,14 +1,11 @@
 import {
   CARS,
   COSMETICS,
-  TUNING_PARTS,
   isCar,
-  isTuningPart,
   type CabBody,
   type CosmeticId,
   type CosmeticKind,
   type ShopItemId,
-  type TuningSlot,
 } from "@taxiworld/shared";
 import type { CarStats } from "../game/carStats.ts";
 import type {
@@ -28,7 +25,6 @@ export const CATEGORY_LABELS: Record<Category, [long: string, short: string]> = 
   paint: ["Paint", "Paint"],
   decals: ["Vinyls", "Vinyls"],
   extras: ["Neon & extras", "Extras"],
-  tuning: ["Performance", "Tune"],
 };
 
 export const CATEGORY_ICONS: Record<Category, string> = {
@@ -38,7 +34,6 @@ export const CATEGORY_ICONS: Record<Category, string> = {
   paint: "M12 3c3 5 6 8 6 11a6 6 0 0 1-12 0c0-3 3-6 6-11z",
   decals: "M12 3l2.6 5.6 6 .6-4.5 4 1.3 6L12 16.1 6.6 19.2l1.3-6-4.5-4 6-.6z",
   extras: "M5 17h14M7 13h10l-1.5-5h-7zM9 17v2M15 17v2",
-  tuning: "M4 17a8 8 0 1 1 16 0M12 17l4-6",
 };
 
 export const HOME_LABELS: Record<HomeEntry, string> = {
@@ -96,13 +91,6 @@ export const CATEGORY_NOTES: Partial<Record<Category, string>> = {
   paint: "Paint, finish and tints fit per car.",
   decals: "Vinyl wraps, colour, bands, stripes and graphics fit per car.",
   extras: "Underglow neon, roof sign, trail, horn and plate style fit per car.",
-};
-
-const SLOT_LABELS: Record<TuningSlot, string> = {
-  engine: "Engine",
-  suspension: "Suspension",
-  tyres: "Tyres",
-  body: "Body",
 };
 
 const KIND_LABELS: Record<CosmeticKind, string> = {
@@ -208,18 +196,14 @@ const STAT_LABELS: Record<keyof CarStats, string> = {
 
 export const ACTION_VERBS = { buy: "Buy", equip: "Equip", unequip: "Unequip" } as const;
 
-export const TUNING_NOTE = (name: string) =>
-  `Tuning the ${name}. Parts fit every car and are equipped per car; pick another cab in Cabs to tune it.`;
-
 const SVG = "http://www.w3.org/2000/svg";
 
 export function itemName(item: ShopItemId): string {
   if (isCar(item)) return CARS[item].name;
-  return isTuningPart(item) ? TUNING_PARTS[item].name : COSMETICS[item as CosmeticId].name;
+  return COSMETICS[item as CosmeticId].name;
 }
 
 export function chipLabel(chip: Chip): string {
-  if (chip.type === "tuning") return SLOT_LABELS[chip.slot];
   if (chip.type === "cosmetic") return KIND_LABELS[chip.kind];
   return BODY_LABELS[chip.body];
 }
@@ -272,15 +256,10 @@ export function cabArt(color: string): SVGSVGElement {
 }
 
 export function statBars(stats: readonly StatBar[]): HTMLElement[] {
-  return stats.map(({ stat, now, next }) => {
-    const base = Math.min(now, next);
-    const change = Math.abs(next - now);
-    const percent = (value: number) => `${Math.round(value * 1000) / 10}%`;
+  return stats.map(({ stat, value }) => {
+    const percent = `${Math.round(value * 1000) / 10}%`;
     const label = STAT_LABELS[stat];
-    const text =
-      change === 0
-        ? `${label} ${Math.round(now * 100)}%`
-        : `${label} ${Math.round(now * 100)}% to ${Math.round(next * 100)}%`;
+    const text = `${label} ${Math.round(value * 100)}%`;
     return el(
       "div",
       { class: "garage-stat", role: "img", "aria-label": text },
@@ -288,13 +267,7 @@ export function statBars(stats: readonly StatBar[]): HTMLElement[] {
       el(
         "span",
         { class: "garage-stat-track" },
-        el("span", { class: "garage-stat-fill", style: `width:${percent(base)}` }),
-        change > 0
-          ? el("span", {
-              class: `garage-stat-change ${next > now ? "is-gain" : "is-loss"}`,
-              style: `left:${percent(base)};width:${percent(change)}`,
-            })
-          : null,
+        el("span", { class: "garage-stat-fill", style: `width:${percent}` }),
       ),
     );
   });
