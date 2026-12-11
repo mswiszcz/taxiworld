@@ -32,6 +32,7 @@ interface MockNode {
   getContext(): null;
   click(): void;
   dispatchChange(checked: boolean): void;
+  dispatchInput(value: string): void;
 }
 
 function setupMockDom() {
@@ -96,6 +97,10 @@ function setupMockDom() {
         node.checked = checked;
         for (const fn of listeners.get("change") ?? []) fn({ target: node });
       },
+      dispatchInput: (value: string) => {
+        node.value = value;
+        for (const fn of listeners.get("input") ?? []) fn({ target: node });
+      },
     };
     nodes.push(node);
     return node;
@@ -130,9 +135,16 @@ function createFakeDirectorHandle(kind: "level" | "garage" = "level") {
   const startGame = vi.fn(() => {
     frozen = false;
   });
-  const stepFrame = vi.fn(() => {
+  const stepFrame = vi.fn((_delta?: number) => {
     frozen = true;
+    return true;
   });
+  const seekFrame = vi.fn((_index: number) => {
+    frozen = true;
+    return true;
+  });
+  let historyIndex = 9;
+  const historyCount = 10;
 
   const director: DevDirectorController = {
     get frozen() {
@@ -150,7 +162,21 @@ function createFakeDirectorHandle(kind: "level" | "garage" = "level") {
     setFrozen: (on) => {
       frozen = on;
     },
-    stepFrame,
+    stepFrame: (delta = 1) => {
+      stepFrame(delta);
+      historyIndex = Math.max(0, Math.min(historyCount - 1, historyIndex + delta));
+      return true;
+    },
+    seekFrame: (index) => {
+      seekFrame(index);
+      historyIndex = Math.max(0, Math.min(historyCount - 1, index));
+      return true;
+    },
+    frameHistory: () => ({
+      index: historyIndex,
+      count: historyCount,
+      offsetSeconds: (historyIndex - (historyCount - 1)) / 60,
+    }),
     setDetached: (on) => {
       detached = on;
       if (!on) ownsInput = false;
@@ -192,6 +218,7 @@ function createFakeDirectorHandle(kind: "level" | "garage" = "level") {
     director,
     startGame,
     stepFrame,
+    seekFrame,
     isQualityLocked: () => qualityLocked,
   };
 }
@@ -318,5 +345,38 @@ describe("capturePanel director workflows", () => {
     expect(rawBtn.getAttribute("aria-pressed")).toBe("true");
 
     panel.actions.dispose();
+  });
+
+  it("toggles Hide All UI class and routes -1/+1 frame stepping and scrubbing to director", () => {
+    vi.useFakeTimers();
+    const { nodes, docClasses } = setupMockDom();
+    const scene = createFakeDirectorHandle("level");
+    const { bridge } = createFakeBridge(scene.handle);
+
+    const panel = capturePanel(bridge, () => undefined);
+
+    // Toggle Hide All UI on & off.
+    expect(panel.actions.toggleHideUi()).toBe(true);
+    expect(panel.actions.isAllUiHidden()).toBe(true);
+    expect(docClasses.has("dev-hide-all-ui")).toBe(true);
+    expect(panel.actions.toggleHideUi()).toBe(false);
+    expect(docClasses.has("dev-hide-all-ui")).toBe(false);
+
+    // Freeze then click -1 Frame, +1 Frame, and scrub slider.
+    panel.actions.toggleFreeze();
+    const stepBackBtn = nodes.find((n) => n.children[0] === "-1 Frame")!;
+    const stepFwdBtn = nodes.find((n) => n.children[0] === "+1 Frame")!;
+    stepBackBtn.click();
+    expect(scene.stepFrame).toHaveBeenCalledWith(-1);
+    stepFwdBtn.click();
+    expect(scene.stepFrame).toHaveBeenCalledWith(1);
+
+    const scrubber = nodes.find((n) => n.className === "dev-scrubber__range")!;
+    scrubber.dispatchInput("4");
+    expect(scene.seekFrame).toHaveBeenCalledWith(4);
+    expect(panel.actions.frameHistory()?.index).toBe(4);
+
+    panel.actions.dispose();
+    expect(docClasses.has("dev-hide-all-ui")).toBe(false);
   });
 });

@@ -689,3 +689,59 @@ html.dev-hide-hud .settings-toggle {
   pointer-events: none !important;
   visibility: hidden !important;
 }
+
+html.dev-hide-all-ui .game > :not(.game-canvas):not(.dev-trailer-preview):not(.loading),
+html.dev-hide-all-ui .showroom-screen > :not(.garage-stage),
+html.dev-hide-all-ui .settings-toggle,
+html.dev-hide-all-ui .dev-panel,
+html.dev-hide-all-ui .dev-panel__toggle,
+html.dev-hide-all-ui .dev-director-bar,
+html.dev-hide-all-ui .dev-perf-hud,
+html.dev-hide-all-ui .dev-toast,
+html.dev-hide-all-ui .dev-capture-guides {
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+
+.dev-scrubber {
+  align-items: center;
+  background: rgba(12, 8, 28, 0.62);
+  border: 1px solid rgba(74, 55, 166, 0.55);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 6px 8px;
+}
+
+.dev-scrubber[hidden] {
+  display: none;
+}
+
+.dev-scrubber__row {
+  align-items: center;
+  display: flex;
+  gap: 5px;
+  width: 100%;
+}
+
+.dev-scrubber__range {
+  accent-color: var(--taxi);
+  flex: 1;
+  margin: 0;
+  min-width: 60px;
+}
+
+.dev-scrubber__info {
+  color: var(--muted);
+  display: flex;
+  font:
+    600 10px/1.2 ui-monospace,
+    "SFMono-Regular",
+    Menlo,
+    Consolas,
+    monospace;
+  justify-content: space-between;
+  width: 100%;
+}

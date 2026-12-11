@@ -44,6 +44,7 @@ import { WorldView } from "../render/worldView.ts";
 import type { DevCabPose } from "../dev/positionInfo.ts";
 import type {
   DevDirectorController,
+  DevFrameHistoryInfo,
   DevPowerController,
   DevSceneHandle,
 } from "../dev/devBridge.ts";
@@ -403,6 +404,10 @@ export class LevelScene {
   devCameraUpdate?: (realDt: number) => void;
   onDevStartGame?: () => void;
   canDevStartShift?: () => boolean;
+  onDevFreezeChange?: (frozen: boolean) => void;
+  onDevStepFrame?: (delta: number) => boolean;
+  onDevSeekFrame?: (index: number) => boolean;
+  devFrameHistory?: () => DevFrameHistoryInfo | undefined;
   readonly devNavObjects: Object3D[] = [];
   private readonly devSavedNavVis = new Map<Object3D, boolean>();
   private devNotify: (() => void) | undefined;
@@ -665,16 +670,36 @@ export class LevelScene {
             this.devFrozen = on;
             this.devStepFrames = 0;
             this.stage.setTimeFrozen(on);
+            this.onDevFreezeChange?.(on);
             this.devNotify?.();
           },
-          stepFrame: () => {
+          stepFrame: (delta = 1) => {
             if (!this.devFrozen) {
               this.devFrozen = true;
               this.stage.setTimeFrozen(true);
+              this.onDevFreezeChange?.(true);
             }
-            this.devStepFrames += 1;
+            const moved = this.onDevStepFrame
+              ? this.onDevStepFrame(delta)
+              : (() => {
+                  if (delta <= 0) return false;
+                  this.devStepFrames += Math.max(1, Math.round(delta));
+                  return true;
+                })();
             this.devNotify?.();
+            return moved;
           },
+          seekFrame: (index) => {
+            if (!this.devFrozen) {
+              this.devFrozen = true;
+              this.stage.setTimeFrozen(true);
+              this.onDevFreezeChange?.(true);
+            }
+            const moved = this.onDevSeekFrame?.(index) ?? false;
+            this.devNotify?.();
+            return moved;
+          },
+          frameHistory: () => this.devFrameHistory?.(),
           setDetached: (on) => {
             if (this.devCameraDetached === on) return;
             this.devCameraDetached = on;
@@ -704,6 +729,7 @@ export class LevelScene {
             this.devFrozen = false;
             this.devStepFrames = 0;
             this.stage.setTimeFrozen(false);
+            this.onDevFreezeChange?.(false);
             this.onDevStartGame?.();
             this.devNotify?.();
           },

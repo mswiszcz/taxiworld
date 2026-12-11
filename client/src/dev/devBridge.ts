@@ -57,13 +57,21 @@ export interface DevMoodController {
   next(): CityMood;
 }
 
+export interface DevFrameHistoryInfo {
+  index: number;
+  count: number;
+  offsetSeconds: number;
+}
+
 export interface DevDirectorController {
   readonly frozen: boolean;
   readonly detached: boolean;
   readonly ownsInput: boolean;
   readonly navHidden: boolean;
   setFrozen(on: boolean): void;
-  stepFrame(): void;
+  stepFrame(delta?: number): boolean;
+  seekFrame(index: number): boolean;
+  frameHistory(): DevFrameHistoryInfo | undefined;
   setDetached(on: boolean): void;
   setOwnsInput(on: boolean): void;
   setNavHidden(on: boolean): void;

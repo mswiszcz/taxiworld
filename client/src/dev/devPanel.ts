@@ -41,6 +41,7 @@ function releaseFocus(event: Event): void {
 export function mountDevPanel(
   tools: readonly DevTool[],
   extras: readonly HTMLElement[] = [],
+  options: { onBeforeOpen?: () => boolean | void } = {},
 ): DevPanelHandle {
   const tabs = tools.map((tool) =>
     el("button", { type: "button", class: "dev-panel__tab", role: "tab" }, tool.label),
@@ -83,6 +84,10 @@ export function mountDevPanel(
   window.addEventListener("keydown", (event) => {
     if (event.code !== TOGGLE_KEY || event.repeat || isTyping(event.target)) return;
     event.preventDefault();
+    if (options.onBeforeOpen?.()) {
+      panel.hidden = false;
+      return;
+    }
     flip();
   });
   select(0);

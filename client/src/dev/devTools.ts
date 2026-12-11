@@ -3,6 +3,7 @@ import { mixStore } from "../audio/mix.ts";
 import { music } from "../audio/musicPlayer.ts";
 import { Sound } from "../audio/sound.ts";
 import { audioMixerPanel } from "./audioMixerPanel.ts";
+import { CapsLockToggle } from "./capsLock.ts";
 import { capturePanel } from "./capturePanel.ts";
 import { devBridge } from "./devBridge.ts";
 import { isTyping, mountDevPanel, type DevPanelHandle } from "./devPanel.ts";
@@ -45,9 +46,17 @@ export function mountDevTools(options: DevToolsOptions = {}): void {
       { label: "Audio", element: audio },
     ],
     [perf.hud, ...capture.extras],
+    {
+      onBeforeOpen: () => {
+        if (!capture.actions.isAllUiHidden()) return false;
+        capture.actions.setAllUiHidden(false);
+        return true;
+      },
+    },
   );
   panelRef.current = handle;
 
+  const capsLock = new CapsLockToggle();
   const syncToggle = (): void => {
     handle.setWireframeActive(devBridge.wireframe.enabled);
   };
@@ -55,14 +64,34 @@ export function mountDevTools(options: DevToolsOptions = {}): void {
   syncToggle();
 
   window.addEventListener("keydown", (event) => {
+    if (isTyping(event.target)) return;
+
+    if (capsLock.onKeyDown(event)) {
+      event.preventDefault();
+      capture.actions.toggleFreeze();
+      return;
+    }
+
     if (
-      !event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      event.repeat ||
-      isTyping(event.target)
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.repeat &&
+      devBridge.director()?.frozen
     ) {
+      if (event.code === "BracketLeft" || event.code === "Comma") {
+        event.preventDefault();
+        capture.actions.stepFrame(event.shiftKey ? -5 : -1);
+        return;
+      }
+      if (event.code === "BracketRight" || event.code === "Period") {
+        event.preventDefault();
+        capture.actions.stepFrame(event.shiftKey ? 5 : 1);
+        return;
+      }
+    }
+
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) {
       return;
     }
     if (event.code === "Digit1") {
@@ -95,8 +124,20 @@ export function mountDevTools(options: DevToolsOptions = {}): void {
     } else if (event.code === "Digit0") {
       event.preventDefault();
       void capture.actions.toggleVideo();
+    } else if (event.code === "KeyH") {
+      event.preventDefault();
+      capture.actions.toggleHideUi();
     }
   });
+
+  window.addEventListener("keyup", (event) => {
+    if (isTyping(event.target)) return;
+    if (capsLock.onKeyUp(event)) {
+      event.preventDefault();
+      capture.actions.toggleFreeze();
+    }
+  });
+  window.addEventListener("blur", () => capsLock.reset());
 
   const host = ((window as unknown as Record<string, Record<string, unknown>>).__taxiworld ??= {});
   Object.assign(host, {
@@ -136,7 +177,14 @@ export function mountDevTools(options: DevToolsOptions = {}): void {
       if (dir.frozen !== on) return capture.actions.toggleFreeze();
       return dir.frozen;
     },
-    stepFrame: () => capture.actions.stepFrame(),
+    stepFrame: (delta = 1) => capture.actions.stepFrame(delta),
+    seekFrame: (index: number) => capture.actions.seekFrame(index),
+    frameHistory: () => capture.actions.frameHistory(),
+    hideUi: (on?: boolean) => {
+      if (on === undefined) return capture.actions.toggleHideUi();
+      capture.actions.setAllUiHidden(on);
+      return on;
+    },
     detachCamera: (on?: boolean) => {
       const dir = devBridge.director();
       if (!dir) return false;

@@ -125,6 +125,12 @@ import { Minimap } from "../ui/minimap.ts";
 import { NameTags } from "../ui/nameTags.ts";
 import { QuickChatWheel } from "../ui/quickChatWheel.ts";
 import { TouchControls } from "../ui/touchControls.ts";
+import {
+  FrameHistory,
+  cloneCabPoses,
+  cloneTrafficMap,
+  type DevVisualFrame,
+} from "../dev/frameHistory.ts";
 import { Boarding } from "./boarding.ts";
 import { CabFeel } from "./cabFeel.ts";
 import { Chatter, hailTarget } from "./chatter.ts";
@@ -146,6 +152,7 @@ const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
 const GOOD_GRADES: ReadonlySet<LicenceGrade> = new Set(["S", "A", "B"]);
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
+const EMPTY_DEV_CUSTOMERS: ReadonlySet<number> = new Set();
 
 export interface SoloRunSetup {
   mode: SoloMode;
@@ -224,6 +231,11 @@ export class SoloRun {
   private readonly bumps = new BumpWatch();
   private readonly bumpHits: Bump[] = [];
   private readonly minimapCabs: { net: number; x: number; y: number; bot: boolean }[] = [];
+  private readonly devHistory = import.meta.env.DEV
+    ? new FrameHistory<DevVisualFrame>()
+    : undefined;
+  private devScrubFrame: DevVisualFrame | undefined;
+  private lastLiveInput: DriveInput = IDLE_INPUT;
 
   private mode: SoloMode;
   private personalGps = loadGps();
@@ -356,6 +368,17 @@ export class SoloRun {
 
     if (import.meta.env.DEV) {
       scene.devCab = () => {
+        const scrubbed = this.devScrubFrame?.own;
+        if (scrubbed) {
+          return {
+            x: scrubbed.pose.x,
+            y: scrubbed.pose.y,
+            z: scrubbed.pose.z,
+            heading: scrubbed.pose.heading,
+            speedMps: scrubbed.speedMps,
+            car: scrubbed.car,
+          };
+        }
         const car = this.session?.car;
         if (!car) return undefined;
         return {
@@ -408,6 +431,23 @@ export class SoloRun {
       scene.onDevStartGame = () => {
         this.ready?.hud.modal.close();
         if (this.finished) this.restart();
+      };
+      scene.onDevFreezeChange = (frozen) => {
+        if (!frozen) {
+          this.devScrubFrame = undefined;
+          this.devHistory?.seek(Math.max(0, (this.devHistory.count || 1) - 1));
+        }
+      };
+      scene.onDevStepFrame = (delta) => this.stepDevHistory(delta);
+      scene.onDevSeekFrame = (index) => this.seekDevHistory(index);
+      scene.devFrameHistory = () => {
+        const history = this.devHistory;
+        if (!history || history.count === 0) return undefined;
+        return {
+          index: history.index,
+          count: history.count,
+          offsetSeconds: (history.index - (history.count - 1)) * TICK_DT,
+        };
       };
     }
 
@@ -716,6 +756,9 @@ export class SoloRun {
     ready.hud.clearEndCountdown();
     ready.hud.clearSpeedLines();
     ready.scene.stage.resetSpeedFeel();
+    this.devHistory?.clear();
+    this.devScrubFrame = undefined;
+    this.lastLiveInput = IDLE_INPUT;
     this.boostTint?.set(0);
     this.cue.hidden = true;
     music.setScene("shift");
@@ -794,7 +837,7 @@ export class SoloRun {
       }
     } else if (stepping) {
       this.accumulator = 0;
-      this.lastInput = this.sampler.sample();
+      this.lastInput = this.lastLiveInput;
       const useItem = this.pendingUseItem;
       this.pendingUseItem = false;
       const events = session.step(this.lastInput, useItem, TICK_DT);
@@ -814,14 +857,97 @@ export class SoloRun {
     this.render(session, ready, dt, paused, realDt);
   };
 
+  private applyDevHistoryFrame(frame: DevVisualFrame): void {
+    const ready = this.ready;
+    if (!ready) return;
+    const { scene, cab } = ready;
+    const { stage, worldView } = scene;
+    this.devScrubFrame = frame;
+    stage.setFrozenTimeAt(frame.skyTime);
+    let ownPose: CabPose | undefined;
+    if (frame.own) {
+      const own = frame.own;
+      cab.rig.root.visible = own.cabVisible;
+      cab.rig.seat(own.seated);
+      cab.place(own.pose, 0, own.motion, own.spin, own.scaleXZ, own.scaleY);
+      ownPose = {
+        ...own.pose,
+        net: own.net,
+        vx: own.vx,
+        vy: own.vy,
+        tier: own.tier,
+        effects: own.effects,
+        car: own.car,
+        persona: own.persona,
+        look: own.look,
+        braking: own.motion.braking,
+        reversing: own.motion.reversing,
+        immune: own.immune,
+        frame: cab.rig.body.matrixWorld,
+        morph: own.morph,
+      };
+    }
+    worldView.update({
+      eye: stage.camera.position,
+      lens: { fov: stage.camera.fov, height: stage.height },
+      time: frame.time,
+      dt: 0,
+      own: ownPose,
+      remotes: frame.remotes,
+      traffic: frame.traffic,
+      customers: frame.customers,
+      carrying: frame.carrying,
+      hiddenCustomers: EMPTY_DEV_CUSTOMERS,
+      jumpers: [],
+      parcels: frame.parcels,
+      traps: frame.traps,
+    });
+  }
+
+  private stepDevHistory(delta: number): boolean {
+    const ready = this.ready;
+    const history = this.devHistory;
+    if (!ready || !history || history.count === 0) return false;
+    const steps = Math.trunc(delta);
+    if (steps < 0) {
+      if (history.index <= 0) return false;
+      const target = history.step(steps);
+      if (!target) return false;
+      this.applyDevHistoryFrame(target);
+      return true;
+    }
+    if (steps > 0) {
+      if (!history.atLatest) {
+        const target = history.step(steps);
+        if (!target) return false;
+        this.applyDevHistoryFrame(target);
+        return true;
+      }
+      this.devScrubFrame = undefined;
+      ready.scene.devStepFrames += steps;
+      return true;
+    }
+    return false;
+  }
+
+  private seekDevHistory(index: number): boolean {
+    const history = this.devHistory;
+    if (!history || history.count === 0) return false;
+    const target = history.seek(index);
+    if (!target) return false;
+    this.applyDevHistoryFrame(target);
+    return true;
+  }
+
   private renderFrozen(ready: Ready, realDt: number): void {
     const { scene, cab, beacon, chaosBeacon } = ready;
     const { stage } = scene;
+    const visualTime = this.devScrubFrame?.time ?? this.time;
     scene.applyDevCamera(realDt);
-    scene.cityView.animate(this.time, stage.camera.position);
-    beacon.animate(this.time, stage.camera.position);
-    chaosBeacon.animate(this.time, stage.camera.position);
-    scene.words.update(this.time, stage.camera);
+    scene.cityView.animate(visualTime, stage.camera.position);
+    beacon.animate(visualTime, stage.camera.position);
+    chaosBeacon.animate(visualTime, stage.camera.position);
+    scene.words.update(visualTime, stage.camera);
     scene.focusDevShadow(cab.rig.root.position);
     stage.render();
   }
@@ -1441,21 +1567,18 @@ export class SoloRun {
     cab.rig.root.visible = morphPose.cabVisible;
 
     const placed = feel.placePose(pose, dt);
-    cab.place(
-      placed.pose,
-      placed.dt,
-      {
-        forward,
-        steer: this.lastInput.steer,
-        braking,
-        reversing,
-        airborne: car.airborne,
-        drifting: car.drifting,
-      },
-      worldView.spinAngle(ownEffects, this.time),
-      morphPose.cabVisible ? morphPose.scaleXZ : 1,
-      morphPose.cabVisible ? morphPose.scaleY : 1,
-    );
+    const motion = {
+      forward,
+      steer: this.lastInput.steer,
+      braking,
+      reversing,
+      airborne: car.airborne,
+      drifting: car.drifting,
+    };
+    const spin = worldView.spinAngle(ownEffects, this.time);
+    const scaleXZ = morphPose.cabVisible ? morphPose.scaleXZ : 1;
+    const scaleY = morphPose.cabVisible ? morphPose.scaleY : 1;
+    cab.place(placed.pose, placed.dt, motion, spin, scaleXZ, scaleY);
     if (morphPose.swapped) {
       const z = this.drawnHeight(pose.x, pose.y) + 1.2;
       worldView.particles.burst(pose.x, z, -pose.y, 24, POP, 7, 0.9);
@@ -1481,7 +1604,8 @@ export class SoloRun {
     };
 
     const jumping = boarding.animate(this.time);
-    cab.rig.seat(boarding.riders.seated(SELF, Boolean(session.fare), jumping.hidden));
+    const seated = boarding.riders.seated(SELF, Boolean(session.fare), jumping.hidden);
+    cab.rig.seat(seated);
 
     this.remotePoses.length = 0;
     this.minimapCabs.length = 0;
@@ -1492,6 +1616,7 @@ export class SoloRun {
 
     const customers = session.customerViews();
     const parcels = session.parcelViews();
+    const traps = session.trapViews();
     session.fillTrafficPoses(this.trafficPoses, this.knockedTraffic);
     worldView.update({
       eye: stage.camera.position,
@@ -1506,8 +1631,43 @@ export class SoloRun {
       hiddenCustomers: jumping.hidden,
       jumpers: jumping.figures,
       parcels,
-      traps: session.trapViews(),
+      traps,
     });
+
+    if (import.meta.env.DEV && this.devHistory) {
+      if (!scene.devFrozen) this.lastLiveInput = { ...this.lastInput };
+      this.devScrubFrame = undefined;
+      this.devHistory.push({
+        time: this.time,
+        skyTime: stage.getVisualTime(),
+        own: {
+          pose: { ...placed.pose },
+          motion: { ...motion },
+          spin,
+          scaleXZ,
+          scaleY,
+          cabVisible: morphPose.cabVisible,
+          seated,
+          net: SELF,
+          vx: car.vx,
+          vy: car.vy,
+          tier: cab.tier,
+          effects: [...ownEffects],
+          car: this.setup.loadout.car,
+          persona: this.setup.loadout.persona,
+          look: cab.look,
+          immune: false,
+          morph: { ...morphPose },
+          speedMps: speed,
+        },
+        remotes: cloneCabPoses(this.remotePoses),
+        traffic: cloneTrafficMap(this.trafficPoses),
+        customers: customers.map((c) => ({ ...c })),
+        parcels: parcels.map((p) => ({ ...p })),
+        traps: traps.map((t) => ({ ...t })),
+        carrying: Boolean(session.fare),
+      });
+    }
 
     const smasherRemotes = this.remotePoses.map((bot) =>
       bot.effects.includes("midas") ? { ...bot, midas: true } : bot,

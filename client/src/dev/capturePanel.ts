@@ -1,6 +1,6 @@
 import { audioEngine } from "../audio/audioEngine.ts";
 import { el, setText } from "../ui/dom.ts";
-import type { DevBridge, DevSceneHandle } from "./devBridge.ts";
+import type { DevBridge, DevFrameHistoryInfo, DevSceneHandle } from "./devBridge.ts";
 import {
   FreeCameraRig,
   type CameraInputMode,
@@ -42,7 +42,9 @@ export interface CapturePanelOptions {
 
 export interface CapturePanelActions {
   toggleFreeze(): boolean;
-  stepFrame(): boolean;
+  stepFrame(delta?: number): boolean;
+  seekFrame(index: number): boolean;
+  frameHistory(): DevFrameHistoryInfo | undefined;
   toggleDetach(): boolean;
   toggleInputMode(): CameraInputMode;
   photoFreeze(): boolean;
@@ -58,6 +60,9 @@ export interface CapturePanelActions {
   patchPost(patch: Partial<TrailerPostConfig>): TrailerPostConfig;
   getPost(): TrailerPostConfig;
   setHudHidden(hidden: boolean): void;
+  isAllUiHidden(): boolean;
+  toggleHideUi(): boolean;
+  setAllUiHidden(hidden: boolean): void;
   dispose(): void;
 }
 
@@ -217,6 +222,7 @@ export function capturePanel(
   let livePreview = false;
   let inputMode: CameraInputMode = "camera";
   let hudHidden = false;
+  let allUiHidden = false;
   let showGuides = false;
   let photoResolution: PhotoResolution = "1080p";
   let videoResolution: VideoResolution = "1080p";
@@ -236,31 +242,59 @@ export function capturePanel(
 
   const barStateEl = el("span", { class: "dev-director-bar__state" });
   const barFreezeBtn = el("button", { type: "button", class: "dev-btn" }, "Freeze");
+  const barStepBackBtn = el(
+    "button",
+    { type: "button", class: "dev-btn", title: "Step Back 1 Frame ([)" },
+    "-1f",
+  );
+  const barStepFwdBtn = el(
+    "button",
+    { type: "button", class: "dev-btn", title: "Step Forward 1 Frame (])" },
+    "+1f",
+  );
   const barInputBtn = el("button", { type: "button", class: "dev-btn" }, "Drive");
   const barSnapBtn = el("button", { type: "button", class: "dev-btn" }, "Snap");
   const barRecBtn = el("button", { type: "button", class: "dev-btn" }, "REC");
+  const barHideUiBtn = el(
+    "button",
+    { type: "button", class: "dev-btn", title: "Hide All UI (Alt+H, ` to restore)" },
+    "Hide UI",
+  );
   const barAttachBtn = el("button", { type: "button", class: "dev-btn" }, "Attach");
   const directorBar = el(
     "div",
     { class: "dev-director-bar", hidden: true, role: "region", "aria-label": "Director controls" },
     barStateEl,
     barFreezeBtn,
+    barStepBackBtn,
+    barStepFwdBtn,
     barInputBtn,
     barSnapBtn,
     barRecBtn,
+    barHideUiBtn,
     barAttachBtn,
   );
 
   // --- Panel controls: Section 1 (Director Time & Camera) ---
   const freezeBtn = el(
     "button",
-    { type: "button", class: "dev-btn", "aria-pressed": "false", title: "Freeze Game (Alt+6)" },
+    {
+      type: "button",
+      class: "dev-btn",
+      "aria-pressed": "false",
+      title: "Freeze / Pause Game (CapsLock or Alt+6)",
+    },
     "Freeze Game ",
-    el("kbd", { class: "dev-kbd" }, "Alt+6"),
+    el("kbd", { class: "dev-kbd" }, "CapsLock"),
   );
-  const stepBtn = el(
+  const stepBackBtn = el(
     "button",
-    { type: "button", class: "dev-btn", title: "Advance 1 simulation frame while frozen" },
+    { type: "button", class: "dev-btn", title: "Step Back 1 Frame ([ or ,)" },
+    "-1 Frame",
+  );
+  const stepFwdBtn = el(
+    "button",
+    { type: "button", class: "dev-btn", title: "Step Forward 1 Frame (] or .)" },
     "+1 Frame",
   );
   const detachBtn = el(
@@ -288,6 +322,46 @@ export function capturePanel(
     "Detach & Play",
   );
   const snapBehindBtn = el("button", { type: "button", class: "dev-btn" }, "Snap to Cab");
+  const hideUiBtn = el(
+    "button",
+    {
+      type: "button",
+      class: "dev-btn",
+      "aria-pressed": "false",
+      title: "Hide all UI including HUD and Dev Panel (Alt+H, press ` to restore)",
+    },
+    "Hide UI ",
+    el("kbd", { class: "dev-kbd" }, "Alt+H"),
+  );
+  const scrubBack5Btn = el("button", { type: "button", class: "dev-btn" }, "-5f");
+  const scrubBack1Btn = el("button", { type: "button", class: "dev-btn" }, "-1f");
+  const scrubRange = el("input", {
+    type: "range",
+    class: "dev-scrubber__range",
+    min: "0",
+    max: "0",
+    step: "1",
+    value: "0",
+    "aria-label": "Frame history scrubber",
+  });
+  const scrubFwd1Btn = el("button", { type: "button", class: "dev-btn" }, "+1f");
+  const scrubFwd5Btn = el("button", { type: "button", class: "dev-btn" }, "+5f");
+  const scrubCountEl = el("span", {}, "0 / 0");
+  const scrubTimeEl = el("span", {}, "LIVE");
+  const scrubberBox = el(
+    "div",
+    { class: "dev-scrubber", hidden: true },
+    el(
+      "div",
+      { class: "dev-scrubber__row" },
+      scrubBack5Btn,
+      scrubBack1Btn,
+      scrubRange,
+      scrubFwd1Btn,
+      scrubFwd5Btn,
+    ),
+    el("div", { class: "dev-scrubber__info" }, scrubCountEl, scrubTimeEl),
+  );
   const directorHint = el("p", { class: "dev-hint" });
 
   // --- Section 2 (Camera Rig) ---
@@ -560,8 +634,10 @@ export function capturePanel(
   const syncHudClass = (): void => {
     if (typeof document !== "undefined" && document.documentElement?.classList) {
       document.documentElement.classList.toggle("dev-hide-hud", hudHidden);
+      document.documentElement.classList.toggle("dev-hide-all-ui", allUiHidden);
     }
     hideHudCheck.checked = hudHidden;
+    hideUiBtn.setAttribute("aria-pressed", String(allUiHidden));
   };
 
   const unmountPreview = (): void => {
@@ -714,10 +790,31 @@ export function capturePanel(
     freezeBtn.dataset.active = frozen ? "true" : "false";
     freezeBtn.replaceChildren(
       frozen ? "Resume Game " : "Freeze Game ",
-      el("kbd", { class: "dev-kbd" }, "Alt+6"),
+      el("kbd", { class: "dev-kbd" }, "CapsLock"),
     );
 
-    stepBtn.disabled = !hasDirector || !frozen;
+    const historyInfo = hasDirector ? dir?.frameHistory?.() : undefined;
+    const canStepBack = Boolean(hasDirector && frozen && historyInfo && historyInfo.index > 0);
+    stepBackBtn.disabled = !canStepBack;
+    stepFwdBtn.disabled = !hasDirector || !frozen;
+
+    scrubberBox.hidden = !(hasDirector && frozen && historyInfo && historyInfo.count > 0);
+    if (historyInfo && historyInfo.count > 0) {
+      scrubRange.min = "0";
+      scrubRange.max = String(historyInfo.count - 1);
+      if (document.activeElement !== scrubRange) scrubRange.value = String(historyInfo.index);
+      scrubBack5Btn.disabled = historyInfo.index <= 0;
+      scrubBack1Btn.disabled = historyInfo.index <= 0;
+      scrubFwd1Btn.disabled = false;
+      scrubFwd5Btn.disabled = false;
+      setText(scrubCountEl, `${historyInfo.index + 1} / ${historyInfo.count}`);
+      setText(
+        scrubTimeEl,
+        historyInfo.index >= historyInfo.count - 1
+          ? "HEAD"
+          : `${historyInfo.offsetSeconds.toFixed(2)}s`,
+      );
+    }
 
     detachBtn.disabled = !hasDirector;
     detachBtn.setAttribute("aria-pressed", String(detached));
@@ -739,6 +836,7 @@ export function capturePanel(
       );
     }
     snapBehindBtn.disabled = !hasDirector || !detached || !handle?.cab?.();
+    hideUiBtn.setAttribute("aria-pressed", String(allUiHidden));
 
     if (!hasScene) {
       setText(directorHint, "No active 3D scene yet.");
@@ -832,10 +930,14 @@ export function capturePanel(
       barStateEl.dataset.rec = recording ? "true" : "false";
       setText(barFreezeBtn, frozen ? "Play" : "Freeze");
       barFreezeBtn.hidden = !hasDirector;
+      barStepBackBtn.hidden = !(hasDirector && frozen);
+      barStepBackBtn.disabled = !canStepBack;
+      barStepFwdBtn.hidden = !(hasDirector && frozen);
       barInputBtn.hidden = !(hasDirector && detached && !frozen);
       setText(barInputBtn, inputMode === "drive" ? "Fly Cam" : "Drive Cab");
       barRecBtn.dataset.rec = recording ? "true" : "false";
       setText(barRecBtn, recording ? "Stop" : "REC");
+      barHideUiBtn.setAttribute("aria-pressed", String(allUiHidden));
       barAttachBtn.hidden = !detached;
     }
 
@@ -879,15 +981,36 @@ export function capturePanel(
     return setFrozen(!dir.frozen);
   };
 
-  const stepFrame = (): boolean => {
+  const stepFrame = (delta = 1): boolean => {
     const dir = bridge.director();
     if (!dir) {
       onToast("Step frame requires an active city scene.", false);
       return false;
     }
-    dir.stepFrame();
+    const moved = dir.stepFrame(delta);
     refresh();
-    return true;
+    return moved;
+  };
+
+  const seekFrame = (index: number): boolean => {
+    const dir = bridge.director();
+    if (!dir) return false;
+    const moved = dir.seekFrame(index);
+    refresh();
+    return moved;
+  };
+
+  const setAllUiHidden = (hidden: boolean): void => {
+    if (allUiHidden === hidden) return;
+    allUiHidden = hidden;
+    syncHudClass();
+    refresh();
+    if (!hidden) onToast("UI visible", true);
+  };
+
+  const toggleHideUi = (): boolean => {
+    setAllUiHidden(!allUiHidden);
+    return allUiHidden;
   };
 
   const setDetached = (on: boolean): boolean => {
@@ -1146,7 +1269,15 @@ export function capturePanel(
 
   // --- Wire UI events ---
   freezeBtn.addEventListener("click", () => toggleFreeze());
-  stepBtn.addEventListener("click", () => stepFrame());
+  stepBackBtn.addEventListener("click", () => stepFrame(-1));
+  stepFwdBtn.addEventListener("click", () => stepFrame(1));
+  scrubBack5Btn.addEventListener("click", () => stepFrame(-5));
+  scrubBack1Btn.addEventListener("click", () => stepFrame(-1));
+  scrubFwd1Btn.addEventListener("click", () => stepFrame(1));
+  scrubFwd5Btn.addEventListener("click", () => stepFrame(5));
+  scrubRange.addEventListener("input", () => {
+    seekFrame(Number(scrubRange.value));
+  });
   detachBtn.addEventListener("click", () => toggleDetach());
   photoFreezeBtn.addEventListener("click", () => photoFreeze());
   detachPlayBtn.addEventListener("click", () => detachAndStart());
@@ -1156,11 +1287,15 @@ export function capturePanel(
     rig.snapBehindCab(cab);
     onToast("Snapped camera behind cab", true);
   });
+  hideUiBtn.addEventListener("click", () => toggleHideUi());
 
   barFreezeBtn.addEventListener("click", () => toggleFreeze());
+  barStepBackBtn.addEventListener("click", () => stepFrame(-1));
+  barStepFwdBtn.addEventListener("click", () => stepFrame(1));
   barInputBtn.addEventListener("click", () => toggleInputMode());
   barSnapBtn.addEventListener("click", () => void takeScreenshot());
   barRecBtn.addEventListener("click", () => void toggleVideo());
+  barHideUiBtn.addEventListener("click", () => toggleHideUi());
   barAttachBtn.addEventListener("click", () => {
     const dir = bridge.director();
     if (dir?.detached) setDetached(false);
@@ -1343,8 +1478,9 @@ export function capturePanel(
       "section",
       { class: "dev-section" },
       el("h3", {}, "Director · Freeze & Camera"),
-      el("div", { class: "dev-actions" }, freezeBtn, stepBtn, detachBtn),
-      el("div", { class: "dev-actions" }, photoFreezeBtn, detachPlayBtn, snapBehindBtn),
+      el("div", { class: "dev-actions" }, freezeBtn, stepBackBtn, stepFwdBtn, detachBtn),
+      el("div", { class: "dev-actions" }, photoFreezeBtn, detachPlayBtn, snapBehindBtn, hideUiBtn),
+      scrubberBox,
       directorHint,
     ),
     el(
@@ -1464,6 +1600,8 @@ export function capturePanel(
     actions: {
       toggleFreeze,
       stepFrame,
+      seekFrame,
+      frameHistory: () => bridge.director()?.frameHistory?.(),
       toggleDetach,
       toggleInputMode,
       photoFreeze,
@@ -1479,6 +1617,9 @@ export function capturePanel(
         hudHidden = hidden;
         syncHudClass();
       },
+      isAllUiHidden: () => allUiHidden,
+      toggleHideUi,
+      setAllUiHidden,
       dispose: () => {
         clearInterval(refreshTimer);
         offChange();
@@ -1489,6 +1630,7 @@ export function capturePanel(
         previewProcessor?.dispose();
         unmountPreview();
         hudHidden = false;
+        allUiHidden = false;
         syncHudClass();
       },
     },

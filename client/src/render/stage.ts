@@ -476,6 +476,14 @@ export class Stage {
     this.scene.fog = new Fog(fog, fogNear, fogFar);
   }
 
+  getVisualTime(): number {
+    return this.frozenTime ?? performance.now() / 1000;
+  }
+
+  setFrozenTimeAt(seconds: number): void {
+    this.frozenTime = seconds;
+  }
+
   setTimeFrozen(frozen: boolean): void {
     if (frozen) {
       if (this.frozenTime === undefined) this.frozenTime = performance.now() / 1000;

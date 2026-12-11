@@ -194,6 +194,13 @@ import { WorldPopups } from "../ui/popups.ts";
 import { QuickChatWheel } from "../ui/quickChatWheel.ts";
 import type { PodiumEmoteControls, ResultsExtras } from "../ui/resultsCard.ts";
 import { TouchControls } from "../ui/touchControls.ts";
+import {
+  FrameHistory,
+  cloneCabPoses,
+  cloneTrafficMap,
+  extrapolateVisualFrame,
+  type DevVisualFrame,
+} from "../dev/frameHistory.ts";
 import { Boarding } from "./boarding.ts";
 import { hailTarget } from "./chatter.ts";
 import { CabFeel, nearestGrazedVehicle, type BoostCues } from "./cabFeel.ts";
@@ -258,6 +265,7 @@ export interface MatchSetup {
 
 const firstDrive = new FirstDrive();
 const PUBLIC_PLACE = "London";
+const EMPTY_DEV_CUSTOMERS: ReadonlySet<number> = new Set();
 
 export class Match {
   private readonly touchPad = new TouchPad({ layout: loadTouchLayout(), enabled: isTouchMode });
@@ -353,6 +361,11 @@ export class Match {
   private snapshotAt = 0;
   private countdownDone = false;
   private lastInput: DriveInput = IDLE_INPUT;
+  private lastLiveInput: DriveInput = IDLE_INPUT;
+  private readonly devHistory = import.meta.env.DEV
+    ? new FrameHistory<DevVisualFrame>()
+    : undefined;
+  private devScrubFrame: DevVisualFrame | undefined;
   private accumulator = 0;
   private lastFrame = 0;
   private frame = 0;
@@ -483,6 +496,17 @@ export class Match {
     void preloadPodiumSet();
     if (import.meta.env.DEV) {
       scene.devCab = () => {
+        const scrubbed = this.devScrubFrame?.own;
+        if (scrubbed) {
+          return {
+            x: scrubbed.pose.x,
+            y: scrubbed.pose.y,
+            z: scrubbed.pose.z,
+            heading: scrubbed.pose.heading,
+            speedMps: scrubbed.speedMps,
+            car: scrubbed.car,
+          };
+        }
         if (!this.city || !this.world) return undefined;
         const pose = this.ownPose(this.city, this.world);
         const state = this.predictor?.state;
@@ -525,6 +549,26 @@ export class Match {
       };
       scene.canDevStartShift = () =>
         Boolean(this.predictor && !this.snapshot?.self.onShift && !this.setup.party);
+      scene.onDevFreezeChange = (frozen) => {
+        if (!frozen) {
+          this.devScrubFrame = undefined;
+          this.devHistory?.trimWhere((frame) => Boolean(frame.extrapolated));
+          if (this.snapshot && this.ownCab && this.snapshot.self.tier !== this.ownCab.tier) {
+            this.ownCab.rebuild(this.snapshot.self.tier);
+          }
+        }
+      };
+      scene.onDevStepFrame = (delta) => this.stepDevHistory(delta);
+      scene.onDevSeekFrame = (index) => this.seekDevHistory(index);
+      scene.devFrameHistory = () => {
+        const history = this.devHistory;
+        if (!history || history.count === 0) return undefined;
+        return {
+          index: history.index,
+          count: history.count,
+          offsetSeconds: (history.index - (history.count - 1)) * TICK_DT,
+        };
+      };
     }
     const markerEffects = {
       vfx: quality.vfx,
@@ -984,15 +1028,18 @@ export class Match {
     );
     this.remotes = frame.remotes;
     this.snapshot = snapshot;
-    if (snapshot.self.onShift && (this.scene?.camera.framingCar || this.podium)) {
-      this.releaseShiftShot();
-    }
-    this.coinRun?.snapshot(snapshot.coins, this.time);
-    const began = this.show?.shift(snapshot.self.onShift, this.time);
-    if (began === "first") this.announceEvents();
-    if (snapshot.self.onShift) this.joinShiftMusic(now, snapshot.tick);
-    if (this.ownCab && snapshot.self.tier !== this.ownCab.tier) {
-      this.ownCab.rebuild(snapshot.self.tier);
+    const devFrozen = import.meta.env.DEV && Boolean(this.scene?.devFrozen);
+    if (!devFrozen) {
+      if (snapshot.self.onShift && (this.scene?.camera.framingCar || this.podium)) {
+        this.releaseShiftShot();
+      }
+      this.coinRun?.snapshot(snapshot.coins, this.time);
+      const began = this.show?.shift(snapshot.self.onShift, this.time);
+      if (began === "first") this.announceEvents();
+      if (snapshot.self.onShift) this.joinShiftMusic(now, snapshot.tick);
+      if (this.ownCab && snapshot.self.tier !== this.ownCab.tier) {
+        this.ownCab.rebuild(snapshot.self.tier);
+      }
     }
   }
 
@@ -2423,16 +2470,113 @@ export class Match {
     this.render(now, dt, devTickStart, realDt);
   }
 
+  private applyDevHistoryFrame(frame: DevVisualFrame): void {
+    const { scene, ownCab } = this;
+    if (!scene || !ownCab) return;
+    const { stage, worldView } = scene;
+    this.devScrubFrame = frame;
+    stage.setFrozenTimeAt(frame.skyTime);
+    let ownPose: CabPose | undefined;
+    if (frame.own) {
+      const own = frame.own;
+      ownCab.rig.root.visible = own.cabVisible;
+      ownCab.rig.seat(own.seated);
+      ownCab.place(own.pose, 0, own.motion, own.spin, own.scaleXZ, own.scaleY);
+      ownPose = {
+        ...own.pose,
+        net: own.net,
+        vx: own.vx,
+        vy: own.vy,
+        tier: own.tier,
+        effects: own.effects,
+        car: own.car,
+        persona: own.persona,
+        look: own.look,
+        braking: own.motion.braking,
+        reversing: own.motion.reversing,
+        immune: own.immune,
+        frame: ownCab.rig.body.matrixWorld,
+        morph: own.morph,
+      };
+    }
+    worldView.update({
+      eye: stage.camera.position,
+      lens: { fov: stage.camera.fov, height: stage.height },
+      time: frame.time,
+      dt: 0,
+      own: ownPose,
+      remotes: frame.remotes,
+      traffic: frame.traffic,
+      customers: frame.customers,
+      carrying: frame.carrying,
+      hiddenCustomers: EMPTY_DEV_CUSTOMERS,
+      jumpers: [],
+      parcels: frame.parcels,
+      traps: frame.traps,
+    });
+  }
+
+  private stepDevHistory(delta: number): boolean {
+    const history = this.devHistory;
+    if (!history || history.count === 0) return false;
+    const steps = Math.trunc(delta);
+    if (steps < 0) {
+      if (history.index <= 0) return false;
+      const target = history.step(steps);
+      if (!target) return false;
+      this.applyDevHistoryFrame(target);
+      return true;
+    }
+    if (steps > 0) {
+      if (!history.atLatest) {
+        const target = history.step(steps);
+        if (!target) return false;
+        this.applyDevHistoryFrame(target);
+        return true;
+      }
+      if (!this.world || !this.spec) return false;
+      let current = history.current();
+      if (!current) return false;
+      for (let i = 0; i < steps; i += 1) {
+        const prev = history.previous();
+        const next = extrapolateVisualFrame(
+          current,
+          prev,
+          TICK_DT,
+          this.world,
+          this.spec,
+          this.mood,
+          this.lastLiveInput,
+        );
+        history.push(next);
+        current = next;
+      }
+      this.applyDevHistoryFrame(current);
+      return true;
+    }
+    return false;
+  }
+
+  private seekDevHistory(index: number): boolean {
+    const history = this.devHistory;
+    if (!history || history.count === 0) return false;
+    const target = history.seek(index);
+    if (!target) return false;
+    this.applyDevHistoryFrame(target);
+    return true;
+  }
+
   private renderFrozen(realDt: number): void {
     const { scene, ownCab } = this;
     if (!scene) return;
     const { stage } = scene;
+    const visualTime = this.devScrubFrame?.time ?? this.time;
     scene.applyDevCamera(realDt);
-    scene.cityView.animate(this.time, stage.camera.position);
-    this.beacon?.animate(this.time, stage.camera.position);
-    this.surgeBeacon?.animate(this.time, stage.camera.position);
-    this.chaosBeacon?.animate(this.time, stage.camera.position);
-    scene.words.update(this.time, stage.camera);
+    scene.cityView.animate(visualTime, stage.camera.position);
+    this.beacon?.animate(visualTime, stage.camera.position);
+    this.surgeBeacon?.animate(visualTime, stage.camera.position);
+    this.chaosBeacon?.animate(visualTime, stage.camera.position);
+    scene.words.update(visualTime, stage.camera);
     scene.focusDevShadow(ownCab?.rig.root.position);
     stage.render();
   }
@@ -2585,21 +2729,18 @@ export class Match {
     const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
     const reversing = this.lastInput.throttle < 0 && forward < -0.5;
     const placed = feel.placePose(pose, dt);
-    ownCab.place(
-      placed.pose,
-      placed.dt,
-      {
-        forward,
-        steer: this.lastInput.steer,
-        braking,
-        reversing,
-        airborne: state?.airborne ?? false,
-        drifting: state?.drifting ?? false,
-      },
-      worldView.spinAngle(ownEffects, this.time),
-      morph?.cabVisible ? morph.scaleXZ : 1,
-      morph?.cabVisible ? morph.scaleY : 1,
-    );
+    const motion = {
+      forward,
+      steer: this.lastInput.steer,
+      braking,
+      reversing,
+      airborne: state?.airborne ?? false,
+      drifting: state?.drifting ?? false,
+    };
+    const spin = worldView.spinAngle(ownEffects, this.time);
+    const scaleXZ = morph?.cabVisible ? morph.scaleXZ : 1;
+    const scaleY = morph?.cabVisible ? morph.scaleY : 1;
+    ownCab.place(placed.pose, placed.dt, motion, spin, scaleXZ, scaleY);
     if (morph?.swapped) {
       this.burstAtCab(this.selfNet, POP, 24);
       this.scene?.camera.kick(0.22, 0.35);
@@ -2624,7 +2765,12 @@ export class Match {
         }
       : undefined;
     const jumping = boarding.animate(this.time);
-    ownRig.seat(boarding.riders.seated(this.selfNet, Boolean(snapshot?.self.fare), jumping.hidden));
+    const seated = boarding.riders.seated(
+      this.selfNet,
+      Boolean(snapshot?.self.fare),
+      jumping.hidden,
+    );
+    ownRig.seat(seated);
     this.remotePoses.length = 0;
     for (const cab of remotes.values()) {
       this.remotePoses.push({
@@ -2633,6 +2779,9 @@ export class Match {
         passengers: boarding.riders.seated(cab.net, cab.hasFare, jumping.hidden),
       });
     }
+    const customers = snapshot?.customers ?? [];
+    const parcels = snapshot?.parcels ?? [];
+    const traps = snapshot?.traps ?? [];
     worldView.update({
       eye: stage.camera.position,
       lens: { fov: stage.camera.fov, height: stage.height },
@@ -2641,13 +2790,52 @@ export class Match {
       own,
       remotes: this.remotePoses,
       traffic,
-      customers: snapshot?.customers ?? [],
+      customers,
       carrying: Boolean(snapshot?.self.fare),
       hiddenCustomers: jumping.hidden,
       jumpers: jumping.figures,
-      parcels: snapshot?.parcels ?? [],
-      traps: snapshot?.traps,
+      parcels,
+      traps,
     });
+
+    if (import.meta.env.DEV && this.devHistory) {
+      if (!scene.devFrozen) this.lastLiveInput = { ...this.lastInput };
+      this.devScrubFrame = undefined;
+      this.devHistory.push({
+        time: this.time,
+        skyTime: stage.getVisualTime(),
+        own:
+          own && state
+            ? {
+                pose: { ...placed.pose },
+                motion: { ...motion },
+                spin,
+                scaleXZ,
+                scaleY,
+                cabVisible: ownRig.root.visible,
+                seated,
+                net: this.selfNet,
+                vx: state.vx,
+                vy: state.vy,
+                tier: ownCab.tier,
+                effects: [...ownEffects],
+                car: this.loadout.car,
+                persona: this.loadout.persona,
+                look: ownCab.look,
+                immune: own.immune ?? false,
+                morph: morph ? { ...morph } : undefined,
+                speedMps: speedOf(state),
+                carState: { ...state },
+              }
+            : undefined,
+        remotes: cloneCabPoses(this.remotePoses),
+        traffic: cloneTrafficMap(traffic),
+        customers: customers.map((c) => ({ ...c })),
+        parcels: parcels.map((p) => ({ ...p })),
+        traps: traps.map((t) => ({ ...t })),
+        carrying: Boolean(snapshot?.self.fare),
+      });
+    }
     const smasherRemotes = [...remotes.values()].map((cab) =>
       cab.effects.includes("midas") ? { ...cab, midas: true } : cab,
     );

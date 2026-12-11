@@ -48,6 +48,7 @@ import { LoadingScreen, WARM_PROGRESS } from "../ui/loadingScreen.ts";
 import type { MenuSettings } from "../game/menuContext.ts";
 import { SchoolHud } from "../ui/schoolHud.ts";
 import { TouchControls } from "../ui/touchControls.ts";
+import { FrameHistory, type DevVisualFrame } from "../dev/frameHistory.ts";
 import { Boarding } from "./boarding.ts";
 import { CabFeel } from "./cabFeel.ts";
 import { Chatter } from "./chatter.ts";
@@ -64,6 +65,7 @@ const SELF = 0;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
 const NO_TRAFFIC = new Map();
+const EMPTY_DEV_CUSTOMERS: ReadonlySet<number> = new Set();
 
 export interface SchoolCab {
   spec: CarSpec;
@@ -115,6 +117,11 @@ export class SchoolRun {
   private boostTint: BoostTint | undefined;
   private results: LessonResultsView | undefined;
   private input: DriveInput = IDLE_INPUT;
+  private lastLiveInput: DriveInput = IDLE_INPUT;
+  private readonly devHistory = import.meta.env.DEV
+    ? new FrameHistory<DevVisualFrame>()
+    : undefined;
+  private devScrubFrame: DevVisualFrame | undefined;
   private countdownShown: number | null | undefined;
   private playing = false;
   private frame = 0;
@@ -156,6 +163,17 @@ export class SchoolRun {
     const scene = new LevelScene(level, world, this.setup.kit);
     if (import.meta.env.DEV) {
       scene.devCab = () => {
+        const scrubbed = this.devScrubFrame?.own;
+        if (scrubbed) {
+          return {
+            x: scrubbed.pose.x,
+            y: scrubbed.pose.y,
+            z: scrubbed.pose.z,
+            heading: scrubbed.pose.heading,
+            speedMps: scrubbed.speedMps,
+            car: scrubbed.car,
+          };
+        }
         const car = this.session?.car;
         if (!car) return undefined;
         return {
@@ -169,6 +187,23 @@ export class SchoolRun {
       };
       scene.onDevStartGame = () => {
         this.hud?.modal.close();
+      };
+      scene.onDevFreezeChange = (frozen) => {
+        if (!frozen) {
+          this.devScrubFrame = undefined;
+          this.devHistory?.seek(Math.max(0, (this.devHistory.count || 1) - 1));
+        }
+      };
+      scene.onDevStepFrame = (delta) => this.stepDevHistory(delta);
+      scene.onDevSeekFrame = (index) => this.seekDevHistory(index);
+      scene.devFrameHistory = () => {
+        const history = this.devHistory;
+        if (!history || history.count === 0) return undefined;
+        return {
+          index: history.index,
+          count: history.count,
+          offsetSeconds: (history.index - (history.count - 1)) * TICK_DT,
+        };
       };
     }
     const seated = { persona: parsedPersona(this.setup.loadout.persona), kit: this.setup.kit };
@@ -329,6 +364,9 @@ export class SchoolRun {
     this.results = undefined;
     this.ready?.touch.setPauseShown(true);
     this.input = IDLE_INPUT;
+    this.lastLiveInput = IDLE_INPUT;
+    this.devHistory?.clear();
+    this.devScrubFrame = undefined;
     this.countdownShown = undefined;
     this.setPlaying(false);
     this.cast = this.session ? lessonPeople(this.session.run) : NOBODY;
@@ -518,7 +556,7 @@ export class SchoolRun {
     session.paused = hud.modal.open;
     music.setPaused(session.paused || devFrozen);
     if (session.paused) this.input = IDLE_INPUT;
-    session.frame(dt, () => (this.input = this.sampler.sample()));
+    session.frame(dt, () => (this.input = stepping ? this.lastLiveInput : this.sampler.sample()));
     this.showCountdown(session.countdown);
     this.setPlaying(session.started && !session.run.done && !session.paused && !devFrozen);
     hud.update(
@@ -528,12 +566,95 @@ export class SchoolRun {
     this.render(session, dt, realDt);
   };
 
+  private applyDevHistoryFrame(frame: DevVisualFrame): void {
+    const ready = this.ready;
+    if (!ready) return;
+    const { scene, cab } = ready;
+    const { stage, worldView } = scene;
+    this.devScrubFrame = frame;
+    stage.setFrozenTimeAt(frame.skyTime);
+    let ownPose: CabPose | undefined;
+    if (frame.own) {
+      const own = frame.own;
+      cab.rig.root.visible = own.cabVisible;
+      cab.rig.seat(own.seated);
+      cab.place(own.pose, 0, own.motion, own.spin, own.scaleXZ, own.scaleY);
+      ownPose = {
+        ...own.pose,
+        net: own.net,
+        vx: own.vx,
+        vy: own.vy,
+        tier: own.tier,
+        effects: own.effects,
+        car: own.car,
+        persona: own.persona,
+        look: own.look,
+        braking: own.motion.braking,
+        reversing: own.motion.reversing,
+        immune: own.immune,
+        frame: cab.rig.body.matrixWorld,
+        morph: own.morph,
+      };
+    }
+    worldView.update({
+      eye: stage.camera.position,
+      lens: { fov: stage.camera.fov, height: stage.height },
+      time: frame.time,
+      dt: 0,
+      own: ownPose,
+      remotes: frame.remotes,
+      traffic: frame.traffic,
+      customers: frame.customers,
+      carrying: frame.carrying,
+      hiddenCustomers: EMPTY_DEV_CUSTOMERS,
+      jumpers: [],
+      parcels: frame.parcels,
+      traps: frame.traps,
+    });
+  }
+
+  private stepDevHistory(delta: number): boolean {
+    const ready = this.ready;
+    const history = this.devHistory;
+    if (!ready || !history || history.count === 0) return false;
+    const steps = Math.trunc(delta);
+    if (steps < 0) {
+      if (history.index <= 0) return false;
+      const target = history.step(steps);
+      if (!target) return false;
+      this.applyDevHistoryFrame(target);
+      return true;
+    }
+    if (steps > 0) {
+      if (!history.atLatest) {
+        const target = history.step(steps);
+        if (!target) return false;
+        this.applyDevHistoryFrame(target);
+        return true;
+      }
+      this.devScrubFrame = undefined;
+      ready.scene.devStepFrames += steps;
+      return true;
+    }
+    return false;
+  }
+
+  private seekDevHistory(index: number): boolean {
+    const history = this.devHistory;
+    if (!history || history.count === 0) return false;
+    const target = history.seek(index);
+    if (!target) return false;
+    this.applyDevHistoryFrame(target);
+    return true;
+  }
+
   private renderFrozen(ready: Ready, realDt: number): void {
     const { scene, cab } = ready;
     const { stage } = scene;
+    const visualTime = this.devScrubFrame?.time ?? this.time;
     scene.applyDevCamera(realDt);
-    scene.cityView.animate(this.time, stage.camera.position);
-    scene.words.update(this.time, stage.camera);
+    scene.cityView.animate(visualTime, stage.camera.position);
+    scene.words.update(visualTime, stage.camera);
     scene.focusDevShadow(cab.rig.root.position);
     stage.render();
   }
@@ -613,14 +734,15 @@ export class SchoolRun {
     const braking = input.handbrake || (input.throttle < 0 && forward > 0.5);
     const reversing = input.throttle < 0 && forward < -0.5;
     const placed = feel.placePose(pose, dt);
-    cab.place(placed.pose, placed.dt, {
+    const motion = {
       forward,
       steer: input.steer,
       braking,
       reversing,
       airborne: car.airborne,
       drifting: car.drifting,
-    });
+    };
+    cab.place(placed.pose, placed.dt, motion);
     const own: CabPose = {
       ...pose,
       net: SELF,
@@ -638,7 +760,9 @@ export class SchoolRun {
     const { waiting, riding } = this.cast;
     const carrying = riding !== undefined;
     const jumping = boarding.animate(this.time);
-    cab.rig.seat(boarding.riders.seated(SELF, carrying, jumping.hidden));
+    const seated = boarding.riders.seated(SELF, carrying, jumping.hidden);
+    cab.rig.seat(seated);
+    const customers = waiting ? [waiting] : [];
     worldView.update({
       eye: stage.camera.position,
       time: this.time,
@@ -646,12 +770,46 @@ export class SchoolRun {
       own,
       remotes: [],
       traffic: NO_TRAFFIC,
-      customers: waiting ? [waiting] : [],
+      customers,
       carrying,
       hiddenCustomers: jumping.hidden,
       jumpers: jumping.figures,
       parcels: [],
     });
+
+    if (import.meta.env.DEV && this.devHistory) {
+      if (!scene.devFrozen) this.lastLiveInput = { ...input };
+      this.devScrubFrame = undefined;
+      this.devHistory.push({
+        time: this.time,
+        skyTime: stage.getVisualTime(),
+        own: {
+          pose: { ...placed.pose },
+          motion: { ...motion },
+          spin: 0,
+          scaleXZ: 1,
+          scaleY: 1,
+          cabVisible: true,
+          seated,
+          net: SELF,
+          vx: car.vx,
+          vy: car.vy,
+          tier: cab.tier,
+          effects: [],
+          car: this.setup.loadout.car,
+          persona: this.setup.loadout.persona,
+          look: cab.look,
+          immune: false,
+          speedMps: speed,
+        },
+        remotes: [],
+        traffic: new Map(),
+        customers: customers.map((c) => ({ ...c })),
+        parcels: [],
+        traps: [],
+        carrying,
+      });
+    }
     const smashers = smashersFrom(
       { ...own, z: car.z },
       [],
