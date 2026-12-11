@@ -70,14 +70,12 @@ export function resultsBalance(
     firstShiftBonus?: number;
     coinBoostBonus?: number;
   },
-  stampCoins: number,
 ): number {
   return (
     start +
     shiftPayoutLines(shift.walletEarned, shift.payout, {
       firstShiftBonus: shift.firstShiftBonus,
       coinBoostBonus: shift.coinBoostBonus,
-    }).total +
-    stampCoins
+    }).total
   );
 }

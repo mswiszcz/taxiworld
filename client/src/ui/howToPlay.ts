@@ -84,12 +84,6 @@ export function howToPlay(tier?: GarageTier): HTMLElement {
       }),
     ),
     section(
-      "Passport",
-      "Deliver to a landmark to stamp it in your passport. A Speedy drop-off makes the stamp gold.",
-      "A white postmark badge above a customer means they are going somewhere you have not stamped yet.",
-      "Stamps pay Cab Coins once. See your passport on the main menu.",
-    ),
-    section(
       "Pick up",
       `Come to a stop within ${PICKUP_RADIUS} m of the customer, wheels on the ground, and they hop in.`,
     ),

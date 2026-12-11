@@ -1,7 +1,6 @@
 import type { ChallengeRepository } from "../db/challenges.ts";
 import type { HotShiftRepository } from "../db/hotShift.ts";
 import type { LoadoutRepository } from "../db/loadouts.ts";
-import type { PassportRepository } from "../db/passport.ts";
 import type { ProgressionRepository } from "../db/progression.ts";
 import type { RushPassRepository } from "../db/rushPass.ts";
 import type { SchoolRepository } from "../db/school.ts";
@@ -16,7 +15,6 @@ export interface GuestHandoverRepositories {
   users: UserRepository;
   wallet: WalletRepository;
   challenges: ChallengeRepository;
-  passport: PassportRepository;
   school: SchoolRepository;
   loadouts: LoadoutRepository;
   wheel?: WheelRepository;
@@ -33,7 +31,6 @@ export async function handOverGuest(
     wallet,
     challenges,
     school,
-    passport,
     loadouts,
     wheel,
     progression,
@@ -48,7 +45,6 @@ export async function handOverGuest(
   await lockOwner(client, userId);
   await wallet.transferOwner(client, guestId, userId);
   await challenges.transferOwner(client, guestId, userId);
-  await passport.transferOwner(client, guestId, userId);
   await school.transferOwner(client, guestId, userId);
   await loadouts.transferOwner(client, guestId, userId);
   if (wheel) await wheel.transferOwner(client, guestId, userId);

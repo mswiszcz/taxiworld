@@ -13,17 +13,13 @@ describe("emblemFor", () => {
     expect(emblemFor("hologram" as PassengerKind)).toBeUndefined();
   });
 
-  it("never returns stamp for a passenger", () => {
-    expect(PASSENGER_KINDS.map((kind) => emblemFor(kind))).not.toContain("stamp");
-  });
-
   it.each(PASSENGER_EMBLEM_KINDS)("returns %s for itself", (kind) => {
     expect(emblemFor(kind)).toBe(kind);
   });
 });
 
 describe("EMBLEM_KINDS", () => {
-  it("lists passengers then the stamp badge", () => {
-    expect(EMBLEM_KINDS).toEqual([...PASSENGER_EMBLEM_KINDS, "stamp"]);
+  it("lists every non-regular passenger kind", () => {
+    expect(EMBLEM_KINDS).toEqual(PASSENGER_EMBLEM_KINDS);
   });
 });

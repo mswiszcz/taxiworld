@@ -54,7 +54,6 @@ for (let i = 0; i < HUMANS; i++) {
       platform: "web",
       body: "hackney",
       loadout: { cosmetics: {} },
-      passport: null,
     },
     {
       send: (message: ServerMessage) => {

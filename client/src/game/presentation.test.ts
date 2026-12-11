@@ -75,8 +75,6 @@ function dropoff(overrides: Partial<DropoffResult> = {}): DropoffResult {
     timeBonus: 0,
     passenger: "regular",
     tips: 0,
-    stamp: null,
-    stampCoins: 0,
     bonus: 0,
     stopsLeft: 0,
     next: null,

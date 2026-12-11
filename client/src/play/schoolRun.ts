@@ -63,7 +63,6 @@ const PLACE = "the Driving School";
 const SELF = 0;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
-const NO_STAMPS: ReadonlySet<number> = new Set<number>();
 const NO_TRAFFIC = new Map();
 
 export interface SchoolCab {
@@ -604,7 +603,6 @@ export class SchoolRun {
       customers: waiting ? [waiting] : [],
       carrying,
       hiddenCustomers: jumping.hidden,
-      stampCustomers: NO_STAMPS,
       jumpers: jumping.figures,
       parcels: [],
     });

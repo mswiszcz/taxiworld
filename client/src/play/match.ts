@@ -19,7 +19,6 @@ import {
   cabTierBonus,
   dropoffPoints,
   nameFromSeed,
-  passportPage,
   resolveChaosPedestal,
   forwardSpeedOf,
   lateralSpeedOf,
@@ -46,7 +45,6 @@ import {
   type SelfState,
   type ServerMessage,
   type Snapshot,
-  type StampView,
   type Vec2,
   type RosterEntry,
   type ShopState,
@@ -100,7 +98,6 @@ import {
 import { inGameplay } from "../game/gameplay.ts";
 import { dropoffFollowUp, fareReadout, passengerLabel, scareToast } from "../game/passengerCopy.ts";
 import { fareQuote } from "../game/presentation.ts";
-import { stampLine } from "../game/passportCopy.ts";
 import {
   CLOSE_RANGE,
   Navigator,
@@ -125,8 +122,6 @@ import {
   type MinimapMode,
   type MinimapStyle,
 } from "../game/minimapMode.ts";
-import { Passport } from "../game/passport.ts";
-import { stampCustomers } from "../game/passportMarks.ts";
 import { tagOpacity, tagScale } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
 import { nextCab, resultsBalance } from "../game/nextCab.ts";
@@ -272,16 +267,9 @@ export class Match {
   private readonly popups = new WorldPopups();
   private coinRun: CoinRun | undefined;
   private smash: StreetSmash | undefined;
-  private passport: Passport | null = null;
   private landmarks: LandmarkMark[] = [];
-  private readonly marked = new Set<number>();
-  private shiftFresh = 0;
-  private shiftGold = 0;
-  private shiftCoins = 0;
   private readonly shop:
     { balance: number; owned: ReadonlySet<string>; progress?: OwnerProgress } | undefined;
-  private page: string[] | null = null;
-  private stamps: StampView[] | null = null;
   private readonly bumps = new BumpWatch();
   private readonly bumpHits: Bump[] = [];
   private scene: LevelScene | undefined;
@@ -719,10 +707,10 @@ export class Match {
     );
     this.roadGraph = graph;
     this.navigator.useGraph(graph);
-    const rawDropoffs = dropoffPoints(city, world, graph);
-    this.page = passportPage(city.landmarks, rawDropoffs);
-    this.dropoffs = rawDropoffs.map((point, i) => point ?? city.landmarks[i]!.position);
-    this.rebuildPassport();
+    this.dropoffs = dropoffPoints(city, world, graph).map(
+      (point, i) => point ?? city.landmarks[i]!.position,
+    );
+    this.landmarks = landmarkMarks(city.landmarks);
     await this.untilDrivable();
     await nextPaint();
     await nextPaint();
@@ -751,11 +739,6 @@ export class Match {
       return;
     }
     loading.progress(CAB_PROGRESS, this.bannerText() ?? "Waiting for the dispatcher…");
-  }
-
-  private rebuildPassport(): void {
-    this.passport = this.page && this.stamps ? new Passport(this.page, this.stamps) : null;
-    this.landmarks = landmarkMarks(this.city?.landmarks ?? [], this.passport);
   }
 
   dispose(): void {
@@ -842,8 +825,6 @@ export class Match {
     for (const entry of message.roster) if (entry.net !== message.net) this.prepareCab(entry);
     this.spec = message.spec;
     this.audio.sound.setCar(message.spec.id);
-    this.stamps = message.passport;
-    this.rebuildPassport();
     this.hud?.setMaxMph(dialMaxMph(message.spec.maxSpeed * TOP_SPEED_FACTOR));
     this.dressOwnCab(this.roster.look(message.net));
     this.predictor = undefined;
@@ -866,9 +847,6 @@ export class Match {
     this.hud?.modal.close();
     this.hud?.dispose();
     this.watchedPodiumAd = false;
-    this.shiftFresh = 0;
-    this.shiftGold = 0;
-    this.shiftCoins = 0;
     this.speedCameras?.reset();
     this.shiftPhotos?.clear();
     this.rushAnnounced = false;
@@ -1266,27 +1244,8 @@ export class Match {
         buzz(BUZZ_SHORT);
         return;
       case "dropoff": {
-        const passport = this.passport;
         const landmark = this.city?.landmarks[event.landmark];
-        let stampText: string | undefined;
-        if (event.stamp && passport && landmark) {
-          const before = { stamped: passport.stamped, gold: passport.gold };
-          passport.apply(landmark.id, event.stamp);
-          this.landmarks = landmarkMarks(this.city?.landmarks ?? [], passport);
-          const after = { stamped: passport.stamped, gold: passport.gold };
-          stampText = stampLine(
-            event.stamp,
-            landmark.name,
-            event.stampCoins,
-            before,
-            after,
-            passport.total,
-          );
-          if (after.stamped > before.stamped) this.shiftFresh += 1;
-          if (after.gold > before.gold) this.shiftGold += 1;
-          this.shiftCoins += event.stampCoins;
-        }
-        this.show?.dropoff(this.time, event, stampText, landmark?.id);
+        this.show?.dropoff(this.time, event, landmark?.id);
         this.audio.sound.cheer();
         if (event.rating === "speedy") {
           this.audio.sound.speedyBonus();
@@ -1411,7 +1370,7 @@ export class Match {
       }
       case "shiftOver": {
         if (import.meta.env.VITE_PLATFORM === "poki" && !this.setup.party) {
-          const updated = pokiProfile.applyShift(event, this.setup.city, this.page ?? []);
+          const updated = pokiProfile.applyShift(event);
           if (this.shop) {
             this.shop.balance = updated.balance;
             this.shop.owned = new Set(updated.owned);
@@ -1485,8 +1444,7 @@ export class Match {
     if (!shop) return;
     this.quickChat?.close();
     if (import.meta.env.VITE_PLATFORM !== "poki") {
-      shop.balance =
-        resultsBalance(shop.balance, event, this.shiftCoins) + (event.hotShift?.medalCoins ?? 0);
+      shop.balance = resultsBalance(shop.balance, event) + (event.hotShift?.medalCoins ?? 0);
       if (shop.progress) {
         shop.progress = {
           ...shop.progress,
@@ -1559,15 +1517,6 @@ export class Match {
         podium,
         selfNet: this.selfNet,
         guest: this.session.user.guest,
-        passport: this.passport
-          ? {
-              stamped: this.passport.stamped,
-              total: this.passport.total,
-              fresh: this.shiftFresh,
-              gold: this.shiftGold,
-              coins: this.shiftCoins,
-            }
-          : undefined,
         photos: this.shiftPhotos?.list(),
         shop,
       },
@@ -1815,9 +1764,6 @@ export class Match {
       return;
     this.releaseShiftShot();
     this.lastLowSecond = undefined;
-    this.shiftFresh = 0;
-    this.shiftGold = 0;
-    this.shiftCoins = 0;
     this.speedCameras?.reset();
     this.shiftPhotos?.clear();
     this.rushAnnounced = false;
@@ -1828,7 +1774,7 @@ export class Match {
         this.link?.send({
           t: "startShift",
           ...(import.meta.env.VITE_PLATFORM === "poki"
-            ? { profile: pokiProfile.shiftUpdate(this.setup.city, this.loadout.car) }
+            ? { profile: pokiProfile.shiftUpdate(this.loadout.car) }
             : {}),
         });
       }
@@ -2394,7 +2340,6 @@ export class Match {
       : undefined;
     const jumping = boarding.animate(this.time);
     ownRig.seat(boarding.riders.seated(this.selfNet, Boolean(snapshot?.self.fare), jumping.hidden));
-    stampCustomers(this.marked, snapshot?.customers ?? [], city.landmarks, this.passport);
     this.remotePoses.length = 0;
     for (const cab of remotes.values()) {
       this.remotePoses.push({
@@ -2412,7 +2357,6 @@ export class Match {
       remotes: this.remotePoses,
       traffic,
       customers: snapshot?.customers ?? [],
-      stampCustomers: this.marked,
       carrying: Boolean(snapshot?.self.fare),
       hiddenCustomers: jumping.hidden,
       jumpers: jumping.figures,
@@ -2834,7 +2778,6 @@ export class Match {
         position,
         heading: pose.heading,
         customers: waiting,
-        stampCustomers: this.marked,
         parcels: snapshot?.parcels ?? [],
         destination: destination?.position,
         route: guidance?.route && gps ? remainingRoute(guidance.route, guidance.along) : [],

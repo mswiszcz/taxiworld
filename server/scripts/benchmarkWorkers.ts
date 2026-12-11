@@ -145,7 +145,6 @@ const worlds = Array.from({ length: WORLDS }, (_, w) => {
         platform: "web",
         body: "hackney",
         loadout: { cosmetics: {} },
-        passport: null,
         ...(BINARY && { binary: true }),
       },
       benchClient(),

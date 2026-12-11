@@ -54,7 +54,7 @@ describe("shiftRep", () => {
     expect(shiftRep({ stats: emptyShiftStats(), grade: "E" })).toBe(0);
   });
 
-  it("awards rep for fares, stunts, money, grade, and stamps", () => {
+  it("awards rep for fares, stunts, money, and grade", () => {
     const rep = shiftRep({
       stats: {
         ...emptyShiftStats(),
@@ -68,10 +68,8 @@ describe("shiftRep", () => {
         money: 200,
       },
       grade: "B",
-      stamps: 1,
-      goldStamps: 1,
     });
-    expect(rep).toBe(5 * 12 + 3 * 8 + 4 * 3 + 2 * 5 + 1 * 6 + 1 * 15 + 3 * 2 + 80 + 90 + 35 + 50);
+    expect(rep).toBe(5 * 12 + 3 * 8 + 4 * 3 + 2 * 5 + 1 * 6 + 1 * 15 + 3 * 2 + 80 + 90);
   });
 });
 

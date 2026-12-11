@@ -33,8 +33,6 @@ export * from "./landmarkSolids.ts";
 export * from "./waterfront.ts";
 export * from "./persona.ts";
 export * from "./passengers.ts";
-export * from "./passport.ts";
-export * from "./passportApi.ts";
 export * from "./school.ts";
 export * from "./cityPack.ts";
 export * from "./schoolLessons.ts";

@@ -25,11 +25,10 @@ import {
   buildTestCity,
   buildTestRuntime,
   profileFor,
-  regularCustomers,
   seededRandom,
 } from "../test/fixtures.ts";
 import { hostRecorder } from "../test/host.ts";
-import { carrying, deliver, ofKind, park } from "../test/simulation.ts";
+import { park } from "../test/simulation.ts";
 import { InProcessWorldHost } from "./host/inProcessHost.ts";
 import { Lobby } from "./lobby.ts";
 import type { ShiftOutcome } from "./progress.ts";
@@ -245,7 +244,6 @@ describe("World", () => {
       brokenProps: [],
       spec: CARS.cabbie,
       ads: [],
-      passport: null,
     });
   });
 
@@ -381,53 +379,6 @@ describe("World", () => {
       for (const customer of snapshot.customers) {
         expect(Math.hypot(customer.x + 390, customer.y + 390)).toBeLessThanOrEqual(INTEREST_RADIUS);
       }
-    });
-  });
-});
-
-describe("World passport", () => {
-  function welcomeOf(messages: ServerMessage[]) {
-    return messages[0] as Extract<ServerMessage, { t: "welcome" }>;
-  }
-
-  it("welcomes with the profile's stamps", () => {
-    const world = quietWorld();
-    const { messages, client } = recorder();
-    world.add(profileFor("a", { passport: [{ landmark: "tower", gold: true }] }), client);
-    expect(welcomeOf(messages).passport).toEqual([{ landmark: "tower", gold: true }]);
-  });
-
-  describe("when resumed", () => {
-    it("welcomes with the cab's stamps", () => {
-      const world = quietWorld();
-      world.add(profileFor("a", { passport: [] }), recorder().client);
-      const cab = world.simulation.find("a")!;
-      cab.mission = null;
-      regularCustomers(world.simulation);
-      carrying(world.simulation, cab);
-      const [dropoff] = ofKind(deliver(world.simulation, cab), "dropoff");
-      world.disconnect("a");
-      steps(world, 1);
-      const { messages, client } = recorder();
-      world.add(profileFor("a", { passport: [] }), client);
-      const landmark = runtime.data.landmarks[dropoff!.landmark]!.id;
-      expect(welcomeOf(messages)).toMatchObject({
-        resumed: true,
-        passport: [{ landmark, gold: dropoff!.stamp === "gold" }],
-      });
-    });
-  });
-
-  describe("in a party world", () => {
-    it("welcomes without a passport", () => {
-      const world = new World("w", runtime, TEST_DAY, noShifts, {
-        botTarget: 0,
-        random: seededRandom(),
-        party: { roundSeconds: 60, hardCapSeconds: 120, countdownSeconds: 1, sharedClock: false },
-      });
-      const { messages, client } = recorder();
-      world.add(profileFor("a", { passport: [] }), client);
-      expect(welcomeOf(messages).passport).toBeNull();
     });
   });
 });

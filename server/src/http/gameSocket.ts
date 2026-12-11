@@ -11,7 +11,6 @@ import {
   type PokiShiftUpdate,
   type PublicCityId,
   type ServerMessage,
-  type StampView,
 } from "@taxiworld/shared";
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { WebSocket } from "ws";
@@ -29,7 +28,7 @@ import type { Lobby } from "../game/lobby.ts";
 import { partyError, type Party } from "../game/party.ts";
 import type { PartyRegistry } from "../game/partyRegistry.ts";
 import { applyPokiShiftUpdate, sanitizePokiProfile } from "../game/pokiProfile.ts";
-import type { LoadoutSource, PassportSource } from "../game/progress.ts";
+import type { LoadoutSource } from "../game/progress.ts";
 import { classifySocketOrigin, type SocketOrigins } from "./origins.ts";
 
 export const HELLO_TIMEOUT_MS = 20_000;
@@ -55,7 +54,6 @@ export interface GameSocketDeps {
   users: UserRepository;
   lobby: Lobby;
   loadouts: LoadoutSource;
-  passport: PassportSource;
   parties: PartyRegistry;
   origins: SocketOrigins;
   today: Today;
@@ -237,10 +235,9 @@ class GameConnection implements HostClient {
     const isParty = message.party !== undefined;
     const isHotShift = message.hotShift === true;
     const isPublic = !isParty && !isHotShift;
-    const [{ loadout, owned, rep }, passport, hasFirstShift, coinBoostShifts, hotShiftMedals] =
+    const [{ loadout, owned, rep }, hasFirstShift, coinBoostShifts, hotShiftMedals] =
       await Promise.all([
         this.deps.loadouts.load(player.id, message.car),
-        !isParty ? this.loadPassport(player.id, message.city) : null,
         isPublic && this.deps.wallet ? this.deps.wallet.hasFirstShiftBonus(player.id) : true,
         isPublic && this.deps.adPerks ? this.deps.adPerks.getCoinBoost(player.id) : 0,
         isHotShift && this.deps.hotShift ? this.deps.hotShift.medals(player.id, message.day) : null,
@@ -264,7 +261,6 @@ class GameConnection implements HostClient {
       bot: false,
       platform: this.portal ? (message.platform ?? "web") : "web",
       loadout,
-      passport,
       ownedEmotes: [...owned].filter(isQuickChatId),
       ...(rep !== undefined && { rep }),
       ...(testDrive && { testDrive: true }),
@@ -293,15 +289,6 @@ class GameConnection implements HostClient {
     this.connections.set(id, this);
     this.userId = id;
     return true;
-  }
-
-  private async loadPassport(ownerId: string, city: CityId): Promise<StampView[]> {
-    try {
-      return await this.deps.passport.load(ownerId, city);
-    } catch (error) {
-      this.log.error({ err: error, ownerId, city }, "passport not loaded");
-      return [];
-    }
   }
 
   private async joinParty(code: string, profile: CabProfile): Promise<void> {
@@ -382,9 +369,8 @@ class GameConnection implements HostClient {
             }
           : { ...joined.profile, firstShiftEligible: false, startItem: undefined };
       } else {
-        const [{ owned, rep }, passport, medals] = await Promise.all([
+        const [{ owned, rep }, medals] = await Promise.all([
           this.deps.loadouts.load(userId, joined.profile.car),
-          this.loadPassport(userId, joined.city),
           this.deps.hotShift ? this.deps.hotShift.medals(userId, joined.day) : [],
         ]);
         if (this.phase !== "playing") return;
@@ -395,7 +381,6 @@ class GameConnection implements HostClient {
           startItem: undefined,
           hotShiftMedals: medals,
           ...(rep !== undefined && { rep }),
-          ...(passport !== null && { passport }),
         };
       }
       this.hotShiftJoin = { ...joined, profile: nextProfile };
@@ -439,9 +424,8 @@ class GameConnection implements HostClient {
           : { ...joined.profile, firstShiftEligible: false, startItem: undefined };
         baseProfile = { ...nextProfile, startItem: undefined };
       } else {
-        const [{ owned, rep }, passport, coinBoostShifts, consumedItem] = await Promise.all([
+        const [{ owned, rep }, coinBoostShifts, consumedItem] = await Promise.all([
           this.deps.loadouts.load(userId, joined.profile.car),
-          this.loadPassport(userId, joined.city),
           this.deps.adPerks ? this.deps.adPerks.getCoinBoost(userId) : 0,
           this.deps.adPerks ? this.deps.adPerks.consumeStartItem(userId) : null,
         ]);
@@ -454,7 +438,6 @@ class GameConnection implements HostClient {
           coinBoostShifts,
           startItem: undefined,
           ...(rep !== undefined && { rep }),
-          ...(passport !== null && { passport }),
         };
         nextProfile = startItem ? { ...baseProfile, startItem } : baseProfile;
       }

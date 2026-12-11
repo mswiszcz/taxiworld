@@ -32,7 +32,6 @@ import {
 import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/presentation.ts";
 import { PODIUM_SLOTS, podiumDisplayOrder } from "../game/podiumLayout.ts";
 import { doubleCoinsGoalLabel, nextCab, podiumBoostGoalLabel } from "../game/nextCab.ts";
-import { resultsPassportLine, type ShiftPassport } from "../game/passportCopy.ts";
 import { POLAROID_HEIGHT, POLAROID_WIDTH, type ShiftPhoto } from "../game/shiftPhotos.ts";
 import { platform } from "../platform/index.ts";
 import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
@@ -59,7 +58,6 @@ export interface ResultsCard {
   podium?: readonly PodiumEntry[];
   selfNet?: number;
   guest: boolean;
-  passport: ShiftPassport | undefined;
   photos?: readonly ShiftPhoto[];
   shop: { balance: number; owned: ReadonlySet<string>; progress?: OwnerProgress };
 }
@@ -404,11 +402,10 @@ export function resultsView(
   }
 
   const spokenWallet = payout.lines.map((line) => `plus ${line.amount} ${line.label}`).join(", ");
-  const passportLine = results.passport && resultsPassportLine(results.passport);
   const summary = el(
     "p",
     { class: "sr-only" },
-    `Earned ${formatMoney(results.money)}, ${results.fares} fares, ${results.poaches} poaches, rank ${formatRank(results.rank, results.ranked)}, licence grade ${results.grade}. ${callout.text} ${spokenWallet}: ${spokenCoins(payout.total)} in total.${passportLine ? ` ${passportLine}.` : ""}`,
+    `Earned ${formatMoney(results.money)}, ${results.fares} fares, ${results.poaches} poaches, rank ${formatRank(results.rank, results.ranked)}, licence grade ${results.grade}. ${callout.text} ${spokenWallet}: ${spokenCoins(payout.total)} in total.`,
   );
   const hasPodium = Boolean(results.podium && results.podium.length > 0);
   const pinnedPhotos = results.photos?.slice(0, 2) ?? [];
@@ -550,8 +547,6 @@ export function resultsView(
       "div",
       { class: "results-col-cta" },
       wallet,
-      passportLine &&
-        el("p", { class: "results-passport ink", "aria-hidden": "true" }, passportLine),
       challengePill,
       el("div", { class: "results-actions" }, primary, rewardButton, ...rest),
       ctaKind !== "none" && notice,

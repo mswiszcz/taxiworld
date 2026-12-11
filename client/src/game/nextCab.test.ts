@@ -74,30 +74,26 @@ describe("resultsBalance", () => {
   const shift = { walletEarned: 40, payout: 10 };
 
   it("adds the first shift's card coins", () => {
-    expect(resultsBalance(100, shift, 5)).toBe(155);
+    expect(resultsBalance(100, shift)).toBe(150);
   });
 
   describe("with a second shift on the same screen", () => {
     it("builds on the first result", () => {
-      const first = resultsBalance(100, shift, 5);
-      expect(resultsBalance(first, { walletEarned: 20, payout: 0 }, 0)).toBe(175);
+      const first = resultsBalance(100, shift);
+      expect(resultsBalance(first, { walletEarned: 20, payout: 0 })).toBe(170);
     });
   });
 
   describe("when the ad answered a wallet", () => {
     it("builds the next shift on that wallet", () => {
-      const adWallet = resultsBalance(100, shift, 5) + 50;
-      expect(resultsBalance(adWallet, { walletEarned: 20, payout: 0 }, 0)).toBe(225);
+      const adWallet = resultsBalance(100, shift) + 50;
+      expect(resultsBalance(adWallet, { walletEarned: 20, payout: 0 })).toBe(220);
     });
   });
 
   it("includes first shift and coin boost bonuses", () => {
     expect(
-      resultsBalance(
-        0,
-        { walletEarned: 10, payout: 5, firstShiftBonus: 100, coinBoostBonus: 15 },
-        0,
-      ),
+      resultsBalance(0, { walletEarned: 10, payout: 5, firstShiftBonus: 100, coinBoostBonus: 15 }),
     ).toBe(130);
   });
 });

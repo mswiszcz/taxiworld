@@ -49,8 +49,6 @@ const RESULT: DropoffResult = {
   stopsLeft: 0,
   next: null,
   landmark: 2,
-  stamp: null,
-  stampCoins: 0,
 };
 function setup() {
   const cue = vi.fn();

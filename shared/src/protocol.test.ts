@@ -308,7 +308,6 @@ describe("clientMessageSchema", () => {
       profile: {
         rep: 250,
         loadout: { cosmetics: {}, plate: "TAXI1" },
-        passport: [{ landmark: "big-ben", gold: true }],
         firstShiftEligible: false,
         coinBoostShifts: 1,
         startItem: "juggernaut",
@@ -320,7 +319,6 @@ describe("clientMessageSchema", () => {
         rep: 250,
         coinBoostShifts: 1,
         startItem: "juggernaut",
-        passport: [{ landmark: "big-ben", gold: true }],
       },
     });
   });

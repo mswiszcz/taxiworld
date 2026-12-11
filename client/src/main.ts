@@ -523,11 +523,7 @@ async function play(
             platform: platform.id,
             ...(import.meta.env.VITE_PLATFORM === "poki"
               ? {
-                  profile: pokiProfile.helloProfile(
-                    "london",
-                    driveLoadout.car,
-                    session.user.username,
-                  ),
+                  profile: pokiProfile.helloProfile(driveLoadout.car, session.user.username),
                 }
               : {}),
           }),
@@ -590,11 +586,7 @@ async function playHotShift(
             platform: platform.id,
             ...(import.meta.env.VITE_PLATFORM === "poki"
               ? {
-                  profile: pokiProfile.helloProfile(
-                    HOT_SHIFT_CITY,
-                    loadout.car,
-                    session.user.username,
-                  ),
+                  profile: pokiProfile.helloProfile(loadout.car, session.user.username),
                 }
               : {}),
           }),

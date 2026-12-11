@@ -24,7 +24,6 @@ import { ChallengeRepository } from "./db/challenges.ts";
 import { HotShiftRepository } from "./db/hotShift.ts";
 import { LoadoutRepository } from "./db/loadouts.ts";
 import { MetricsRepository } from "./db/metrics.ts";
-import { PassportRepository } from "./db/passport.ts";
 import { ProgressionRepository } from "./db/progression.ts";
 import { RushPassRepository } from "./db/rushPass.ts";
 import { SchoolRepository } from "./db/school.ts";
@@ -50,7 +49,6 @@ import { registerAdCampaignRoutes } from "./http/adCampaigns.ts";
 import { registerAdBillingRoutes } from "./http/adBilling.ts";
 import { registerAuthRoutes } from "./http/auth.ts";
 import { registerChallengeRoutes } from "./http/challenges.ts";
-import { registerPassportRoutes } from "./http/passport.ts";
 import { registerAdCreativeRoutes } from "./http/adCreatives.ts";
 import { registerAdModerationRoutes } from "./http/adModeration.ts";
 import { registerGameSocket } from "./http/gameSocket.ts";
@@ -120,7 +118,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const challenges = new ChallengeRepository(options.pool);
   const school = new SchoolRepository(options.pool);
   const metrics = new MetricsRepository(options.pool);
-  const passport = new PassportRepository(options.pool);
   const progression = new ProgressionRepository(options.pool);
   const wheel = new WheelRepository(options.pool);
   const streak = new StreakRepository(options.pool);
@@ -145,9 +142,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         sampleRate: options.metricsSampleRate ?? 1,
       })
     : null;
-  const shiftSink =
-    batchedMetrics ??
-    new DatabaseShiftSink(options.pool, app.log, (city) => cities.page(city, today()), adPerks);
+  const shiftSink = batchedMetrics ?? new DatabaseShiftSink(options.pool, app.log, adPerks);
   const leaderboardSource = leanMode ? new CachedLeaderboard(options.pool) : shifts;
   const localAdBonusIssuer: AdBonusIssuer | undefined = leanMode
     ? { issue: (outcome) => (adBonusClaim(outcome) ? shiftWalletRef(outcome) : undefined) }
@@ -248,7 +243,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       wallet,
       challenges,
       school,
-      passport,
       loadouts,
       wheel,
       progression,
@@ -300,7 +294,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
     registerHotShiftAuthRoutes(app, { sessions, hotShift, today });
     registerChallengeRoutes(app, { sessions, challenges });
-    registerPassportRoutes(app, { sessions, passport, cities, today });
     registerSchoolRoutes(app, { pool: options.pool, sessions, school, wallet, progression });
   }
   registerPartyRoutes(app, { sessions, users, parties, leanMode });
@@ -309,7 +302,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     users,
     lobby,
     loadouts,
-    passport,
     parties,
     today,
     wallet,

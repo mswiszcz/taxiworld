@@ -13,7 +13,6 @@ import type {
   PassengerKind,
   QuickChatId,
   ShiftStats,
-  StampView,
   StepResult,
   Vec2,
 } from "@taxiworld/shared";
@@ -33,7 +32,6 @@ export interface CabProfile {
   bot: boolean;
   platform: Platform;
   loadout: Loadout;
-  passport: StampView[] | null;
   rep?: number;
   testDrive?: boolean;
   firstShiftEligible?: boolean;
@@ -116,8 +114,6 @@ export interface Cab {
   revengeUntil: number;
   firstShiftEligible: boolean;
   coinBoostShifts: number;
-  passport: Map<string, boolean> | null;
-  stamps: Map<string, boolean>;
   rep: number;
   hotShiftMedals: Set<HotShiftMedalId>;
 }

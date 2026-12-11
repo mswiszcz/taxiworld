@@ -13,7 +13,6 @@ export type Callout =
   | {
       kind: "dropoff";
       breakdown: DropoffBreakdown;
-      stampLine: string | undefined;
       seconds: number;
       priority: number;
     }
@@ -26,8 +25,8 @@ const ROW_STEP = 0.28;
 const ROW_COUNT = 0.45;
 const TOTAL_COUNT = 0.6;
 
-export function dropoffCallout(breakdown: DropoffBreakdown, stampLine?: string): Callout {
-  return { kind: "dropoff", breakdown, stampLine, seconds: DROPOFF_SECONDS, priority: 2 };
+export function dropoffCallout(breakdown: DropoffBreakdown): Callout {
+  return { kind: "dropoff", breakdown, seconds: DROPOFF_SECONDS, priority: 2 };
 }
 
 export function missionCallout(text: string, reward: number): Callout {
@@ -151,7 +150,6 @@ export class Callouts {
     }
     const { breakdown } = callout;
     const rating = ratingLabel(breakdown.rating);
-    const stampLine = callout.stampLine;
     const badges: HTMLElement[] = [];
     if (breakdown.surge) {
       badges.push(el("span", { class: "callout-badge callout-badge-surge ink" }, "⚡ 2× SURGE!"));
@@ -163,7 +161,7 @@ export class Callouts {
       );
     }
     this.announce(
-      `Drop-off complete! ${rating}. Earned ${formatMoney(breakdown.total)}${breakdown.surge ? ". 2 times surge!" : ""}${stampLine ? `. ${stampLine}` : ""}`,
+      `Drop-off complete! ${rating}. Earned ${formatMoney(breakdown.total)}${breakdown.surge ? ". 2 times surge!" : ""}`,
     );
     const rows = breakdown.rows.map((row, index) =>
       this.counterRow(row, ROW_START + index * ROW_STEP, ROW_COUNT, "callout-row"),
@@ -197,7 +195,6 @@ export class Callouts {
       ),
       badges.length > 0 ? el("div", { class: "callout-badges" }, ...badges) : undefined,
       panel,
-      stampLine ? el("div", { class: "callout-passport ink" }, stampLine) : undefined,
     );
   }
 

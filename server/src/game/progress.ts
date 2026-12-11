@@ -1,11 +1,4 @@
-import type {
-  CarId,
-  CityId,
-  CosmeticLoadout,
-  LicenceGrade,
-  ShiftStats,
-  StampView,
-} from "@taxiworld/shared";
+import type { CarId, CityId, CosmeticLoadout, LicenceGrade, ShiftStats } from "@taxiworld/shared";
 
 export interface ShiftMetrics {
   carryingSeconds: number;
@@ -36,12 +29,6 @@ export interface ShiftOutcome {
   hotShiftDay?: string;
   playedAt: Date;
   metrics: ShiftMetrics;
-  stamps: StampView[];
-}
-
-export interface PassportSource {
-  /** Stamps `ownerId` holds in `city`. Guests included. */
-  load(ownerId: string, city: CityId): Promise<StampView[]>;
 }
 
 export interface ShiftSink {

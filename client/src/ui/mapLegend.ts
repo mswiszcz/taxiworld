@@ -90,22 +90,6 @@ function legendEntries(colorblind: boolean): LegendEntry[] {
       draw: (svg) => disc(svg, 4.5, palette.customerLegend),
     },
     {
-      label: "New stamp fare",
-      draw: (svg) => {
-        svg.append(
-          svgEl("circle", {
-            cx: 9,
-            cy: 9,
-            r: 7,
-            fill: "none",
-            stroke: "#ffffff",
-            "stroke-width": 2.2,
-          }),
-        );
-        disc(svg, 4, palette.customerLegend);
-      },
-    },
-    {
       label: "Surge zone",
       draw: (svg) => {
         svg.append(
@@ -168,28 +152,6 @@ function legendEntries(colorblind: boolean): LegendEntry[] {
             fill: "none",
             stroke: "#ffffff",
             "stroke-width": 2,
-          }),
-        );
-      },
-    },
-    {
-      label: "Stamped",
-      draw: (svg) => {
-        disc(svg, 6.5, INK, INK, 0);
-        disc(svg, 4.4, "#ffffff", "#ffffff", 0);
-      },
-    },
-    {
-      label: "Gold stamp",
-      draw: (svg) => {
-        svg.append(
-          svgEl("polygon", {
-            points:
-              "9,1.8 11.1,6.3 16,6.9 12.4,10.3 13.3,15.2 9,12.8 4.7,15.2 5.6,10.3 2,6.9 6.9,6.3",
-            fill: "#ffc21a",
-            stroke: INK,
-            "stroke-width": 1.4,
-            "stroke-linejoin": "round",
           }),
         );
       },

@@ -2,7 +2,6 @@ import {
   COSMETICS,
   EMPTY_PROGRESS,
   LONDON_KINDS,
-  PASSPORT,
   WALLET,
   cabBody,
   cabBuild,
@@ -15,7 +14,6 @@ import {
   type CosmeticId,
   type CosmeticKind,
   type CosmeticLoadout,
-  type PassportResponse,
   type ShopItemId,
   type ShopState,
   type StatKey,
@@ -135,56 +133,4 @@ export function endsIn(endsAt: string, now: Date): string {
   if (left >= DAY_MS) return `ends in ${Math.floor(left / DAY_MS)} d`;
   if (left >= HOUR_MS) return `ends in ${Math.floor(left / HOUR_MS)} h`;
   return `ends in ${Math.max(1, Math.floor(left / MINUTE_MS))} min`;
-}
-
-export type StampState = "empty" | "stamped" | "gold";
-
-export const STAMP_STATE_TEXT: Record<StampState, string> = {
-  empty: "not stamped",
-  stamped: "stamped",
-  gold: "gold stamp",
-};
-
-export interface PassportTile {
-  landmark: string;
-  name: string;
-  state: StampState;
-  label: string;
-}
-
-export interface PassportPage {
-  gold: number;
-  progress: string;
-  rewards: string;
-  tiles: PassportTile[];
-}
-
-function stampState(gold: boolean | null): StampState {
-  if (gold === null) return "empty";
-  return gold ? "gold" : "stamped";
-}
-
-export function passportView(response: PassportResponse): PassportPage {
-  const tiles = response.stamps.map((stamp) => {
-    const state = stampState(stamp.gold);
-    return {
-      landmark: stamp.landmark,
-      name: stamp.name,
-      state,
-      label: `${stamp.name}: ${STAMP_STATE_TEXT[state]}`,
-    };
-  });
-  const stamped = tiles.filter((tile) => tile.state !== "empty").length;
-  const gold = tiles.filter((tile) => tile.state === "gold").length;
-  return {
-    gold,
-    progress: `${stamped} / ${response.total}`,
-    rewards: [
-      `Stamp +${PASSPORT.stampCoins}`,
-      `Gold +${PASSPORT.goldCoins}`,
-      `Full page +${PASSPORT.pageCoins}`,
-      `All gold +${PASSPORT.goldPageCoins}`,
-    ].join(" · "),
-    tiles,
-  };
 }

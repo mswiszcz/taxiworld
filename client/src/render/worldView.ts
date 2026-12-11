@@ -201,7 +201,6 @@ export interface WorldViewFrame {
   remotes: readonly CabPose[];
   traffic: ReadonlyMap<number, TrafficPose>;
   customers: readonly CustomerView[];
-  stampCustomers: ReadonlySet<number>;
   carrying: boolean;
   hiddenCustomers: ReadonlySet<number>;
   jumpers: readonly Jumper[];
@@ -220,7 +219,6 @@ const CROWD_CONTACT_RANGE = 40;
 const HEAD_RISE = FIGURE_HEIGHT - PASSENGER_HEIGHT;
 const MARKER_HEIGHT = 2.7 + HEAD_RISE;
 const TYPE_MARKER_HEIGHT = 3.1 + HEAD_RISE;
-const STAMP_HEIGHT = 4.6 + HEAD_RISE;
 const CHEER_SECONDS = 2.2;
 const PUSH_TOLERANCE = 0.05;
 const UNMOVED = idleReaction();
@@ -1304,9 +1302,6 @@ export class WorldView {
         } else {
           const pinYaw = frame.eye ? facingYaw(frame.eye, x, -y) : frame.time * 2;
           this.customerMarkers.push(x, z + MARKER_HEIGHT + bob, -y, pinYaw, 1, tint);
-        }
-        if (frame.stampCustomers.has(waiting.id)) {
-          this.drawEmblem("stamp", frame, x, y, z + STAMP_HEIGHT + bob, 0.85);
         }
       }
     }

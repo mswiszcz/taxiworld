@@ -697,14 +697,6 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
   font: italic 400 clamp(18px, 2.4vw, 28px) var(--display);
 }
 
-.callout-passport {
-  --stroke: 0.2em;
-  color: #ffe066;
-  font: 400 16px var(--display);
-  margin-top: 6px;
-  text-align: center;
-}
-
 .callout-rating {
   --stroke: 0.16em;
   animation: stamp 0.35s 0.15s cubic-bezier(0.2, 1.8, 0.4, 1) both;
@@ -3132,15 +3124,6 @@ dialog:not([open]) {
   font: 400 18px var(--display);
 }
 
-.results-passport {
-  --stroke: 0.2em;
-  color: #ffffff;
-  font: 400 16px var(--display);
-  margin: 4px 0 0;
-  text-align: center;
-  transition: opacity 0.25s ease-out;
-}
-
 .results-next-cab {
   --stroke: 0.2em;
   color: #ffe58a;
@@ -3151,7 +3134,7 @@ dialog:not([open]) {
   transition: opacity 0.25s ease-out;
 }
 
-.is-staged .results-wallet:not(.is-shown) ~ :is(.results-passport, .results-next-cab) {
+.is-staged .results-wallet:not(.is-shown) ~ .results-next-cab {
   opacity: 0;
 }
 

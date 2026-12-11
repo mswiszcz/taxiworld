@@ -56,7 +56,6 @@ export function sanitizePokiProfile(
     persona: encodePersona(persona),
     body: cabBody(car, bodyInput),
     loadout: sanitizePokiLoadout(profile.loadout, car),
-    passport: profile.passport,
     rep: profile.rep,
     ...(profile.firstShiftEligible && { firstShiftEligible: true }),
     ...(profile.coinBoostShifts > 0 && { coinBoostShifts: profile.coinBoostShifts }),
@@ -70,7 +69,6 @@ export function applyPokiShiftUpdate(base: CabProfile, update: PokiShiftUpdate):
   return {
     ...base,
     loadout: sanitizePokiLoadout(update.loadout, base.car),
-    passport: update.passport,
     rep: update.rep,
     firstShiftEligible: update.firstShiftEligible,
     coinBoostShifts: update.coinBoostShifts,

@@ -77,12 +77,6 @@ describe("CityStore", () => {
       expect(first?.id).toBe("london");
       expect(createCityRuntime).toHaveBeenCalledOnce();
     });
-
-    it("lists the landmarks with drop-offs", async () => {
-      const { log } = silentLogger();
-      const store = new CityStore(await directoryWithCity(buildTestCity()), log);
-      expect(await store.page("london", TEST_DAY)).toEqual(["tower", "kiosk"]);
-    });
   });
 
   describe("when the city file has no ad slots array", () => {
@@ -98,12 +92,6 @@ describe("CityStore", () => {
       const { log } = silentLogger();
       const store = new CityStore(await directoryWithCity(cityWithoutAdSlots()), log);
       expect(await store.runtime("london", TEST_DAY)).toBeNull();
-    });
-
-    it("has no passport page", async () => {
-      const { log } = silentLogger();
-      const store = new CityStore(await directoryWithCity(cityWithoutAdSlots()), log);
-      expect(await store.page("london", TEST_DAY)).toBeNull();
     });
 
     it("logs the failed load", async () => {

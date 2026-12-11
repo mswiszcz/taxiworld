@@ -7,7 +7,6 @@ import {
   isDistrict,
   levelDataId,
   packLevelId,
-  passportPage,
   type CityData,
   type CityEvent,
   type CityEventsResponse,
@@ -89,11 +88,6 @@ export class CityStore {
       const [city, events] = await Promise.all([this.load(id), given ?? this.dayEvents(id, day)]);
       return city && events && this.build(id, city, events);
     });
-  }
-
-  async page(id: CityId, day: string): Promise<string[] | null> {
-    const runtime = await this.runtime(id, day);
-    return runtime && passportPage(runtime.data.landmarks, runtime.dropoffs);
   }
 
   close(): void {

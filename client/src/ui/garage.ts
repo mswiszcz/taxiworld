@@ -12,7 +12,6 @@ import {
   tierForRep,
   type CabBody,
   type CarId,
-  type CityId,
   type CosmeticId,
   type CosmeticLoadout,
   type RushPassClaimResponse,
@@ -86,7 +85,6 @@ import "./garage.css";
 
 export interface GarageOptions {
   session: Session | undefined;
-  city: CityId;
   body: () => CabBody;
   picker: () => CabPickerView;
   party: boolean;
@@ -399,7 +397,6 @@ export function garage(options: GarageOptions): Garage {
   );
   const panels = garagePanels({
     token: () => token,
-    city: options.city,
     highlight: options.highlight,
     message: errorMessage,
     party: options.party,

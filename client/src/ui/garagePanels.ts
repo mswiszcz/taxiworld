@@ -4,10 +4,8 @@ import {
   dayKey,
   type ChallengeBoard,
   type ChallengesResponse,
-  type CityId,
   type HotShiftLeaderboardEntry,
   type HotShiftStatus,
-  type PassportResponse,
   type RushPassClaimResponse,
   type RushPassState,
   type RushPassTrack,
@@ -16,17 +14,9 @@ import {
   fetchChallenges,
   fetchHotShift,
   fetchHotShiftLeaderboard,
-  fetchPassport,
   fetchRushPass,
 } from "../app/api.ts";
-import {
-  challengeRow,
-  endsIn,
-  passportView,
-  STAMP_STATE_TEXT,
-  type PassportTile,
-  type StampState,
-} from "../game/garage.ts";
+import { challengeRow, endsIn } from "../game/garage.ts";
 import { REWARD_TABS, type PanelEntry } from "../game/garageMenu.ts";
 import { el, setText } from "./dom.ts";
 import {
@@ -56,8 +46,6 @@ export interface GaragePanels {
   focusOwner(): HTMLElement;
   containsNav(target: Element | null): boolean;
 }
-
-const STAMP_MARKS: Record<StampState, string> = { empty: "○", stamped: "●", gold: "★" };
 
 function board(title: string, data: ChallengeBoard): HTMLElement {
   const rows = data.goals.map((goal) => {
@@ -101,34 +89,6 @@ function board(title: string, data: ChallengeBoard): HTMLElement {
   );
 }
 
-function stampTile(tile: PassportTile): HTMLElement {
-  return el(
-    "li",
-    { class: `garage-stamp is-${tile.state}`, title: tile.label },
-    el("span", { class: "garage-stamp-mark", "aria-hidden": "true" }, STAMP_MARKS[tile.state]),
-    el("span", { class: "garage-stamp-name" }, tile.name),
-    el("span", { class: "sr-only" }, `: ${STAMP_STATE_TEXT[tile.state]}`),
-  );
-}
-
-function passportPage(response: PassportResponse): HTMLElement[] {
-  const page = passportView(response);
-  return [
-    el("p", { class: "muted garage-note" }, page.rewards),
-    el(
-      "section",
-      { class: "garage-group" },
-      el(
-        "h3",
-        {},
-        "London",
-        el("span", { class: "garage-ends" }, ` · ${page.progress} · ${page.gold} gold`),
-      ),
-      el("ol", { class: "garage-passport" }, ...page.tiles.map(stampTile)),
-    ),
-  ];
-}
-
 function challengesPage(response: ChallengesResponse): HTMLElement[] {
   return [
     el("p", { class: "muted garage-note" }, "Same goals for every driver. Paid on completion."),
@@ -152,7 +112,6 @@ function emptyHotShiftStatus(): HotShiftStatus {
 
 export function garagePanels(options: {
   token: () => string | undefined;
-  city: CityId;
   highlight: string | undefined;
   message: (error: unknown) => string;
   party: boolean;
@@ -264,7 +223,6 @@ export function garagePanels(options: {
   let shown: PanelEntry | undefined;
   let activeTabs: readonly PanelEntry[] = REWARD_TABS;
   let challenges: Promise<ChallengesResponse> | undefined;
-  let passport: Promise<PassportResponse> | undefined;
   let rushPass: Promise<RushPassState> | undefined;
   let hotShiftData: Promise<[HotShiftStatus, HotShiftLeaderboardEntry[]]> | undefined;
   let board: HTMLElement | undefined;
@@ -374,22 +332,15 @@ export function garagePanels(options: {
     }
     if (!token) {
       const text =
-        entry === "passport"
-          ? "Drive a shift to start your passport."
-          : entry === "pass"
-            ? "Drive a shift to start your London Rush Pass."
-            : "Drive a shift to start tracking challenges.";
+        entry === "pass"
+          ? "Drive a shift to start your London Rush Pass."
+          : "Drive a shift to start tracking challenges.";
       return [el("p", { class: "muted" }, text)];
     }
     if (entry === "pass") {
       rushPass ??= fetchRushPass(token);
       load(entry, rushPass, passPage, () => (rushPass = undefined));
       return [el("p", { class: "muted" }, "Loading London Rush Pass…")];
-    }
-    if (entry === "passport") {
-      passport ??= fetchPassport(token, options.city);
-      load(entry, passport, passportPage, () => (passport = undefined));
-      return [el("p", { class: "muted" }, "Loading passport…")];
     }
     challenges ??= fetchChallenges(token);
     load(entry, challenges, challengesPage, () => (challenges = undefined));

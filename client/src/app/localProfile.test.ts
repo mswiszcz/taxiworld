@@ -1,5 +1,4 @@
 import {
-  PASSPORT,
   PODIUM_BOOST,
   SCHOOL,
   WALLET,
@@ -83,58 +82,39 @@ describe("LocalProfileStore", () => {
 
   it("keeps working in memory when storage throws", () => {
     const store = new LocalProfileStore({ storage: throwingStorage(), uuid: () => "12345678" });
-    store.applyShift(shiftOverEvent({ walletEarned: 20, payout: 30 }), "london", []);
+    store.applyShift(shiftOverEvent({ walletEarned: 20, payout: 30 }));
     expect(store.shopState().balance).toBe(50);
   });
 
-  it("applies shifts idempotently, updates passport & challenges, and pays page bonuses once", () => {
+  it("applies shifts idempotently and tracks first-shift eligibility", () => {
     const now = Date.UTC(2026, 11, 10, 12, 0, 0);
     const store = new LocalProfileStore({
       storage: memoryStorage(),
       now: () => now,
       uuid: () => "12345678",
     });
-    const page = ["big-ben", "london-eye"];
     const first = shiftOverEvent({
       shiftRef: "s1",
       bonus: "s1",
       walletEarned: 10,
       payout: 30,
       firstShiftBonus: WALLET.firstShiftBonus,
-      stamps: [
-        { landmark: "big-ben", gold: false },
-        { landmark: "london-eye", gold: true },
-      ],
     });
-    store.applyShift(first, "london", page);
+    store.applyShift(first);
     // Duplicate delivery is ignored
-    const afterDup = store.applyShift(first, "london", page);
-    const expectedPassportCoins = PASSPORT.stampCoins * 2 + PASSPORT.goldCoins + PASSPORT.pageCoins;
-    expect(afterDup.balance).toBe(10 + 30 + WALLET.firstShiftBonus + expectedPassportCoins);
+    const afterDup = store.applyShift(first);
+    expect(afterDup.balance).toBe(10 + 30 + WALLET.firstShiftBonus);
     expect(afterDup.progress.shifts).toBe(1);
-    expect(afterDup.progress.stamps).toBe(2);
-    expect(store.helloProfile("london", "cabbie").firstShiftEligible).toBe(false);
+    expect(store.helloProfile("cabbie").firstShiftEligible).toBe(false);
 
-    // Upgrading big-ben to gold triggers gold + goldPageCoins
     store.applyShift(
       shiftOverEvent({
         shiftRef: "s2",
         walletEarned: 0,
         payout: 10,
-        stamps: [{ landmark: "big-ben", gold: true }],
       }),
-      "london",
-      page,
     );
-    expect(store.shopState().balance).toBe(
-      10 +
-        30 +
-        WALLET.firstShiftBonus +
-        expectedPassportCoins +
-        10 +
-        PASSPORT.goldCoins +
-        PASSPORT.goldPageCoins,
-    );
+    expect(store.shopState().balance).toBe(10 + 30 + WALLET.firstShiftBonus + 10);
   });
 
   it("credits newly completed daily/weekly challenges from shift stats", () => {
@@ -147,11 +127,7 @@ describe("LocalProfileStore", () => {
       now: () => now,
       uuid: () => "12345678",
     });
-    store.applyShift(
-      shiftOverEvent({ shiftRef: "c1", walletEarned: 0, payout: 0, stats }),
-      "london",
-      [],
-    );
+    store.applyShift(shiftOverEvent({ shiftRef: "c1", walletEarned: 0, payout: 0, stats }));
     const boards = store.challenges();
     expect(boards.daily.goals.find((g) => g.id === targetGoal.id)?.done).toBe(true);
     expect(store.shopState().balance).toBeGreaterThanOrEqual(targetGoal.reward);
@@ -159,7 +135,7 @@ describe("LocalProfileStore", () => {
 
   it("handles shop buy, equip, unequip, plate, and persona rules", () => {
     const store = new LocalProfileStore({ storage: memoryStorage(), uuid: () => "12345678" });
-    store.applyShift(shiftOverEvent({ walletEarned: 500, payout: 0 }), "london", []);
+    store.applyShift(shiftOverEvent({ walletEarned: 500, payout: 0 }));
     const afterBuy = store.buy("paintRacingGreen");
     expect(afterBuy.owned).toContain("paintRacingGreen");
     const equipped = store.equip("paintRacingGreen", "cabbie");
@@ -225,11 +201,7 @@ describe("LocalProfileStore", () => {
       random: () => 0,
       uuid: () => "12345678",
     });
-    store.applyShift(
-      shiftOverEvent({ shiftRef: "s1", bonus: "s1", walletEarned: 20, payout: 30 }),
-      "london",
-      [],
-    );
+    store.applyShift(shiftOverEvent({ shiftRef: "s1", bonus: "s1", walletEarned: 20, payout: 30 }));
     const boost = store.claimPodiumBoost("s1");
     expect(boost.wallet).toBe(100);
     expect(boost.shiftsLeft).toBe(PODIUM_BOOST.coinBoostShifts);
@@ -238,7 +210,7 @@ describe("LocalProfileStore", () => {
 
     const td = store.claimAdTestDrive("float");
     expect(td.car).toBe("float");
-    const update = store.shiftUpdate("london", "float");
+    const update = store.shiftUpdate("float");
     expect(update.coinBoostShifts).toBe(1);
     expect(update.startItem).toBe(boost.startItem);
     expect(update.testDrive).toBe(true);
@@ -269,25 +241,21 @@ describe("LocalProfileStore", () => {
     expect(s2.shop.owned).toContain("graphicBolt");
 
     // Hot Shift shift awards progressive medals & Rush Pass XP
-    store.applyShift(
-      {
-        ...shiftOverEvent({
-          shiftRef: "hs-1",
-          money: 380,
-          walletEarned: 0,
-          payout: 0,
-          repEarned: 200,
-        }),
-        hotShift: {
-          day: "2026-12-11",
-          medals: ["bronze", "silver"],
-          newMedals: ["bronze", "silver"],
-          medalCoins: 115,
-        },
+    store.applyShift({
+      ...shiftOverEvent({
+        shiftRef: "hs-1",
+        money: 380,
+        walletEarned: 0,
+        payout: 0,
+        repEarned: 200,
+      }),
+      hotShift: {
+        day: "2026-12-11",
+        medals: ["bronze", "silver"],
+        newMedals: ["bronze", "silver"],
+        medalCoins: 115,
       },
-      "london-westminster",
-      [],
-    );
+    });
     expect(store.hotShift()).toMatchObject({
       day: "2026-12-11",
       bestMoney: 380,
@@ -295,10 +263,7 @@ describe("LocalProfileStore", () => {
       medals: ["bronze", "silver"],
     });
     expect(store.shopState().balance).toBe(215);
-    expect(store.shiftUpdate("london-westminster", "cabbie").hotShiftMedals).toEqual([
-      "bronze",
-      "silver",
-    ]);
+    expect(store.shiftUpdate("cabbie").hotShiftMedals).toEqual(["bronze", "silver"]);
 
     const pass = store.rushPass();
     expect(pass.tier).toBeGreaterThanOrEqual(2);

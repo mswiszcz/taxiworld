@@ -17,7 +17,6 @@ describe("sanitizePokiProfile", () => {
           },
           plate: "BAD PLATE!!!",
         },
-        passport: [{ landmark: "big-ben", gold: true }],
         firstShiftEligible: true,
         coinBoostShifts: 2,
         startItem: "juggernaut",
@@ -38,7 +37,6 @@ describe("sanitizePokiProfile", () => {
       id: "poki-12345678",
       rep: 0,
       loadout: { cosmetics: {} },
-      passport: [],
       firstShiftEligible: false,
       coinBoostShifts: 0,
     };
@@ -62,7 +60,6 @@ describe("sanitizePokiProfile", () => {
         name: "AceCab_1",
         rep: 0,
         loadout: { cosmetics: {} },
-        passport: [],
         firstShiftEligible: true,
         coinBoostShifts: 0,
       },
@@ -73,7 +70,6 @@ describe("sanitizePokiProfile", () => {
     const next = applyPokiShiftUpdate(cab, {
       rep: 400,
       loadout: { cosmetics: {}, plate: "CAB1" },
-      passport: [{ landmark: "big-ben", gold: false }],
       firstShiftEligible: false,
       coinBoostShifts: 1,
       startItem: "magnet",

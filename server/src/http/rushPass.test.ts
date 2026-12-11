@@ -60,7 +60,7 @@ describe("London Rush Pass HTTP & progression", () => {
     expect(locked.statusCode).toBe(403);
 
     // Record a shift that earns enough Rep + daily/weekly challenge completions to unlock Tier 1+
-    const sink = new DatabaseShiftSink(database.pool, { error: () => undefined }, async () => []);
+    const sink = new DatabaseShiftSink(database.pool, { error: () => undefined });
     const stats = {
       ...emptyShiftStats(),
       fares: 15,
@@ -95,7 +95,6 @@ describe("London Rush Pass HTTP & progression", () => {
       party: false,
       playedAt: new Date(`${FIXED_DAY}T12:00:00Z`),
       metrics: { carryingSeconds: 60, contestedPickups: 1, crowdAvg: 2 },
-      stamps: [],
     });
     await sink.flush();
 

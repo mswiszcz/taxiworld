@@ -11,7 +11,6 @@ import {
   LESSONS,
   LESSON_IDS,
   OFFENSIVE_NAME_ERROR,
-  PASSPORT,
   PODIUM_BOOST,
   QUICK_CHAT_WHEEL_SIZE,
   RUSH_PASS_CHALLENGE_XP,
@@ -67,7 +66,6 @@ import {
   type ChallengeBoard,
   type ChallengePeriod,
   type ChallengesResponse,
-  type CityId,
   type CosmeticId,
   type GameEvent,
   type HotShiftMedalId,
@@ -79,7 +77,6 @@ import {
   type OwnerProgress,
   type PartLoadout,
   type PartSlot,
-  type PassportResponse,
   type PodiumBoostResponse,
   type PokiHelloProfile,
   type PokiShiftUpdate,
@@ -91,7 +88,6 @@ import {
   type SchoolState,
   type ShopItemId,
   type ShopState,
-  type StampView,
   type StreakClaimResponse,
   type StreakRecord,
   type StreakRewardResult,
@@ -146,7 +142,6 @@ export interface LocalProfileV1 {
   emoteWheel?: QuickChatId[] | null;
   progress: OwnerProgress;
   firstShiftClaimed: boolean;
-  passport: Partial<Record<CityId, Record<string, boolean>>>;
   schoolStars: LessonStars;
   challenges: Record<string, Record<string, { progress: number; done: boolean }>>;
   wheel: { day: string; freeUsed: boolean; adSpins: number };
@@ -350,26 +345,6 @@ export class LocalProfileStore {
       };
     };
     return { daily: board("day"), weekly: board("week") };
-  }
-
-  passport(
-    city: CityId,
-    landmarks: readonly { id: string; name: string }[],
-    pageIds?: readonly string[],
-  ): PassportResponse {
-    const data = this.profile();
-    const held = data.passport[city] ?? {};
-    const pageSet = pageIds ? new Set(pageIds) : null;
-    const eligible = pageSet ? landmarks.filter((l) => pageSet.has(l.id)) : landmarks;
-    return {
-      city,
-      total: eligible.length,
-      stamps: eligible.map((landmark) => ({
-        landmark: landmark.id,
-        name: landmark.name,
-        gold: held[landmark.id] ?? null,
-      })),
-    };
   }
 
   school(): SchoolState {
@@ -612,11 +587,7 @@ export class LocalProfileStore {
     };
   }
 
-  applyShift(
-    event: Extract<GameEvent, { kind: "shiftOver" }>,
-    city: CityId,
-    pageIds: readonly string[],
-  ): ShopState {
+  applyShift(event: Extract<GameEvent, { kind: "shiftOver" }>): ShopState {
     const data = this.pruneExpiredPerks(this.profile());
     const ref = event.shiftRef ?? `anon:${this.now()}:${event.money}:${event.fares}`;
     if (data.appliedShifts.includes(ref)) return this.shopState();
@@ -633,10 +604,6 @@ export class LocalProfileStore {
 
     if (event.bonus && baseCoins > 0) {
       data.pendingBonus = { ref: event.bonus, amount: baseCoins };
-    }
-
-    if (event.stamps && event.stamps.length > 0) {
-      data.wallet += this.applyStamps(data, city, event.stamps, pageIds);
     }
 
     data.progress.rep += event.repEarned ?? 0;
@@ -687,7 +654,7 @@ export class LocalProfileStore {
     return this.shopState();
   }
 
-  helloProfile(city: CityId, car: CarId, preferredName?: string): PokiHelloProfile {
+  helloProfile(car: CarId, preferredName?: string): PokiHelloProfile {
     const data = this.pruneExpiredPerks(this.profile());
     if (
       preferredName &&
@@ -696,22 +663,17 @@ export class LocalProfileStore {
     ) {
       data.name = preferredName;
     }
-    const update = this.buildShiftUpdate(data, city, car);
+    const update = this.buildShiftUpdate(data, car);
     this.save(data);
     return { id: data.id, name: data.name, ...update };
   }
 
-  shiftUpdate(city: CityId, car: CarId): PokiShiftUpdate {
+  shiftUpdate(car: CarId): PokiShiftUpdate {
     const data = this.pruneExpiredPerks(this.profile());
-    return this.buildShiftUpdate(data, city, car);
+    return this.buildShiftUpdate(data, car);
   }
 
-  private buildShiftUpdate(data: LocalProfileV1, city: CityId, car: CarId): PokiShiftUpdate {
-    const stampsObj = data.passport[city] ?? {};
-    const passport: StampView[] = Object.entries(stampsObj).map(([landmark, gold]) => ({
-      landmark,
-      gold,
-    }));
+  private buildShiftUpdate(data: LocalProfileV1, car: CarId): PokiShiftUpdate {
     const testDrive = data.perks.testDrive?.car === car;
     const today = dayKey(new Date(this.now()));
     const hotShiftMedals =
@@ -724,7 +686,6 @@ export class LocalProfileStore {
         cosmetics: { ...data.cosmetics[car], ...data.parts[car] },
         ...(data.plate ? { plate: data.plate } : {}),
       },
-      passport,
       firstShiftEligible: !data.firstShiftClaimed,
       coinBoostShifts: data.perks.coinBoostShifts,
       ...(data.perks.startItem ? { startItem: data.perks.startItem } : {}),
@@ -744,40 +705,6 @@ export class LocalProfileStore {
     if (data.pendingBonus?.ref === bonusRef) data.pendingBonus = null;
     data.wallet += amount;
     return data;
-  }
-
-  private applyStamps(
-    data: LocalProfileV1,
-    city: CityId,
-    stamps: readonly StampView[],
-    pageIds: readonly string[],
-  ): number {
-    const map = (data.passport[city] ??= {});
-    let coins = 0;
-    let newlyStamped = false;
-    let becameGold = false;
-    for (const { landmark, gold } of stamps) {
-      const prev = map[landmark];
-      if (prev === undefined) {
-        map[landmark] = gold;
-        coins += PASSPORT.stampCoins + (gold ? PASSPORT.goldCoins : 0);
-        newlyStamped = true;
-        if (gold) becameGold = true;
-      } else if (!prev && gold) {
-        map[landmark] = true;
-        coins += PASSPORT.goldCoins;
-        becameGold = true;
-      }
-    }
-    if (pageIds.length > 0) {
-      if (newlyStamped && pageIds.every((id) => map[id] !== undefined)) {
-        coins += PASSPORT.pageCoins;
-      }
-      if (becameGold && pageIds.every((id) => map[id] === true)) {
-        coins += PASSPORT.goldPageCoins;
-      }
-    }
-    return coins;
   }
 
   private advanceChallenges(
@@ -833,12 +760,8 @@ export class LocalProfileStore {
   }
 
   private computedProgress(data: LocalProfileV1): OwnerProgress {
-    let stamps = 0;
-    for (const cityStamps of Object.values(data.passport)) {
-      if (cityStamps) stamps += Object.keys(cityStamps).length;
-    }
     const schoolStars = Object.values(data.schoolStars).reduce((sum, count) => sum + count, 0);
-    return { ...data.progress, stamps, schoolStars };
+    return { ...data.progress, schoolStars };
   }
 
   private syncWheelDay(data: LocalProfileV1): LocalProfileV1 {
@@ -878,7 +801,6 @@ export class LocalProfileStore {
       emoteWheel: null,
       progress: { ...EMPTY_PROGRESS },
       firstShiftClaimed: false,
-      passport: {},
       schoolStars: emptySchoolStars(),
       challenges: {},
       wheel: { day: dayKey(new Date(this.now())), freeUsed: false, adSpins: 0 },
@@ -928,7 +850,6 @@ export class LocalProfileStore {
             : null,
         progress: { ...EMPTY_PROGRESS, ...(parsed.progress ?? {}) },
         firstShiftClaimed: parsed.firstShiftClaimed === true,
-        passport: parsed.passport ?? {},
         schoolStars: { ...emptySchoolStars(), ...(parsed.schoolStars ?? {}) },
         challenges: parsed.challenges ?? {},
         wheel: parsed.wheel ?? { day: dayKey(new Date(this.now())), freeUsed: false, adSpins: 0 },

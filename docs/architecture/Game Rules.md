@@ -29,7 +29,7 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 
 ### Persistence
 
-A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). What is stored, and how, is in [[Server#Shift sink]]. In short: a shift row only for **accounts** with **money > 0**; a metrics row for every human shift, guests included; a wallet credit when the shift earned Cab Coins; the shift's [[#Passport]] stamps and their coins; challenge progress for every human shift. Bots are never recorded.
+A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). What is stored, and how, is in [[Server#Shift sink]]. In short: a shift row only for **accounts** with **money > 0**; a metrics row for every human shift, guests included; a wallet credit when the shift earned Cab Coins; challenge progress for every human shift. Bots are never recorded.
 
 ### Licence grade
 
@@ -190,7 +190,7 @@ A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS`
 
 Cabs are checked slowest first, so when two qualify on the same tick the slower one wins (exact ties go to the earlier joiner). A customer reserved for another cab (poach priority, see [[#Poaching]]) is not available until the reservation ends.
 
-On a fresh street pickup for a human cab (`!customer.carried && !cab.profile.bot`; never for bots or a poached/released customer), `pickFareDestination` (`shared/src/fareDestination.ts`) chooses a **forward-facing** destination based on the cab's heading and initial road departure direction (`departureDot >= 0 && straightDot >= 0`) so players continue forward rather than turning around; if the customer's rolled destination already satisfies this (and any last-minute budget), it is kept (preserving passport marks and viewpoint approaches). When `cab.timeLeft <= 60 s` (`CUSTOMERS.lastMinuteThresholdSeconds`), the destination is chosen to be finishable within `timeLeft + 2 s` (`lastMinuteCruiseSpeed = 22 m/s`, `lastMinuteOverheadSeconds = 2 s`, `lastMinuteBufferSeconds = 2 s`), relaxing `minFareDistance` down to **40 m** (`lastMinuteMinDistance`) when needed, falling back to the closest landmark if all exceed the budget, and trimming Group `later` legs that will not fit. When `cab.timeLeft <= 30 s` (`CUSTOMERS.finalRideThresholdSeconds`), `pickFareDestination` ignores `preferredIndex` and picks the longest finishable ride so players cannot squeeze in two rides, preferring forward destinations when they reach at least 85% of the longest fitting route or leave `<= pickupCutoffSeconds` remaining. The chosen landmark index is sent in `pickup.destination`.
+On a fresh street pickup for a human cab (`!customer.carried && !cab.profile.bot`; never for bots or a poached/released customer), `pickFareDestination` (`shared/src/fareDestination.ts`) chooses a **forward-facing** destination based on the cab's heading and initial road departure direction (`departureDot >= 0 && straightDot >= 0`) so players continue forward rather than turning around; if the customer's rolled destination already satisfies this (and any last-minute budget), it is kept (preserving viewpoint approaches). When `cab.timeLeft <= 60 s` (`CUSTOMERS.lastMinuteThresholdSeconds`), the destination is chosen to be finishable within `timeLeft + 2 s` (`lastMinuteCruiseSpeed = 22 m/s`, `lastMinuteOverheadSeconds = 2 s`, `lastMinuteBufferSeconds = 2 s`), relaxing `minFareDistance` down to **40 m** (`lastMinuteMinDistance`) when needed, falling back to the closest landmark if all exceed the budget, and trimming Group `later` legs that will not fit. When `cab.timeLeft <= 30 s` (`CUSTOMERS.finalRideThresholdSeconds`), `pickFareDestination` ignores `preferredIndex` and picks the longest finishable ride so players cannot squeeze in two rides, preferring forward destinations when they reach at least 85% of the longest fitting route or leave `<= pickupCutoffSeconds` remaining. The chosen landmark index is sent in `pickup.destination`.
 
 ## Fare timer
 
@@ -567,23 +567,22 @@ Server-only tuning in `server/src/game/bots.ts`.
 
 Cab Coins are the only in-game currency. Nothing else pays into them.
 
-| Source                    | Paid when                                                         | Reason in ledger                                                   |
-| ------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Street coins, trails      | Collected during the shift                                        | `shift`                                                            |
-| [[#Shift payout]]         | Shift banked                                                      | `shift`                                                            |
-| [[#Missions]] reward      | Mission completed                                                 | `shift`                                                            |
-| [[#Challenges]] reward    | Goal completed for the period                                     | `challenge`                                                        |
-| [[#Driving School]] stars | A lesson reaches a star it has not paid before                    | `school`                                                           |
-| [[#Ad bonus & perks]]     | A portal player finishes a public shift and watches a rewarded ad | `adBonus`                                                          |
-| First-shift bonus         | A player's very first banked shift                                | `firstShift`                                                       |
-| 2× Cab Coins boost        | Banked shift while `coinBoostShifts` > 0                          | `coinBoost`                                                        |
-| Daily Mystery Wheel       | Daily free spin or portal rewarded-ad extra spin                  | `wheel`                                                            |
-| [[#Passport]] coins       | Shift saved, for the stamps and page bonuses that shift earned    | `passport`, `passport-gold`, `passport-page`, `passport-gold-page` |
+| Source                    | Paid when                                                         | Reason in ledger |
+| ------------------------- | ----------------------------------------------------------------- | ---------------- |
+| Street coins, trails      | Collected during the shift                                        | `shift`          |
+| [[#Shift payout]]         | Shift banked                                                      | `shift`          |
+| [[#Missions]] reward      | Mission completed                                                 | `shift`          |
+| [[#Challenges]] reward    | Goal completed for the period                                     | `challenge`      |
+| [[#Driving School]] stars | A lesson reaches a star it has not paid before                    | `school`         |
+| [[#Ad bonus & perks]]     | A portal player finishes a public shift and watches a rewarded ad | `adBonus`        |
+| First-shift bonus         | A player's very first banked shift                                | `firstShift`     |
+| 2× Cab Coins boost        | Banked shift while `coinBoostShifts` > 0                          | `coinBoost`      |
+| Daily Mystery Wheel       | Daily free spin or portal rewarded-ad extra spin                  | `wheel`          |
 
 - The shift's collected coins and mission reward accumulate in the cab's `wallet` and are credited once, at bank time, together with the payout (`walletEarned + payout`).
 - Shop purchases spend from the balance. A purchase that would take the balance below 0 is refused (`402`, see [[#Shop]]).
 - Every credit and spend is a row in `wallet_ledger` keyed by `(owner, reason, ref)`, so a shift or challenge reward cannot be paid twice. Ref for a shift is `<owner>:<played at ISO>`; for a challenge `<period key>:<goal id>`.
-- Guests earn, keep and spend under their guest id. Registering or logging in while holding a guest session moves the ledger rows (and their coins), challenge progress, school stars, passport stamps, shop items and persona to the account, and ends the guest session. A shift the guest banks later is paid to the account. Details: [[Server#Guest handover]].
+- Guests earn, keep and spend under their guest id. Registering or logging in while holding a guest session moves the ledger rows (and their coins), challenge progress, school stars, shop items and persona to the account, and ends the guest session. A shift the guest banks later is paid to the account. Details: [[Server#Guest handover]].
 
 ### Shift payout
 
@@ -609,31 +608,6 @@ Paid at bank time by `shiftPayout(grade, rank, ranked, fares)` in `shared/src/ec
 - A mission is a shift-scoped goal: its stat (`ShiftStats`) must reach the target within the shift. Progress is shown on the HUD and in `self.mission`.
 - On completion the cab gets the mission's reward into its shift wallet and the `missionDone { mission, reward }` event is sent. A mission completes at most once per shift.
 - Rewards are 8–15 Cab Coins, paid through the wallet at bank time like any other shift coins.
-
-## Passport
-
-A stamp per landmark that a cab delivers a paid fare to. Only public worlds stamp: a party world and a bot never do. A cab in those has `passport: null`; a player with no stamps yet has `[]` (see [[Server#Passport]]).
-
-- **Page.** The page is every landmark that has a drop-off point ([[#Drop-off point]]), in landmark order. A landmark without one never stamps. Stamps are keyed by the landmark's string id, not its index.
-- **Which drop-offs count.** Every paid drop-off counts, Slow and Normal too: each leg of a group fare, and a passenger the cab picked up after a poach. A failed fare pays nothing and stamps nothing.
-- **Stamp rules.**
-  - An unstamped landmark gets a stamp. A Speedy drop-off makes that stamp gold at once.
-  - A stamped landmark that is not gold becomes gold on a Speedy drop-off.
-  - Any other drop-off to a landmark does nothing.
-
-| Reward    | Cab Coins                          | Paid when                                                                      |
-| --------- | ---------------------------------- | ------------------------------------------------------------------------------ |
-| Stamp     | `PASSPORT.stampCoins` = **10**     | A new stamp                                                                    |
-| Gold      | `PASSPORT.goldCoins` = **10**      | A stamp becomes gold, on top of the stamp coins (a Speedy first stamp pays 20) |
-| Full page | `PASSPORT.pageCoins` = **150**     | The drop-off that gives the page its last missing stamp                        |
-| All gold  | `PASSPORT.goldPageCoins` = **300** | The drop-off that makes the page's last landmark gold                          |
-
-A drop-off can earn a stamp, a page bonus, or both.
-
-- **Not the wallet yet.** The drop-off event carries `stampCoins` for the callout and the results line. The cab's `wallet` does not change then.
-- **Paid at shift save.** The [[Server#Shift sink]] credits the coins when the shift is saved. Reasons: `passport` and `passport-gold` with ref `<city>:<landmark>`; `passport-page` and `passport-gold-page` with ref `<city>`. The ledger's unique `(owner, reason, ref)` key means each reward pays once, even when a landmark is stamped again later.
-- **Not in the shift numbers.** Passport coins are not in `walletEarned`, `stats.coins` or shift money. The [[#Ad bonus]] doubles `walletEarned + payout` only, so it never doubles them.
-- **Guests.** Guest stamps and their ledger rows move to the account on registering or logging in ([[Server#Guest handover]]).
 
 ## Challenges
 

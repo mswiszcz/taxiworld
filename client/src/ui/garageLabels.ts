@@ -72,7 +72,6 @@ export const PANEL_LABELS: Record<PanelEntry, string> = {
   challenges: "Challenges",
   pass: "Rush Pass",
   hotShift: "Hot Shift",
-  passport: "Passport",
   leaderboard: "Leaderboard",
 };
 
@@ -80,7 +79,6 @@ export const PANEL_ICONS: Record<PanelEntry, string> = {
   challenges: "M6 21V4M6 4h12l-2 4 2 4H6",
   pass: "M12 2l3.1 6.3L22 9.3l-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z",
   hotShift: "M13 2L4 14h7l-1 8 9-12h-7z",
-  passport: "M6 3h11v18H6zM12 9.5a2.5 2.5 0 1 0 0 .1M9 16h6",
   leaderboard: "M4 20V12h5v8M10 20V6h5v14M16 20v-6h5v6",
 };
 

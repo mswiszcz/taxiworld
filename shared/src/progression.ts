@@ -39,7 +39,6 @@ export interface OwnerProgress {
   poaches: number;
   smashes: number;
   speedy: number;
-  stamps: number;
   schoolStars: number;
 }
 
@@ -55,7 +54,6 @@ export const EMPTY_PROGRESS: OwnerProgress = {
   poaches: 0,
   smashes: 0,
   speedy: 0,
-  stamps: 0,
   schoolStars: 0,
 };
 
@@ -90,11 +88,9 @@ export interface ShiftRepInput {
     "fares" | "speedy" | "drifts" | "closeShaves" | "airTimes" | "poaches" | "smashes" | "money"
   >;
   grade: LicenceGrade;
-  stamps?: number;
-  goldStamps?: number;
 }
 
-export function shiftRep({ stats, grade, stamps = 0, goldStamps = 0 }: ShiftRepInput): number {
+export function shiftRep({ stats, grade }: ShiftRepInput): number {
   const activity =
     stats.fares + stats.drifts + stats.closeShaves + stats.airTimes + stats.poaches + stats.smashes;
   if (stats.fares < 1 && activity === 0) return 0;
@@ -107,8 +103,7 @@ export function shiftRep({ stats, grade, stamps = 0, goldStamps = 0 }: ShiftRepI
     stats.poaches * 15 +
     stats.smashes * 2 +
     Math.floor(Math.max(0, stats.money) * 0.4);
-  const stampBonus = stamps * 35 + goldStamps * 50;
-  return base + GRADE_REP_BONUS[grade] + stampBonus;
+  return base + GRADE_REP_BONUS[grade];
 }
 
 export type ProgressStat = Exclude<keyof OwnerProgress, "bestGrade" | "rep">;
@@ -225,7 +220,7 @@ export const ITEM_UNLOCKS: Partial<Record<FencedItemId, UnlockRule>> = {
   graphicUnionJack: tier(4),
   wrapHexCarbon: tier(4),
   wrapDragon: all(tier(3), milestone("drifts", 15, "Hold 15 drifts")),
-  wrapCrownApex: all(tier(4), milestone("stamps", 5, "Collect 5 Passport stamps")),
+  wrapCrownApex: all(tier(4), milestone("speedy", 15, "Land 15 Speedy drop-offs")),
   wrapMwHero: all(tier(5), grade("A")),
 
   // Neon & Extras

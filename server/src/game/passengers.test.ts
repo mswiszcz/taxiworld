@@ -400,8 +400,6 @@ describe("passengers", () => {
         stopsLeft: 1,
         next: leg.destinationIndex,
         landmark: first.index,
-        stamp: null,
-        stampCoins: 0,
         speedBonus: SPEED_BONUS.speedy,
       });
       expect(cab.fare).toBe(fare);
@@ -499,8 +497,6 @@ describe("passengers", () => {
         stopsLeft: 0,
         next: null,
         landmark: 0,
-        stamp: null,
-        stampCoins: 0,
       };
       expect(eventVisible(event, b, sim)).toBe(true);
     });

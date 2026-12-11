@@ -46,7 +46,7 @@ async function open(db: PGlite, migrations: string): Promise<TestDatabase> {
     pool,
     reset: async () => {
       await pool.query(
-        "TRUNCATE users, shifts, wallets, wallet_ledger, inventory, equipped_cosmetics, equipped_parts, cab_plates, personas, emote_wheels, owner_progress, challenge_progress, school_stars, passport_stamps, shift_metrics, client_metrics, owner_aliases, wheel_spins, leaderboard_scores, ad_refund_parts, ad_impressions_daily, ad_campaign_creatives, ad_campaigns, ad_creatives, ad_topups, advertiser_ledger, advertisers",
+        "TRUNCATE users, shifts, wallets, wallet_ledger, inventory, equipped_cosmetics, equipped_parts, cab_plates, personas, emote_wheels, owner_progress, challenge_progress, school_stars, shift_metrics, client_metrics, owner_aliases, wheel_spins, leaderboard_scores, ad_refund_parts, ad_impressions_daily, ad_campaign_creatives, ad_campaigns, ad_creatives, ad_topups, advertiser_ledger, advertisers",
       );
     },
     stop: async () => {

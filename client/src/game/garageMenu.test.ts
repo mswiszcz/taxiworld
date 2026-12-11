@@ -573,7 +573,7 @@ describe("home", () => {
       const party = context({ party: true });
       const view = menuView(party, homeState());
       expect(view.home).toEqual(["drive", "garage", "rewards"]);
-      expect(view.rewardTabs).toEqual(["challenges", "pass", "passport"]);
+      expect(view.rewardTabs).toEqual(["challenges", "pass"]);
     });
 
     it("skips absent entries", () => {
@@ -591,7 +591,7 @@ describe("home", () => {
     it("drops leaderboard from rewardTabs", () => {
       const noBoard = context({ leaderboard: false });
       const view = menuView(noBoard, { ...homeState("rewards"), panel: "leaderboard" });
-      expect(view.rewardTabs).toEqual(["challenges", "pass", "hotShift", "passport"]);
+      expect(view.rewardTabs).toEqual(["challenges", "pass", "hotShift"]);
       expect(menuView(noBoard, { ...view, level: "panel" } as never)).toBeDefined();
       const entered = drive(noBoard, { ...homeState("rewards"), panel: "leaderboard" }, "act");
       expect(menuView(noBoard, entered).panel).toBe("challenges");
@@ -643,9 +643,7 @@ describe("home", () => {
     expect(menuView(ctx, pass).panel).toBe("pass");
     const hotShift = drive(ctx, pass, "nextChip");
     expect(menuView(ctx, hotShift).panel).toBe("hotShift");
-    const passport = drive(ctx, hotShift, "nextChip");
-    expect(menuView(ctx, passport).panel).toBe("passport");
-    const board = drive(ctx, passport, "nextChip");
+    const board = drive(ctx, hotShift, "nextChip");
     expect(menuView(ctx, board).panel).toBe("leaderboard");
     const wrapped = drive(ctx, board, "nextChip");
     expect(menuView(ctx, wrapped).panel).toBe("challenges");
@@ -655,8 +653,8 @@ describe("home", () => {
   });
 
   it("switches Rewards & Goals tab directly via pick panel and launches school/hotShift", () => {
-    const picked = drive(ctx, homeState("rewards"), { pick: "panel", panel: "passport" });
-    expect(menuView(ctx, picked)).toMatchObject({ level: "panel", panel: "passport" });
+    const picked = drive(ctx, homeState("rewards"), { pick: "panel", panel: "hotShift" });
+    expect(menuView(ctx, picked)).toMatchObject({ level: "panel", panel: "hotShift" });
     expect(step(ctx, picked, { pick: "school" })).toMatchObject({
       action: { kind: "start", mode: "school" },
       cues: ["click"],

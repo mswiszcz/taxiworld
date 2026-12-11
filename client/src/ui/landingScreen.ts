@@ -517,7 +517,6 @@ export function renderLandingScreen(
   const personaDock = el("div", { class: "persona-panel", hidden: true });
   const shop = garage({
     session,
-    city: "london",
     body: () => loadout.body,
     picker: pickerView,
     party: Boolean(options.party),

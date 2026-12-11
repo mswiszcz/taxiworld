@@ -139,7 +139,6 @@ const BURST_HEIGHT = 2.2;
 const TOP_SPEED_FACTOR = 1.25;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
-const NO_STAMPS: ReadonlySet<number> = new Set<number>();
 const GOOD_GRADES: ReadonlySet<LicenceGrade> = new Set(["S", "A", "B"]);
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
 
@@ -499,7 +498,7 @@ export class SoloRun {
       smash,
       props,
       boarding,
-      landmarks: landmarkMarks(city.landmarks, null),
+      landmarks: landmarkMarks(city.landmarks),
     };
 
     this.container.replaceChildren(
@@ -1206,7 +1205,6 @@ export class SoloRun {
         payout: 0,
         walletEarned: 0,
         guest: false,
-        passport: undefined,
         photos: ready.shiftPhotos.list(),
         shop: {
           balance: shopState?.balance ?? 0,
@@ -1354,7 +1352,6 @@ export class SoloRun {
       remotes: this.remotePoses,
       traffic: this.trafficPoses,
       customers,
-      stampCustomers: NO_STAMPS,
       carrying: Boolean(session.fare),
       hiddenCustomers: jumping.hidden,
       jumpers: jumping.figures,
@@ -1763,7 +1760,6 @@ export class SoloRun {
         position,
         heading: pose.heading,
         customers: waiting,
-        stampCustomers: NO_STAMPS,
         parcels,
         destination: destination?.position,
         route: guidance?.route && gpsActive ? remainingRoute(guidance.route, guidance.along) : [],

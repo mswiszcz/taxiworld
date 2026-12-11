@@ -47,7 +47,7 @@ All 10 playable cars (`cabbie` through `pickup`) now carry `CarMetrics` + `car_p
 
 ## Street Rep & Skill Progression Fencing
 
-- **`shared/src/progression.ts`**: defines 5 Street Rep Tiers (`T1 Rookie` 0 Rep, `T2 Cruiser` 250 Rep, `T3 Tuner` 800 Rep, `T4 Outlaw` 2000 Rep, `T5 Most Wanted` 4500 Rep), `shiftRep(...)` formula, `SCHOOL_STAR_REP`, `ITEM_UNLOCKS` (tier gates, milestone requirements such as drifts/poaches/airtimes/stamps, and Driving School licence grades), `unlockStatus(...)`, and `nextUnlockTeaser(...)`.
+- **`shared/src/progression.ts`**: defines 5 Street Rep Tiers (`T1 Rookie` 0 Rep, `T2 Cruiser` 250 Rep, `T3 Tuner` 800 Rep, `T4 Outlaw` 2000 Rep, `T5 Most Wanted` 4500 Rep), `shiftRep(...)` formula, `SCHOOL_STAR_REP`, `ITEM_UNLOCKS` (tier gates, milestone requirements such as drifts/poaches/airtimes/speedy drop-offs, and Driving School licence grades), `unlockStatus(...)`, and `nextUnlockTeaser(...)`.
 - **`server/migrations/017_garage_progression.sql` & `ProgressionRepository`**: persists per-owner `owner_progress`, awards Rep and stats on completed shifts and school stars, merges guest progress during registration handover, and emits `repEarned`, `tierBefore`, `tierAfter` on `shiftOver`.
 - **Server & UI Fencing**: `POST /api/shop/buy` enforces `unlockStatus` authoritatively (`HTTP 403` when locked). In the Garage UI, locked items and cars display their corner lock badge + Info Card unlock requirement progress bar while still letting players preview every locked part and vinyl live on the 3D showroom cab; buying an item automatically equips it.
 

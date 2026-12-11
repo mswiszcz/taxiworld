@@ -287,7 +287,7 @@ People are the six whole crowd figures of [[Model Delivery#Crowd figures]] ([[20
 - `eventDressing` scales each protest marcher's matrix, and the placard it carries with it.
 - The seated passenger is not scaled: it stays at the art size, which is the size the seat is placed for ([[#Passenger]]).
 
-What follows the scale: the contact shadow (0.92 m), the wall keep-out radius (`PERSON_WALL_RADIUS`, 0.40 m), the dog lead's hand (`HAND` in `render/fauna/fauna.ts`), the hail bubble (2.07 m) and the cues above a customer, which rise by the 0.26 m the tallest head gained: the marker floats at 2.96 m, emblems at 4.56 m and a stamp above an emblem at 6.26 m. Leap and hop heights are absolute and did not change.
+What follows the scale: the contact shadow (0.92 m), the wall keep-out radius (`PERSON_WALL_RADIUS`, 0.40 m), the dog lead's hand (`HAND` in `render/fauna/fauna.ts`), the hail bubble (2.07 m) and the cues above a customer, which rise by the 0.26 m the tallest head gained: the marker floats at 2.96 m and emblems at 4.56 m. Leap and hop heights are absolute and did not change.
 
 Each frame `WorldView` steps the walkers and draws every member: within 45 m (`crowdLod` → `near`) with the near mesh, further with the far mesh. Both play the same clips, because the two files share the skeleton. The per-frame path reuses one figure, placement, motion and reaction object.
 

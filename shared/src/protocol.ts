@@ -28,7 +28,6 @@ import { DAY_KEY_PATTERN } from "./cityEvents.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
 import type { ShiftStats } from "./challenges.ts";
 import { PASSENGER_KINDS, type PassengerKind } from "./passengers.ts";
-import type { StampKind, StampView } from "./passport.ts";
 import {
   PARTY,
   PARTY_BOT_LEVELS,
@@ -90,16 +89,9 @@ export const pokiLoadoutSchema = z.object({
 });
 export type PokiLoadout = z.infer<typeof pokiLoadoutSchema>;
 
-export const pokiStampSchema = z.object({
-  landmark: z.string().min(1).max(80),
-  gold: z.boolean(),
-});
-export type PokiStamp = z.infer<typeof pokiStampSchema>;
-
 export const pokiShiftUpdateSchema = z.object({
   rep: z.number().int().min(0).max(1_000_000).default(0),
   loadout: pokiLoadoutSchema.default({ cosmetics: {} }),
-  passport: z.array(pokiStampSchema).max(100).default([]),
   firstShiftEligible: z.boolean().default(false),
   coinBoostShifts: z.number().int().min(0).max(20).default(0),
   startItem: z.enum(ITEM_IDS).optional(),
@@ -702,8 +694,6 @@ export type GameEvent =
       stopsLeft: number;
       next: number | null;
       landmark: number;
-      stamp: StampKind | null;
-      stampCoins: number;
       comboMult?: number;
       streakBonus?: number;
       speedBonus?: number;
@@ -787,7 +777,6 @@ export type GameEvent =
       podium?: PodiumEntry[];
       shiftRef?: string;
       stats?: ShiftStats;
-      stamps?: StampView[];
       hotShift?: HotShiftShiftSummary;
     }
   | { kind: "propBroken"; net: number; prop: number }
@@ -820,7 +809,6 @@ export interface WelcomeMessage {
   brokenProps: number[];
   spec: CarSpec;
   ads: AdAssignment[];
-  passport: StampView[] | null;
   hotDrop?: boolean;
   hotShift?: boolean;
   chargedStart?: ItemId;

@@ -15,7 +15,6 @@ import {
   passengerDotColor,
   type CustomerMarkerShape,
 } from "../game/colorblind.ts";
-import type { StampState } from "../game/garage.ts";
 import { placeNames, type LandmarkMark } from "../game/landmarkMarks.ts";
 import {
   boundsOnFrame,
@@ -93,7 +92,6 @@ export interface MinimapState {
   position: Vec2;
   heading: number;
   customers: readonly CustomerView[];
-  stampCustomers: ReadonlySet<number>;
   parcels: readonly ParcelView[];
   destination: Vec2 | undefined;
   route: readonly Vec2[];
@@ -343,7 +341,6 @@ export class Minimap {
       } else {
         this.dot(point, radius, color, true, outlineColor);
       }
-      if (state.stampCustomers.has(customer.id)) this.ring(point);
     }
     const waypoints =
       state.route.length > 0 ? state.route : state.destination ? [state.destination] : [];
@@ -686,7 +683,7 @@ export class Minimap {
     const anchors = shown.map((mark) => toFramePoint(frame, mark.position));
     const glyphCss = named ? FRAME_GLYPH_CSS : FOLLOW_GLYPH_CSS;
     shown.forEach((mark, i) =>
-      this.glyph(anchors[i]!, mark.state, (glyphCss / css) * depthScale(frame, mark.position)),
+      this.glyph(anchors[i]!, (glyphCss / css) * depthScale(frame, mark.position)),
     );
     if (!named) return;
     const nameSize = NAME_CSS / css;
@@ -746,42 +743,21 @@ export class Minimap {
     return boxes;
   }
 
-  private glyph([x, y]: Vec2, state: StampState, size: number): void {
+  private glyph([x, y]: Vec2, size: number): void {
     const { context } = this;
     context.save();
     context.translate(x, y);
     context.scale(size / 2, size / 2);
     context.lineJoin = "round";
-    if (state === "gold") {
-      context.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const radius = i % 2 === 0 ? 1.1 : 0.48;
-        const angle = -Math.PI / 2 + (i * Math.PI) / 5;
-        context.lineTo(radius * Math.cos(angle), radius * Math.sin(angle) + 0.08);
-      }
-      context.closePath();
-      context.lineWidth = 0.36;
-      context.strokeStyle = INK;
-      context.stroke();
-      context.fillStyle = GOLD;
-      context.fill();
-    } else {
-      context.fillStyle = INK;
-      context.beginPath();
-      context.arc(0, 0, 1, 0, Math.PI * 2);
-      context.fill();
-      context.fillStyle = "#ffffff";
-      context.strokeStyle = "#ffffff";
-      context.beginPath();
-      if (state === "stamped") {
-        context.arc(0, 0, 0.74, 0, Math.PI * 2);
-        context.fill();
-      } else {
-        context.arc(0, 0, 0.6, 0, Math.PI * 2);
-        context.lineWidth = 0.3;
-        context.stroke();
-      }
-    }
+    context.fillStyle = INK;
+    context.beginPath();
+    context.arc(0, 0, 1, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = "#ffffff";
+    context.beginPath();
+    context.arc(0, 0, 0.6, 0, Math.PI * 2);
+    context.lineWidth = 0.3;
+    context.stroke();
     context.restore();
   }
 
@@ -902,19 +878,6 @@ export class Minimap {
       context.beginPath();
       context.arc(0, 0, radius, 0, Math.PI * 2);
       context.lineWidth = 1.8;
-      context.strokeStyle = "#ffffff";
-      context.stroke();
-    });
-  }
-
-  private ring(point: Vec2): void {
-    this.marker(point, this.markerScale, (context) => {
-      context.beginPath();
-      context.arc(0, 0, 10, 0, Math.PI * 2);
-      context.lineWidth = 7;
-      context.strokeStyle = INK;
-      context.stroke();
-      context.lineWidth = 4;
       context.strokeStyle = "#ffffff";
       context.stroke();
     });

@@ -103,7 +103,6 @@ class FakeWorld implements RoundWorld {
       brokenProps: [],
       spec: CARS[profile.car],
       ads: [],
-      passport: null,
     });
   }
 

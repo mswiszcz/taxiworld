@@ -97,9 +97,9 @@ export class Presentation {
     this.sound.cue("doorOpen");
   }
 
-  dropoff(time: number, result: DropoffResult, stampLine?: string, landmarkId?: string): void {
+  dropoff(time: number, result: DropoffResult, landmarkId?: string): void {
     const breakdown = dropoffBreakdown(result);
-    const callout = dropoffCallout(breakdown, stampLine);
+    const callout = dropoffCallout(breakdown);
     this.callouts.push(callout, time);
     this.chatter.say(
       "thanks",

@@ -1,24 +1,12 @@
 import type { Landmark, Vec2 } from "@taxiworld/shared";
-import type { StampState } from "./garage.ts";
-import type { Passport } from "./passport.ts";
 
 export interface LandmarkMark {
   name: string;
   position: Vec2;
-  state: StampState;
 }
 
-export function landmarkMarks(
-  landmarks: readonly Landmark[],
-  passport: Passport | null,
-): LandmarkMark[] {
-  const marks: LandmarkMark[] = [];
-  for (const landmark of landmarks) {
-    const state = passport ? passport.state(landmark.id) : "empty";
-    if (state === undefined) continue;
-    marks.push({ name: landmark.name, position: landmark.position, state });
-  }
-  return marks;
+export function landmarkMarks(landmarks: readonly Landmark[]): LandmarkMark[] {
+  return landmarks.map((landmark) => ({ name: landmark.name, position: landmark.position }));
 }
 
 export interface NameLabel {

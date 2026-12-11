@@ -72,7 +72,7 @@ describe("Daily Hot Shift HTTP & medal payouts", () => {
     const { token, user } = await registerUser(app, "hot_shifter");
     const headers = { authorization: `Bearer ${token}` };
 
-    const sink = new DatabaseShiftSink(database.pool, { error: () => undefined }, async () => []);
+    const sink = new DatabaseShiftSink(database.pool, { error: () => undefined });
 
     // Run 1: £360 -> Bronze (40) + Silver (75) = 115 coins
     sink.record({
@@ -96,7 +96,6 @@ describe("Daily Hot Shift HTTP & medal payouts", () => {
       hotShiftDay: FIXED_DAY,
       playedAt: new Date(`${FIXED_DAY}T10:00:00Z`),
       metrics: { carryingSeconds: 50, contestedPickups: 0, crowdAvg: 0 },
-      stamps: [],
     });
     await sink.flush();
 
@@ -131,7 +130,6 @@ describe("Daily Hot Shift HTTP & medal payouts", () => {
       hotShiftDay: FIXED_DAY,
       playedAt: new Date(`${FIXED_DAY}T11:00:00Z`),
       metrics: { carryingSeconds: 70, contestedPickups: 0, crowdAvg: 0 },
-      stamps: [],
     });
     await sink.flush();
 

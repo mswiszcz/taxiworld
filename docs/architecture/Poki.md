@@ -113,7 +113,7 @@ All rewarded buttons on Poki use the non-green `.btn-reward` amber-orange style 
 
 ### Local progression and Poki Cloud Save
 
-When `VITE_PLATFORM === "poki"`, `client/src/app/api.ts` routes profile, shop, garage, driving school, daily/weekly challenges, passport stamps, daily wheel, and rewarded ad perks through `LocalProfileStore` (`client/src/app/localProfile.ts`), persisting state in `localStorage` under `taxiworld.profile.v1` (with an in-memory fallback when storage is restricted). Logged-in Poki users get automatic cross-device sync via Poki Cloud Save without hitting our database.
+When `VITE_PLATFORM === "poki"`, `client/src/app/api.ts` routes profile, shop, garage, driving school, daily/weekly challenges, daily wheel, and rewarded ad perks through `LocalProfileStore` (`client/src/app/localProfile.ts`), persisting state in `localStorage` under `taxiworld.profile.v1` (with an in-memory fallback when storage is restricted). Logged-in Poki users get automatic cross-device sync via Poki Cloud Save without hitting our database.
 
 On WebSocket connect (`hello`) and wave requeue (`startShift`), the client sends a compact `profile` payload (`pokiHelloProfileSchema` / `pokiShiftUpdateSchema`) checked statelessly by the server (`STORAGE_MODE=lean`). Shift outcomes still batch asynchronously to Postgres `shift_metrics` and Top-100 `leaderboard_scores`, and funnel/ad events fire non-blocking `POST /api/metrics/event`.
 
@@ -166,7 +166,7 @@ The SDK turns debug mode on by itself on `localhost`, `127.0.0.1` and `[::1]`, a
 
 ## Known limits
 
-- **Poki players keep progression in Poki Cloud Save.** No Poki account sign-in until we have a team API key ([[#Settings]]). Coins, cabs, cosmetics, persona, school stars, passport stamps, challenges, and wheel state live in `localStorage` (`taxiworld.profile.v1`), synced automatically by Poki Cloud Save for logged-in Poki users; only funnel telemetry and Top-100 leaderboard entries hit Postgres on the `STORAGE_MODE=lean` server.
+- **Poki players keep progression in Poki Cloud Save.** No Poki account sign-in until we have a team API key ([[#Settings]]). Coins, cabs, cosmetics, persona, school stars, challenges, and wheel state live in `localStorage` (`taxiworld.profile.v1`), synced automatically by Poki Cloud Save for logged-in Poki users; only funnel telemetry and Top-100 leaderboard entries hit Postgres on the `STORAGE_MODE=lean` server.
 - **Cloud saves ignore prefixes.** If any browser caches ever use `localStorage`, prefix them with `poki_ignore*` so Poki does not sync them; `taxiworld.profile.v1` is intentionally synced.
 - **Pointer lock and space-to-pause.** The game uses no pointer lock. The pause key is Esc or P, not Space.
 - **The shareable URL path is untested end to end.** `?gdparty=` forwarding into the iframe is read from SDK code. Verify it in Preview.

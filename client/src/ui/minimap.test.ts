@@ -204,7 +204,6 @@ const state = (): MinimapState => ({
   position: [50, 0],
   heading: 0,
   customers: [],
-  stampCustomers: new Set(),
   parcels: [],
   destination: undefined,
   route: [],
@@ -461,7 +460,6 @@ describe("Minimap", () => {
     const landmark = {
       name: "Big Ben",
       position: [60, 0] as [number, number],
-      state: "empty" as const,
     };
     const landmarkFills = (context: StubContext) =>
       context.fills.filter((fill) => fill.style === INK && fill.rect === undefined);

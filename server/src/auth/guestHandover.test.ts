@@ -3,7 +3,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ChallengeRepository } from "../db/challenges.ts";
 import { HotShiftRepository } from "../db/hotShift.ts";
 import { LoadoutRepository } from "../db/loadouts.ts";
-import { PassportRepository } from "../db/passport.ts";
 import { RushPassRepository } from "../db/rushPass.ts";
 import { SchoolRepository } from "../db/school.ts";
 import { StreakRepository } from "../db/streak.ts";
@@ -59,7 +58,6 @@ function handOver(): Promise<void> {
         wallet,
         challenges: new ChallengeRepository(database.pool),
         school,
-        passport: new PassportRepository(database.pool),
         loadouts,
         wheel: new WheelRepository(database.pool),
         streak: new StreakRepository(database.pool),

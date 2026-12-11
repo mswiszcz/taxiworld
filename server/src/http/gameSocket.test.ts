@@ -1,4 +1,3 @@
-import fastifyWebsocket from "@fastify/websocket";
 import {
   CARS,
   MAX_MESSAGE_BYTES,
@@ -12,8 +11,7 @@ import {
   personaSchema,
   type Persona,
 } from "@taxiworld/shared";
-import Fastify, { type FastifyInstance } from "fastify";
-import RedisMock from "ioredis-mock";
+import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { buildApp } from "../app.ts";
@@ -26,21 +24,14 @@ import {
 } from "../test/app.ts";
 import { TEST_DAY, TEST_YESTERDAY } from "../test/fixtures.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
-import { SessionStore } from "../auth/sessions.ts";
 import { ProgressionRepository } from "../db/progression.ts";
-import { UserRepository } from "../db/users.ts";
 import { WalletRepository } from "../db/wallet.ts";
 import { AdPerksStore } from "../game/adPerksStore.ts";
-import { InProcessWorldHost } from "../game/host/inProcessHost.ts";
 import { Lobby } from "../game/lobby.ts";
-import { Party } from "../game/party.ts";
-import { PartyRegistry } from "../game/partyRegistry.ts";
-import { PartyStore } from "../game/partyStore.ts";
-import type { PassportSource } from "../game/progress.ts";
-import { TEST_PERSONA, buildTestRuntime } from "../test/fixtures.ts";
+import { TEST_PERSONA } from "../test/fixtures.ts";
 import { connectSocket } from "../test/socket.ts";
 import type { WorldHandle } from "../game/host/types.ts";
-import { CLOSE_CODES, MAX_BAD_MESSAGES, STALE_FRAME_MS, registerGameSocket } from "./gameSocket.ts";
+import { CLOSE_CODES, MAX_BAD_MESSAGES, STALE_FRAME_MS } from "./gameSocket.ts";
 
 let database: TestDatabase;
 let app: FastifyInstance;
@@ -495,93 +486,6 @@ describe("WebSocket /ws origin", () => {
   });
 });
 
-describe("WebSocket /ws passport", () => {
-  const load = vi.fn<PassportSource["load"]>();
-  let sessions: SessionStore;
-  let parties: PartyRegistry;
-
-  beforeEach(async () => {
-    await database.reset();
-    load.mockReset();
-    const redis = new RedisMock();
-    await redis.flushall();
-    sessions = new SessionStore(redis);
-    const host = new InProcessWorldHost({
-      loadCity: async () => buildTestRuntime(),
-      shifts: { record: () => undefined },
-    });
-    app = Fastify();
-    parties = new PartyRegistry(new PartyStore(redis), {
-      node: "test",
-      random: Math.random,
-      log: app.log,
-      createWorld: async () => null,
-      today: () => TEST_DAY,
-    });
-    await app.register(fastifyWebsocket);
-    registerGameSocket(app, {
-      sessions,
-      users: new UserRepository(database.pool),
-      lobby: new Lobby(host, { botTarget: 0 }),
-      loadouts: {
-        load: async () => ({ loadout: { cosmetics: {} }, owned: new Set() }),
-      },
-      passport: { load },
-      parties,
-      origins: { allows: null },
-      today: () => TEST_DAY,
-    });
-    app.addHook("onClose", async () => {
-      await host.close();
-      parties.close();
-      redis.disconnect();
-    });
-    const address = await app.listen({ port: 0, host: "127.0.0.1" });
-    url = `${address.replace("http", "ws")}/ws`;
-  });
-
-  async function welcomeFor(token: string) {
-    const client = await connectSocket(url);
-    client.send(hello(token));
-    const welcome = await client.next("welcome");
-    client.socket.close();
-    return welcome;
-  }
-
-  describe("with a public city", () => {
-    it("welcomes with the loaded stamps", async () => {
-      load.mockResolvedValue([{ landmark: "tower", gold: true }]);
-      const { token, id } = await sessions.createGuest("Visitor");
-      const welcome = await welcomeFor(token);
-      expect(welcome).toMatchObject({ passport: [{ landmark: "tower", gold: true }] });
-      expect(load).toHaveBeenCalledWith(id, "london");
-    });
-  });
-
-  describe("when the load fails", () => {
-    it("joins with an empty passport", async () => {
-      load.mockRejectedValue(new Error("database down"));
-      const { token } = await sessions.createGuest("Visitor");
-      expect(await welcomeFor(token)).toMatchObject({ passport: [] });
-    });
-  });
-
-  describe("with a party", () => {
-    it("does not load the passport", async () => {
-      const join = vi.spyOn(Party.prototype, "join");
-      const { token, id } = await sessions.createGuest("Visitor");
-      const code = (await parties.create({ id, name: "Visitor" }))!;
-      const client = await connectSocket(url);
-      client.send({ ...hello(token), city: undefined, day: undefined, party: code });
-      await client.next("partyState");
-      client.socket.close();
-      expect(join.mock.calls[0]?.[0]).toMatchObject({ id, passport: null });
-      expect(load).not.toHaveBeenCalled();
-      join.mockRestore();
-    });
-  });
-});
-
 describe("WebSocket /ws test drive", () => {
   beforeEach(() => serve(0));
 
@@ -702,7 +606,6 @@ describe("Poki lean mode (storageMode: lean, redis: null)", () => {
         name: "LeanCab_1",
         rep: 300,
         loadout: { cosmetics: {}, plate: "POKI1" },
-        passport: [{ landmark: "big-ben", gold: false }],
         firstShiftEligible: true,
         coinBoostShifts: 0,
       },
@@ -712,7 +615,6 @@ describe("Poki lean mode (storageMode: lean, redis: null)", () => {
       t: "welcome",
       selfId: "poki-12345678",
       plate: "POKI1",
-      passport: [{ landmark: "big-ben", gold: false }],
     });
 
     const firstWorld = (await joinSpy.mock.results[0]!.value) as WorldHandle;
@@ -722,7 +624,6 @@ describe("Poki lean mode (storageMode: lean, redis: null)", () => {
       profile: {
         rep: 420,
         loadout: { cosmetics: {}, plate: "POKI2" },
-        passport: [{ landmark: "big-ben", gold: true }],
         firstShiftEligible: false,
         coinBoostShifts: 1,
         startItem: "juggernaut",
@@ -734,7 +635,6 @@ describe("Poki lean mode (storageMode: lean, redis: null)", () => {
       selfId: "poki-12345678",
       plate: "POKI2",
       chargedStart: "juggernaut",
-      passport: [{ landmark: "big-ben", gold: true }],
     });
 
     const metric = await app.inject({

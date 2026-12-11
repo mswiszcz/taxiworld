@@ -156,7 +156,7 @@ export class PartySession {
       body: loadout.body,
       platform,
       ...(import.meta.env.VITE_PLATFORM === "poki"
-        ? { profile: pokiProfile.helloProfile("london", loadout.car, session.user.username) }
+        ? { profile: pokiProfile.helloProfile(loadout.car, session.user.username) }
         : {}),
     };
   }

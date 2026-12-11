@@ -38,14 +38,10 @@ export class ProgressionRepository {
   constructor(private readonly pool: Pool) {}
 
   async load(ownerId: string, client: Queryable = this.pool): Promise<OwnerProgress> {
-    const [progressResult, stampsResult, schoolResult] = await Promise.all([
+    const [progressResult, schoolResult] = await Promise.all([
       client.query<ProgressRow>(
         `SELECT rep, shifts, fares, money, best_grade, drifts, shaves, air_times, poaches, smashes, speedy
          FROM owner_progress WHERE owner_id = $1`,
-        [ownerId],
-      ),
-      client.query<{ count: string }>(
-        "SELECT count(*) AS count FROM passport_stamps WHERE owner_id = $1",
         [ownerId],
       ),
       client.query<{ stars: string }>(
@@ -54,9 +50,8 @@ export class ProgressionRepository {
       ),
     ]);
     const row = progressResult.rows[0];
-    const stamps = Number(stampsResult.rows[0]?.count ?? 0);
     const schoolStars = Number(schoolResult.rows[0]?.stars ?? 0);
-    if (!row) return { ...EMPTY_PROGRESS, stamps, schoolStars };
+    if (!row) return { ...EMPTY_PROGRESS, schoolStars };
     return {
       rep: row.rep,
       shifts: row.shifts,
@@ -69,7 +64,6 @@ export class ProgressionRepository {
       poaches: row.poaches,
       smashes: row.smashes,
       speedy: row.speedy,
-      stamps,
       schoolStars,
     };
   }
@@ -77,12 +71,10 @@ export class ProgressionRepository {
   async recordShift(
     client: Queryable,
     ownerId: string,
-    outcome: Pick<ShiftOutcome, "stats" | "grade" | "stamps" | "party">,
+    outcome: Pick<ShiftOutcome, "stats" | "grade" | "party">,
   ): Promise<number> {
     if (outcome.party) return 0;
-    const stamps = outcome.stamps.length;
-    const goldStamps = outcome.stamps.filter((stamp) => stamp.gold).length;
-    const rep = shiftRep({ stats: outcome.stats, grade: outcome.grade, stamps, goldStamps });
+    const rep = shiftRep({ stats: outcome.stats, grade: outcome.grade });
     const earnedMoney = Math.max(0, Math.floor(outcome.stats.money));
     await client.query(
       `INSERT INTO owner_progress (

@@ -36,12 +36,11 @@ describe("ProgressionRepository", () => {
       smashes: 2,
       money: 150,
     };
-    const expectedRep = shiftRep({ stats, grade: "B", stamps: 1, goldStamps: 1 });
+    const expectedRep = shiftRep({ stats, grade: "B" });
     await inTransaction(database.pool, (client) =>
       progression.recordShift(client, userId, {
         stats,
         grade: "B",
-        stamps: [{ landmark: "tower", gold: true }],
         party: false,
       }),
     );
@@ -65,7 +64,6 @@ describe("ProgressionRepository", () => {
       progression.recordShift(client, userId, {
         stats: { ...emptyShiftStats(), fares: 1, money: 10 },
         grade: "E",
-        stamps: [],
         party: false,
       }),
     );
@@ -77,13 +75,11 @@ describe("ProgressionRepository", () => {
       await progression.recordShift(client, "guest-1", {
         stats: { ...emptyShiftStats(), fares: 3, drifts: 5, money: 100 },
         grade: "A",
-        stamps: [],
         party: false,
       });
       await progression.recordShift(client, userId, {
         stats: { ...emptyShiftStats(), fares: 2, drifts: 4, money: 80 },
         grade: "C",
-        stamps: [],
         party: false,
       });
       await progression.transferOwner(client, "guest-1", userId);

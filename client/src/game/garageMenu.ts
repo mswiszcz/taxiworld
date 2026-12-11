@@ -40,7 +40,7 @@ export type HomeEntry = (typeof HOME_ENTRIES)[number];
 export const GARAGE_TABS = ["cabs", "customise", "persona"] as const;
 export type GarageTab = (typeof GARAGE_TABS)[number];
 
-export const REWARD_TABS = ["challenges", "pass", "hotShift", "passport", "leaderboard"] as const;
+export const REWARD_TABS = ["challenges", "pass", "hotShift", "leaderboard"] as const;
 export type PanelEntry = (typeof REWARD_TABS)[number];
 
 export const CATEGORIES = ["bodyKit", "wheels", "paint", "decals", "extras"] as const;

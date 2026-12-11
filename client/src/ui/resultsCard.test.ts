@@ -139,7 +139,6 @@ function makeResults(overrides: Partial<ResultsCard> = {}): ResultsCard {
     tierBefore: 1,
     tierAfter: 1,
     guest: false,
-    passport: undefined,
     shop: {
       balance: 140,
       owned: new Set(),

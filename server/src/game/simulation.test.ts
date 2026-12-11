@@ -561,8 +561,6 @@ describe("Simulation", () => {
         stopsLeft: 0,
         next: null,
         landmark: fare.destinationIndex,
-        stamp: null,
-        stampCoins: 0,
         speedBonus: SPEED_BONUS.speedy,
       });
       expect(cab.timeLeft).toBeCloseTo(timeBefore - TICK_DT);

@@ -1,7 +1,6 @@
 import type { Landmark } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { landmarkMarks, placeNames } from "./landmarkMarks.ts";
-import { Passport } from "./passport.ts";
 
 const landmarks: Landmark[] = [
   { id: "a", name: "Alpha", position: [1, 2] },
@@ -10,45 +9,17 @@ const landmarks: Landmark[] = [
 ];
 
 describe("landmarkMarks", () => {
-  describe("with a passport", () => {
-    const passport = new Passport(["c", "a"], [{ landmark: "c", gold: true }]);
-
-    it("keeps the landmark order and leaves off-page ones out", () => {
-      expect(landmarkMarks(landmarks, passport).map((mark) => mark.name)).toEqual([
-        "Alpha",
-        "Charlie",
-      ]);
-    });
-
-    it("when mixed states reports each state", () => {
-      const withStamp = new Passport(["a", "c"], [{ landmark: "c", gold: true }]);
-      expect(landmarkMarks(landmarks, withStamp)).toEqual([
-        { name: "Alpha", position: [1, 2], state: "empty" },
-        { name: "Charlie", position: [5, 6], state: "gold" },
-      ]);
-    });
-
-    it("when stamped reports stamped", () => {
-      const stamped = new Passport(["b"], [{ landmark: "b", gold: false }]);
-      expect(landmarkMarks(landmarks, stamped)).toEqual([
-        { name: "Bravo", position: [3, 4], state: "stamped" },
-      ]);
-    });
-  });
-
-  describe("without a passport", () => {
-    it("marks every landmark empty", () => {
-      expect(landmarkMarks(landmarks, null)).toEqual([
-        { name: "Alpha", position: [1, 2], state: "empty" },
-        { name: "Bravo", position: [3, 4], state: "empty" },
-        { name: "Charlie", position: [5, 6], state: "empty" },
-      ]);
-    });
+  it("maps every landmark in order", () => {
+    expect(landmarkMarks(landmarks)).toEqual([
+      { name: "Alpha", position: [1, 2] },
+      { name: "Bravo", position: [3, 4] },
+      { name: "Charlie", position: [5, 6] },
+    ]);
   });
 
   describe("with an empty landmark list", () => {
     it("returns no marks", () => {
-      expect(landmarkMarks([], null)).toEqual([]);
+      expect(landmarkMarks([])).toEqual([]);
     });
   });
 });

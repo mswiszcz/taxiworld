@@ -26,7 +26,6 @@ import type {
   LeaderboardEntry,
   LeaderboardPeriod,
   PartyLookupResponse,
-  PassportResponse,
   QuickChatId,
   RushPassClaimResponse,
   RushPassState,
@@ -141,7 +140,6 @@ export function fetchMe(token: string): Promise<unknown> {
 }
 
 const cityHashes = new Map<LevelId, string>();
-const cachedLandmarks = new Map<DataLevelId, readonly { id: string; name: string }[]>();
 
 interface PokiDataManifest {
   hashes?: Partial<Record<DataLevelId, string>>;
@@ -191,7 +189,6 @@ export async function fetchCity(level: LevelId): Promise<CityData> {
       if (local.ok) {
         const data = (await local.json()) as CityData;
         rememberCityHash(level, manifest?.hashes?.[dataId] ?? local.headers.get("etag"));
-        cachedLandmarks.set(dataId, data.landmarks);
         return data;
       }
     } catch {
@@ -210,9 +207,7 @@ export async function fetchCity(level: LevelId): Promise<CityData> {
     throw new ApiError(response.status, message);
   }
   rememberCityHash(level, response.headers.get("etag"));
-  const data = (await response.json()) as CityData;
-  cachedLandmarks.set(dataId, data.landmarks);
-  return data;
+  return (await response.json()) as CityData;
 }
 
 export async function fetchCityPack(
@@ -320,15 +315,6 @@ export function unequipPart(token: string, part: PartSlot, car: CarId): Promise<
 export function fetchChallenges(token: string): Promise<ChallengesResponse> {
   if (isLocalPoki()) return Promise.resolve(pokiProfile.challenges());
   return request("/api/challenges", {}, token);
-}
-
-export async function fetchPassport(token: string, city: CityId): Promise<PassportResponse> {
-  if (isLocalPoki()) {
-    const dataId = levelDataId(city);
-    const landmarks = cachedLandmarks.get(dataId) ?? (await fetchCity(city)).landmarks;
-    return pokiProfile.passport(city, landmarks);
-  }
-  return request(`/api/passport?city=${city}`, {}, token);
 }
 
 export function fetchSchool(token: string): Promise<SchoolState> {

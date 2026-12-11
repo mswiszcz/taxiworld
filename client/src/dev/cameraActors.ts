@@ -34,7 +34,6 @@ interface Tableau {
   rivalRider?: Passenger;
   traffic: readonly (readonly [id: number, placement: Placement])[];
   customers?: readonly CustomerView[];
-  stampCustomers?: readonly number[];
 }
 
 export const CAPTURE_TIME = 12;
@@ -67,17 +66,6 @@ const TABLEAUX: Record<CameraShot, Tableau> = {
     cab: [-57, -604.9, 175],
     lift: 3.6,
     traffic: [],
-  },
-  stamps: {
-    cab: [38, -502, -92],
-    traffic: [],
-    customers: [
-      { id: 31, x: 41.5, y: -518, destination: 0, passenger: "regular", stops: 1 },
-      { id: 32, x: 41.5, y: -526, destination: 0, passenger: "tourist", stops: 1 },
-      { id: 33, x: 41.5, y: -534, destination: 0, passenger: "vip", stops: 1 },
-      { id: 34, x: 34.5, y: -530, destination: 0, passenger: "regular", stops: 1 },
-    ],
-    stampCustomers: [31, 32],
   },
   shortcut: {
     cab: [596, 657, -158],
@@ -203,7 +191,6 @@ export function cameraActors(
       tableau.traffic.map(([id, placement]) => [id, placedTraffic(placement, shot === "traffic")]),
     ),
     customers: tableau.customers ?? [],
-    stampCustomers: new Set(tableau.stampCustomers),
     hiddenCustomers: new Set(),
     carrying: false,
     jumpers: passenger
@@ -302,7 +289,6 @@ export function parkedCab(
     remotes: [],
     traffic: new Map(),
     customers: [],
-    stampCustomers: new Set(),
     hiddenCustomers: new Set(),
     carrying: false,
     jumpers: [],
