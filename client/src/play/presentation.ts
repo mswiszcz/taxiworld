@@ -1,6 +1,7 @@
 import type { PerspectiveCamera } from "three";
-import { nameFromSeed, type PassengerKind, type Vec2 } from "@taxiworld/shared";
+import type { ChaosOrbKind, ItemId, PassengerKind, Vec2 } from "@taxiworld/shared";
 import type { Cue, Sound } from "../audio/sound.ts";
+import type { DrivingReactionKind } from "../game/speech.ts";
 import {
   ceremonyFrame,
   ceremonyPlan,
@@ -85,13 +86,7 @@ export class Presentation {
   ): void {
     const quote = fareQuote(from, to, passenger);
     this.callouts.announce(`Pick up! ${formatMoney(quote)} fare to ${destination}`);
-    this.chatter.say(
-      "board",
-      customerId,
-      time + BOARD_CHATTER_DELAY,
-      nameFromSeed(customerId),
-      landmarkId,
-    );
+    this.chatter.say("board", customerId, time + BOARD_CHATTER_DELAY, landmarkId);
     this.moments.punch(time);
     this.sound.cue("horn");
     this.sound.cue("doorOpen");
@@ -105,12 +100,27 @@ export class Presentation {
       "thanks",
       Math.round(result.earned * 100),
       time + callout.seconds * CALLOUT_FADE,
-      undefined,
       landmarkId,
     );
     this.moments.punch(time);
     this.sound.cue("kaching");
     this.sound.cue("doorClose");
+  }
+
+  power(time: number, item: ItemId, hasPassenger: boolean, seed?: number): void {
+    this.chatter.sayPower(item, hasPassenger, time, seed);
+  }
+
+  chaosClaimed(time: number, claimedBySelf: boolean, hasPassenger: boolean, seed?: number): void {
+    this.chatter.sayChaosClaimed(claimedBySelf, hasPassenger, time, seed);
+  }
+
+  chaosStarted(time: number, orb: ChaosOrbKind, hasPassenger: boolean, seed?: number): void {
+    this.chatter.sayChaosStarted(orb, hasPassenger, time, seed);
+  }
+
+  react(time: number, kind: DrivingReactionKind, hasPassenger: boolean, seed?: number): void {
+    this.chatter.react(kind, hasPassenger, time, seed);
   }
 
   mission(time: number, text: string, reward: number): void {

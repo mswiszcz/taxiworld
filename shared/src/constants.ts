@@ -55,7 +55,7 @@ export const CUSTOMERS = {
   perCab: 0.6,
   min: 12,
   max: 120,
-  minFareDistance: 150,
+  minFareDistance: 200,
   hotspotShare: 0.5,
   approachShare: 0.15,
   hotspotRadius: 80,
@@ -70,8 +70,9 @@ export const CUSTOMERS = {
   finalRideThresholdSeconds: 30,
   lastMinuteBufferSeconds: 0,
   lastMinuteOverheadSeconds: 2,
-  lastMinuteCruiseSpeed: 22,
-  lastMinuteMinDistance: 40,
+  lastMinuteCruiseSpeed: 30,
+  lastMinuteSpeedShare: 0.66,
+  lastMinuteMinDistance: 200,
 } as const;
 
 export const TIPS = {

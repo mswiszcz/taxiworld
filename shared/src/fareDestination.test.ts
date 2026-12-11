@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { Landmark, Road, Vec2 } from "./city.ts";
 import { CUSTOMERS } from "./constants.ts";
+import { realSecondsRemaining } from "./countdown.ts";
 import {
   estimatedFinishSeconds,
+  lastMinuteCruiseSpeed,
   lastMinuteMaxRoute,
   pickFareDestination,
 } from "./fareDestination.ts";
 import { RoadGraph } from "./roadGraph.ts";
+import { CARS } from "./roster.ts";
 
 function road(points: Vec2[]): Road {
   return { kind: "major", width: 10, bridge: false, points };
@@ -135,24 +138,33 @@ describe("pickFareDestination", () => {
   });
 
   describe("last-minute finishable calculation", () => {
-    it("computes finish time and max route without overtime buffer", () => {
-      expect(estimatedFinishSeconds(220)).toBeCloseTo(
-        220 / CUSTOMERS.lastMinuteCruiseSpeed + CUSTOMERS.lastMinuteOverheadSeconds,
+    it("computes finish time and max route using real stretched countdown seconds and car speed", () => {
+      expect(estimatedFinishSeconds(300)).toBeCloseTo(
+        300 / CUSTOMERS.lastMinuteCruiseSpeed + CUSTOMERS.lastMinuteOverheadSeconds,
       );
-      expect(lastMinuteMaxRoute(10)).toBeCloseTo(176);
+      expect(lastMinuteMaxRoute(10)).toBeCloseTo(
+        (realSecondsRemaining(10) - CUSTOMERS.lastMinuteOverheadSeconds) *
+          CUSTOMERS.lastMinuteCruiseSpeed,
+      );
+      expect(lastMinuteCruiseSpeed(CARS.limo.maxSpeed)).toBeGreaterThan(
+        lastMinuteCruiseSpeed(CARS.float.maxSpeed),
+      );
+      expect(lastMinuteMaxRoute(25, CARS.limo.maxSpeed)).toBeGreaterThan(
+        lastMinuteMaxRoute(25, CARS.float.maxSpeed),
+      );
     });
 
-    it("picks a finishable destination over a too-far destination", () => {
+    it("picks a finishable >= 200 m destination over a too-far destination", () => {
       const graph = new RoadGraph([
         road([
           [0, 0],
           [800, 0],
         ]),
       ]);
-      const landmarks = [landmark("far", [600, 0]), landmark("finishable", [170, 0])];
+      const landmarks = [landmark("far", [600, 0]), landmark("finishable", [260, 0])];
       const dropoffs: Vec2[] = [
         [600, 0],
-        [170, 0],
+        [260, 0],
       ];
 
       const choice = pickFareDestination({
@@ -167,20 +179,26 @@ describe("pickFareDestination", () => {
       });
 
       expect(choice?.index).toBe(1);
+      expect(choice!.distance).toBeGreaterThanOrEqual(CUSTOMERS.minFareDistance);
       expect(choice!.routeLength).toBeLessThanOrEqual(lastMinuteMaxRoute(10));
     });
 
-    it("relaxes min distance down to 40 m when very little time remains", () => {
+    it("never picks a fare shorter than 200 m even when very little time remains", () => {
       const graph = new RoadGraph([
         road([
           [0, 0],
           [500, 0],
         ]),
       ]);
-      const landmarks = [landmark("tooFar", [260, 0]), landmark("shortHop", [80, 0])];
+      const landmarks = [
+        landmark("tooShort", [120, 0]),
+        landmark("validFloor", [220, 0]),
+        landmark("farther", [400, 0]),
+      ];
       const dropoffs: Vec2[] = [
-        [260, 0],
-        [80, 0],
+        [120, 0],
+        [220, 0],
+        [400, 0],
       ];
 
       const choice = pickFareDestination({
@@ -195,10 +213,10 @@ describe("pickFareDestination", () => {
       });
 
       expect(choice?.index).toBe(1);
-      expect(choice?.distance).toBe(80);
+      expect(choice?.distance).toBe(220);
     });
 
-    it("falls back to the closest landmark when all exceed the time budget", () => {
+    it("falls back to the closest landmark >= 200 m when all exceed the time budget", () => {
       const graph = new RoadGraph([
         road([
           [-500, 0],
@@ -225,24 +243,25 @@ describe("pickFareDestination", () => {
       expect(choice?.index).toBe(1);
     });
 
-    it("picks the longest finishable forward destination in the final 30 seconds, overriding preferredIndex", () => {
+    it("picks the longest finishable forward destination in the final 30 seconds to barely fit", () => {
       const graph = new RoadGraph([
         road([
           [0, 0],
-          [700, 0],
+          [1100, 0],
         ]),
       ]);
+      // timeLeft = 25 => real = 27 s, drive = 25 s => maxRoute = 750 m
       const landmarks = [
-        landmark("short", [180, 0]),
-        landmark("medium", [340, 0]),
-        landmark("longest", [490, 0]),
-        landmark("tooFar", [650, 0]),
+        landmark("short", [220, 0]),
+        landmark("medium", [460, 0]),
+        landmark("barelyFits", [720, 0]),
+        landmark("tooFar", [860, 0]),
       ];
       const dropoffs: Vec2[] = [
-        [180, 0],
-        [340, 0],
-        [490, 0],
-        [650, 0],
+        [220, 0],
+        [460, 0],
+        [720, 0],
+        [860, 0],
       ];
 
       const choice = pickFareDestination({
@@ -260,18 +279,59 @@ describe("pickFareDestination", () => {
       expect(choice!.routeLength).toBeLessThanOrEqual(lastMinuteMaxRoute(25));
     });
 
+    it("scales the final-30s barely-fit route to the car's top speed", () => {
+      const graph = new RoadGraph([
+        road([
+          [0, 0],
+          [1200, 0],
+        ]),
+      ]);
+      // At timeLeft = 25 (27 s real, 25 s drive):
+      // float maxSpeed 41.4 => ~27.32 m/s => maxRoute ~683 m
+      // limo  maxSpeed 56.4 => ~37.22 m/s => maxRoute ~930 m
+      const landmarks = [landmark("forFloat", [650, 0]), landmark("forLimo", [890, 0])];
+      const dropoffs: Vec2[] = [
+        [650, 0],
+        [890, 0],
+      ];
+
+      const floatChoice = pickFareDestination({
+        position: [0, 0],
+        heading: 0,
+        landmarks,
+        dropoffs,
+        graph,
+        timeLeft: 25,
+        carMaxSpeed: CARS.float.maxSpeed,
+        random: () => 0,
+      });
+      const limoChoice = pickFareDestination({
+        position: [0, 0],
+        heading: 0,
+        landmarks,
+        dropoffs,
+        graph,
+        timeLeft: 25,
+        carMaxSpeed: CARS.limo.maxSpeed,
+        random: () => 0,
+      });
+
+      expect(floatChoice?.index).toBe(0);
+      expect(limoChoice?.index).toBe(1);
+    });
+
     it("picks a much longer backward destination in the final 30 seconds when forward leaves room for a second ride", () => {
       const graph = new RoadGraph([
         road([
-          [-600, 0],
+          [-800, 0],
           [0, 0],
-          [300, 0],
+          [400, 0],
         ]),
       ]);
-      const landmarks = [landmark("shortAhead", [160, 0]), landmark("longBehind", [-500, 0])];
+      const landmarks = [landmark("shortAhead", [240, 0]), landmark("longBehind", [-700, 0])];
       const dropoffs: Vec2[] = [
-        [160, 0],
-        [-500, 0],
+        [240, 0],
+        [-700, 0],
       ];
 
       const choice = pickFareDestination({
@@ -291,19 +351,19 @@ describe("pickFareDestination", () => {
     it("keeps a forward destination in the final 30 seconds when it leaves <= pickupCutoffSeconds remaining", () => {
       const graph = new RoadGraph([
         road([
-          [-600, 0],
+          [-700, 0],
           [0, 0],
-          [500, 0],
+          [700, 0],
         ]),
       ]);
-      // timeLeft = 20 => maxRoute = 440. Forward = 340 => est finish = 340/22 + 2 = 17.45 s => 2.55 s left <= 3 s cutoff
+      // timeLeft = 20 => real = 22 s, maxRoute = 600 m. Forward = 530 => est finish = 530/30 + 2 = 19.67 s => 2.33 s left <= 3 s cutoff
       const landmarks = [
-        landmark("forwardFull", [340, 0]),
-        landmark("slightlyLongerBehind", [-430, 0]),
+        landmark("forwardFull", [530, 0]),
+        landmark("slightlyLongerBehind", [-590, 0]),
       ];
       const dropoffs: Vec2[] = [
-        [340, 0],
-        [-430, 0],
+        [530, 0],
+        [-590, 0],
       ];
 
       const choice = pickFareDestination({
@@ -323,13 +383,13 @@ describe("pickFareDestination", () => {
       const graph = new RoadGraph([
         road([
           [0, 0],
-          [800, 0],
+          [1200, 0],
         ]),
       ]);
-      const landmarks = [landmark("shortPreferred", [200, 0]), landmark("longer", [500, 0])];
+      const landmarks = [landmark("shortPreferred", [240, 0]), landmark("longer", [700, 0])];
       const dropoffs: Vec2[] = [
-        [200, 0],
-        [500, 0],
+        [240, 0],
+        [700, 0],
       ];
 
       const choice = pickFareDestination({

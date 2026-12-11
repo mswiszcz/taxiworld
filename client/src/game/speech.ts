@@ -1,4 +1,23 @@
+import type { ChaosOrbKind, ItemId } from "@taxiworld/shared";
+
 export type SpeechMoment = "hail" | "board" | "thanks";
+export type SpeechSpeaker = "rider" | "driver";
+export type DrivingReactionKind =
+  | "air"
+  | "nearMiss"
+  | "drift"
+  | "shortcut"
+  | "pinball"
+  | "scare"
+  | "sight"
+  | "spun"
+  | "splash"
+  | "poach";
+
+export interface RoleSpeechPool {
+  readonly driver: readonly string[];
+  readonly rider: readonly string[];
+}
 
 export const SPEECH_LINES: Readonly<Record<SpeechMoment, readonly string[]>> = {
   hail: [
@@ -340,12 +359,323 @@ export const LANDMARK_SPEECH: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
+export const POWER_SPEECH: Readonly<Record<ItemId, RoleSpeechPool>> = {
+  juggernaut: {
+    driver: [
+      "Double-decker mode — clear the lane!",
+      "All aboard the express bus!",
+      "Make way, two storeys coming through!",
+    ],
+    rider: [
+      "Did we just turn into a bus?!",
+      "Whoa — top deck view from the back seat!",
+      "Mind the low bridges, guv!",
+    ],
+  },
+  magnet: {
+    driver: [
+      "Magnet on — coins straight to the meter!",
+      "Pulling in every penny on the Strand!",
+      "Hands-free kerbside pickup!",
+    ],
+    rider: [
+      "Why are my loose coins floating?!",
+      "Oi, my umbrella's sticking to the roof!",
+      "That magnet's stronger than my tea!",
+    ],
+  },
+  shockwave: {
+    driver: [
+      "Shockwave out — give me elbow room!",
+      "Boom! Instant London traffic clearance!",
+      "Clearing the roundabout in one blast!",
+    ],
+    rider: [
+      "Blimey! Did we just blow the traffic sideways?!",
+      "Whoa — my hat nearly orbited Soho!",
+      "That's one way to beat the queue!",
+    ],
+  },
+  overdrive: {
+    driver: [
+      "Ghost mode! Straight through the jam!",
+      "Pedal through the floorboards!",
+      "Nothing stops an Overdrive cab!",
+    ],
+    rider: [
+      "Did we just phase through a lorry?!",
+      "Everything's a neon blur — love it!",
+      "My tea's defying physics back here!",
+    ],
+  },
+  vault: {
+    driver: ["Cleared for takeoff!", "Up and over the traffic!", "Heathrow, eat your heart out!"],
+    rider: [
+      "Are we FLYING?! Mind my scones!",
+      "I can see Big Ben from up here!",
+      "Nobody told me cabs had wings!",
+    ],
+  },
+  midas: {
+    driver: [
+      "Golden touch! Everything's payday now!",
+      "Turning bollards into bank notes!",
+      "Smash and cash, London style!",
+    ],
+    rider: [
+      "Wait — did that postbox just burst into cash?!",
+      "Pure gold! Count me in for a bonus!",
+      "Glittering smash, cabbie!",
+    ],
+  },
+  tubeExpress: {
+    driver: [
+      "Mind the gap — Tube Express!",
+      "Autopilot express! Next stop: payday!",
+      "Fastest line in Zone 1!",
+    ],
+    rider: [
+      "Fastest Tube I've ever ridden!",
+      "Wait, no delays?! Truly miraculous!",
+      "Hold my brolly — hyper-rail engaged!",
+    ],
+  },
+  royalEscort: {
+    driver: [
+      "Royal Escort! VIP lane coming through!",
+      "Twin wingmen on my six!",
+      "Part the traffic for the crown!",
+    ],
+    rider: [
+      "Am I royalty now?! Wave at the crowd!",
+      "Look at those wingmen — proper posh!",
+      "Blue lights and red carpet, please!",
+    ],
+  },
+  driftStorm: {
+    driver: [
+      "Drift Storm charged — watch the sparks!",
+      "Sideways lightning down Whitehall!",
+      "Electric drifts, coming hot!",
+    ],
+    rider: [
+      "My hair's standing straight up!",
+      "Are we shooting lightning round corners?!",
+      "Shockingly good cornering, drive!",
+    ],
+  },
+  rc: {
+    driver: [
+      "Micro Cab! Fits through any gap!",
+      "Pocket-sized, full-sized hustle!",
+      "Watch me thread a needle!",
+    ],
+    rider: [
+      "Why are the pigeons taller than us?!",
+      "The cab shrank in the rain!",
+      "Tiny cab, massive shortcut!",
+    ],
+  },
+  oilSlick: {
+    driver: [
+      "Slippery surprise behind us!",
+      "Oil slick down — mind your tyres, mates!",
+      "Leaving a little grease for the tailgaters!",
+    ],
+    rider: [
+      "Cheeky! Look at 'em spin in the mirror!",
+      "Bit slippery back there, innit?!",
+      "Proper prankster behind the wheel!",
+    ],
+  },
+  rocketSpring: {
+    driver: [
+      "Spring trap armed — bon voyage!",
+      "Boing! Watch the kerb behind us!",
+      "Air-mail express for anyone tailgating!",
+    ],
+    rider: [
+      "Did you just drop a giant spring?!",
+      "Someone's about to visit the clouds!",
+      "Haha, sneaky trap, cabbie!",
+    ],
+  },
+};
+
+export const CHAOS_ORB_SPEECH: Readonly<Record<ChaosOrbKind, RoleSpeechPool>> = {
+  hyperLondon: {
+    driver: [
+      "Hyper London! Double speed — eyes forward!",
+      "Twice the speed across Westminster — hold tight!",
+      "Ludicrous speed in Zone 1!",
+    ],
+    rider: [
+      "WHOA! Why is London in fast-forward?!",
+      "Everything's zooming past at double speed!",
+      "Hold onto the meter — we're warp-driving!",
+    ],
+  },
+  pinballBomb: {
+    driver: [
+      "Pinball London! Bounce off every kerb!",
+      "Giant cab rolling — bumper time!",
+      "Walls are just speed boosts now!",
+    ],
+    rider: [
+      "Are we bouncing off Big Ben?!",
+      "Pinball in a black cab — brilliant!",
+      "Boing! My hat just hit the roof!",
+    ],
+  },
+  rushHour: {
+    driver: [
+      "Runaway Rush Hour! Thread the needle!",
+      "Sirens up — parting the traffic sea!",
+      "Double traffic? Double the fun!",
+    ],
+    rider: [
+      "Where did all these buses come from?!",
+      "Every car in London's gone haywire!",
+      "Weave through 'em, guv!",
+    ],
+  },
+  soapStorm: {
+    driver: [
+      "Soap Storm! Surf the suds!",
+      "Bubble-bath drifting across Soho!",
+      "Grip's gone — time to ice-skate!",
+    ],
+    rider: [
+      "Bubbles everywhere — don't spin my scones!",
+      "We're sliding like a bar of soap!",
+      "At least the cab's getting a wash!",
+    ],
+  },
+  earthquake: {
+    driver: [
+      "Low-Grav Quake! Ride the tremors!",
+      "Gravity's optional in London today!",
+      "Watch the rooftops wobble — big air!",
+    ],
+    rider: [
+      "Did the Thames just wobble?!",
+      "We're floating! Mind the chandelier!",
+      "Big Ben's dancing — floor it!",
+    ],
+  },
+};
+
+export const CHAOS_CLAIM_SPEECH: Readonly<{
+  claimedBySelf: readonly string[];
+  rivalDriver: readonly string[];
+  rivalRider: readonly string[];
+}> = {
+  claimedBySelf: [
+    "Orb grabbed! Brace for chaos in three!",
+    "Chaos Orb locked in — hang onto your hat!",
+    "Got the orb! London's about to go wild!",
+  ],
+  rivalDriver: [
+    "Rival grabbed the orb — brace for impact!",
+    "Incoming Chaos Orb — both hands on the wheel!",
+    "Heads up — London's about to get wild!",
+  ],
+  rivalRider: [
+    "Wait — someone grabbed a Chaos Orb?!",
+    "Uh-oh, what's that glowing sky?!",
+    "Brace yourself — something big's incoming!",
+  ],
+};
+
+export const REACTION_SPEECH: Readonly<
+  Record<
+    DrivingReactionKind,
+    { readonly rider: readonly string[]; readonly driver?: readonly string[] }
+  >
+> = {
+  air: {
+    rider: [
+      "I can see my house from here!",
+      "Ten out of ten for airtime!",
+      "Wheee! Mind the suspension!",
+    ],
+  },
+  nearMiss: {
+    rider: [
+      "Too close! My eyebrows are gone!",
+      "Paper-thin shave, guv!",
+      "Nearly lost a wing mirror — thrilling!",
+    ],
+  },
+  drift: {
+    rider: [
+      "Sideways again?! Pure theatre!",
+      "Smell that rubber — Soho Drift!",
+      "Stylish cornering, cabbie!",
+    ],
+  },
+  shortcut: {
+    rider: [
+      "Ooh, secret back-alley! Clever!",
+      "Proper local knowledge right there!",
+      "Love a cheeky shortcut!",
+    ],
+  },
+  pinball: {
+    rider: ["Ricochet! My coins are rattling!", "Bounced right off — still on track!"],
+  },
+  scare: {
+    rider: [
+      "Easy on the bumps! My nerves!",
+      "Whoa! Watch my fragile nerves, driver!",
+      "Slow down, my cuppa's sloshing!",
+    ],
+  },
+  sight: {
+    rider: [
+      "Ooh, grab a photo of that landmark!",
+      "Look out the window — iconic!",
+      "What a view! Putting that on a postcard!",
+    ],
+  },
+  spun: {
+    rider: [
+      "Whoa — spinning like a teacup!",
+      "Dizzy in the back seat!",
+      "Who left a trap on the Strand?!",
+    ],
+    driver: [
+      "Oi! Watch the traps!",
+      "Spinning out — recovering!",
+      "Cheeky trap, won't slow me down!",
+    ],
+  },
+  splash: {
+    rider: [
+      "I asked for Embankment, not IN the Thames!",
+      "Blimey, we're taking a dip!",
+      "Hope this cab's waterproof!",
+    ],
+    driver: ["Forgot my snorkel!", "Taxis definitely don't swim!", "Quick rinse in the Thames!"],
+  },
+  poach: {
+    rider: ["Oi! Hands off my cab!", "Bumper cars in Westminster?!"],
+    driver: ["Oi, find your own fare!", "Hands off — that's my passenger!"],
+  },
+};
+
 export function allSpeechLines(): readonly string[] {
   return [
     ...SPEECH_LINES.hail,
     ...SPEECH_LINES.board,
     ...SPEECH_LINES.thanks,
     ...Object.values(LANDMARK_SPEECH).flat(),
+    ...Object.values(POWER_SPEECH).flatMap((pool) => [...pool.driver, ...pool.rider]),
+    ...Object.values(CHAOS_ORB_SPEECH).flatMap((pool) => [...pool.driver, ...pool.rider]),
+    ...CHAOS_CLAIM_SPEECH.claimedBySelf,
+    ...CHAOS_CLAIM_SPEECH.rivalDriver,
+    ...CHAOS_CLAIM_SPEECH.rivalRider,
+    ...Object.values(REACTION_SPEECH).flatMap((pool) => [...pool.rider, ...(pool.driver ?? [])]),
   ];
 }
 
@@ -356,7 +686,7 @@ function hash(value: number): number {
 }
 
 export class SpeechPicker {
-  private readonly last = new Map<SpeechMoment, string>();
+  private readonly last = new Map<string, string>();
 
   line(moment: SpeechMoment, speaker: number, landmarkId?: string): string {
     const landmarkPool = landmarkId ? LANDMARK_SPEECH[landmarkId] : undefined;
@@ -364,10 +694,37 @@ export class SpeechPicker {
       moment === "board" && landmarkPool && landmarkPool.length > 0
         ? landmarkPool
         : SPEECH_LINES[moment];
-    let index = hash(speaker) % pool.length;
-    if (pool[index] === this.last.get(moment)) index = (index + 1) % pool.length;
+    return this.pick(moment, pool, speaker);
+  }
+
+  powerLine(item: ItemId, role: SpeechSpeaker, seed: number): string {
+    return this.pick(`power:${item}:${role}`, POWER_SPEECH[item][role], seed);
+  }
+
+  chaosOrbLine(orb: ChaosOrbKind, role: SpeechSpeaker, seed: number): string {
+    return this.pick(`orb:${orb}:${role}`, CHAOS_ORB_SPEECH[orb][role], seed);
+  }
+
+  chaosClaimLine(role: SpeechSpeaker, claimedBySelf: boolean, seed: number): string {
+    if (claimedBySelf) {
+      return this.pick("orbClaim:self", CHAOS_CLAIM_SPEECH.claimedBySelf, seed);
+    }
+    const pool = role === "rider" ? CHAOS_CLAIM_SPEECH.rivalRider : CHAOS_CLAIM_SPEECH.rivalDriver;
+    return this.pick(`orbClaim:${role}`, pool, seed);
+  }
+
+  reactionLine(kind: DrivingReactionKind, role: SpeechSpeaker, seed: number): string | undefined {
+    const entry = REACTION_SPEECH[kind];
+    const pool = role === "driver" ? entry.driver : entry.rider;
+    if (!pool || pool.length === 0) return undefined;
+    return this.pick(`react:${kind}:${role}`, pool, seed);
+  }
+
+  private pick(key: string, pool: readonly string[], seed: number): string {
+    let index = hash(seed) % pool.length;
+    if (pool[index] === this.last.get(key)) index = (index + 1) % pool.length;
     const line = pool[index]!;
-    this.last.set(moment, line);
+    this.last.set(key, line);
     return line;
   }
 }

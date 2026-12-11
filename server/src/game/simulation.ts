@@ -2442,6 +2442,7 @@ export class Simulation implements ItemContext {
         graph: this.options.city.graph,
         preferredIndex: customer.destinationIndex,
         timeLeft: cab.timeLeft,
+        carMaxSpeed: cab.spec.maxSpeed,
         random: this.random,
       });
       if (choice) {
@@ -2454,7 +2455,9 @@ export class Simulation implements ItemContext {
           }
         }
         if (cab.timeLeft <= CUSTOMERS.lastMinuteThresholdSeconds && customer.later.length > 0) {
-          let usedSeconds = estimatedFinishSeconds(choice.routeLength);
+          let usedSeconds = estimatedFinishSeconds(choice.routeLength, cab.spec.maxSpeed);
+          const availableSeconds =
+            realSecondsRemaining(cab.timeLeft) + CUSTOMERS.lastMinuteBufferSeconds;
           let prevIndex = choice.index;
           const kept: Leg[] = [];
           const { graph, dropoffs } = this.options.city;
@@ -2462,8 +2465,11 @@ export class Simulation implements ItemContext {
             const from = dropoffs[prevIndex];
             const to = dropoffs[leg.destinationIndex];
             if (!from || !to) break;
-            const legSeconds = estimatedFinishSeconds(routeLength(graph, from, to));
-            if (usedSeconds + legSeconds <= cab.timeLeft + CUSTOMERS.lastMinuteBufferSeconds) {
+            const legSeconds = estimatedFinishSeconds(
+              routeLength(graph, from, to),
+              cab.spec.maxSpeed,
+            );
+            if (usedSeconds + legSeconds <= availableSeconds) {
               kept.push(leg);
               usedSeconds += legSeconds;
               prevIndex = leg.destinationIndex;

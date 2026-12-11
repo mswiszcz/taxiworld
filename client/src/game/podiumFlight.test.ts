@@ -17,7 +17,7 @@ const londonAnchor = resolvePodiumAnchor(
 );
 
 describe("podiumFlight", () => {
-  it("ramps smoothly past the car and cruises streets at 200 m/s with exaggerated nitro FX", () => {
+  it("starts right next to the car with gentle drone acceleration and cruises streets to the podium", () => {
     const dest = podiumWorldCameraPose(londonAnchor, podiumCameraFrame(1280, 720));
     const roadPath: Vec2[] = [
       [350, -120],
@@ -37,24 +37,38 @@ describe("podiumFlight", () => {
       reducedMotion: false,
     });
 
-    expect(flight.duration).toBeGreaterThan(1.5);
+    expect(flight.duration).toBeGreaterThan(2.0);
     expect(flight.duration).toBeLessThan(4.5);
     expect(flight.cruiseSpeed).toBeGreaterThanOrEqual(200);
 
-    // Smooth non-instant start: at t = 0.05 s speed is >= car speed (never dips behind), not 200 m/s
+    // Gentle non-instant drone launch: stays right near car speed at t = 0.05 s and t = 0.25 s
     const startSample = flight.sample(0.05);
     expect(startSample.arrived).toBe(false);
-    expect(startSample.speedMps).toBeGreaterThanOrEqual(32);
-    expect(startSample.speedMps).toBeLessThan(65);
+    expect(startSample.speedMps).toBeGreaterThanOrEqual(31);
+    expect(startSample.speedMps).toBeLessThan(40);
+    expect(startSample.fx).toEqual(ZERO_PODIUM_FLIGHT_FX);
 
-    // Mid-flight street cruise hits >= 200 m/s at street height (not 72 m rooftop arc) + exaggerated nitro FX
+    const besideCar = flight.sample(0.25);
+    expect(besideCar.speedMps).toBeGreaterThan(startSample.speedMps);
+    expect(besideCar.speedMps).toBeLessThan(65);
+    // Passes right alongside the car laterally (heading = -pi/2 => car centerline is x = 350)
+    const minLateralPass = Math.min(
+      ...Array.from({ length: 16 }, (_, i) => {
+        const p = flight.sample(0.1 + i * 0.04).position;
+        return Math.hypot(p[0] - 350, p[2] - 120);
+      }),
+    );
+    expect(minLateralPass).toBeGreaterThan(1.5);
+    expect(minLateralPass).toBeLessThan(7);
+
+    // Mid-flight street cruise hits >= 200 m/s at drone street height (< 15 m) with smooth flight FX
     const mid = flight.sample(flight.duration * 0.45);
     expect(mid.speedMps).toBeGreaterThanOrEqual(195);
     expect(mid.position[1]).toBeLessThan(15);
     expect(mid.fov).toBeGreaterThan(dest.fov + 5);
-    expect(mid.fx.blur).toBeGreaterThan(1);
-    expect(mid.fx.grade).toBeGreaterThan(1);
-    expect(mid.fx.speedLines).toBe(1);
+    expect(mid.fx.blur).toBeGreaterThan(0.8);
+    expect(mid.fx.grade).toBeGreaterThan(0.8);
+    expect(mid.fx.speedLines).toBeGreaterThanOrEqual(0.9);
     expect(mid.fx.boost).toBe(true);
 
     // Smooth power-curve deceleration glides gently into the podium instead of an abrupt jump
@@ -64,7 +78,7 @@ describe("podiumFlight", () => {
     expect(decelLate.speedMps).toBeGreaterThan(0);
     expect(decelLate.speedMps).toBeLessThan(20);
 
-    // Arrival zeroes all nitro FX, bank, speed, and lands on dest pose
+    // Arrival zeroes all flight FX, bank, speed, and lands on dest pose
     const end = flight.sample(flight.duration);
     expect(end.arrived).toBe(true);
     expect(end.position).toEqual(dest.position);
@@ -75,7 +89,7 @@ describe("podiumFlight", () => {
     expect(end.fx).toEqual(ZERO_PODIUM_FLIGHT_FX);
   });
 
-  it("ramps above 200 m/s on long cross-city routes to cap flight duration", () => {
+  it("ramps above 200 m/s on long cross-city routes while keeping the initial drone takeoff gentle", () => {
     const dest = podiumWorldCameraPose(londonAnchor, podiumCameraFrame(1280, 720));
     const roadPath: Vec2[] = [
       [1000, 600],
@@ -94,7 +108,8 @@ describe("podiumFlight", () => {
     });
 
     expect(flight.cruiseSpeed).toBeGreaterThan(250);
-    expect(flight.duration).toBeLessThanOrEqual(4.3);
+    expect(flight.duration).toBeLessThanOrEqual(4.5);
+    expect(flight.sample(0.25).speedMps).toBeLessThan(75);
   });
 
   it("falls back cleanly without a roadPath and returns zero duration under reducedMotion", () => {

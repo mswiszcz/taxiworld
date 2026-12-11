@@ -847,13 +847,7 @@ export class SoloRun {
           stops: 1,
         };
         boarding.board(SELF, event.customerId, 1, customer, this.time);
-        this.chatter.say(
-          "board",
-          event.customerId,
-          this.time + 0.3,
-          this.passengerName,
-          this.fareLandmarkId,
-        );
+        this.chatter.say("board", event.customerId, this.time + 0.3, this.fareLandmarkId);
         this.audio.sound.cue("horn");
         this.audio.sound.cue("doorOpen");
         scene.effects.pickupBurst(car.x, car.z, -car.y);
@@ -874,13 +868,7 @@ export class SoloRun {
         boarding.alight(SELF, this.time, 0);
         scene.worldView.cheer(this.time);
         const total = event.fareMoney + event.tips;
-        this.chatter.say(
-          "thanks",
-          Math.round(total * 100),
-          this.time + 0.3,
-          undefined,
-          this.fareLandmarkId,
-        );
+        this.chatter.say("thanks", Math.round(total * 100), this.time + 0.3, this.fareLandmarkId);
         const dropLandmarkId = this.fareLandmarkId;
         const dropLandmarkName = this.fareLandmarkName ?? "London";
         this.fareLandmarkId = undefined;
@@ -934,6 +922,9 @@ export class SoloRun {
         );
         this.audio.sound.blip(1 + Math.min(event.combo, 5) * 0.1);
         buzz(BUZZ_SHORT);
+        if (event.reason === "air" || event.reason === "drift") {
+          this.chatter.react(event.reason, Boolean(session.fare), this.time, this.frame);
+        }
         return;
       case "parcel": {
         const tier = ITEMS[event.item].tier;
@@ -991,6 +982,7 @@ export class SoloRun {
           tone: `item-${ITEMS[event.item].tier}`,
           durationMs: 1600,
         });
+        this.chatter.sayPower(event.item, Boolean(session.fare), this.time, this.frame);
         return;
       case "midasCash": {
         const z = this.drawnHeight(event.x, event.y);
@@ -1060,6 +1052,7 @@ export class SoloRun {
         hud.toast("SPLASH! Taxis don't swim.", "bad");
         hud.resetCombo(true);
         hud.impulseSpeedo(-65);
+        this.chatter.react("splash", Boolean(session.fare), this.time, this.frame);
         return;
       case "chaosOrbSpawned": {
         const spec = CHAOS_ORBS[event.orb];
@@ -1080,6 +1073,12 @@ export class SoloRun {
       }
       case "chaosOrbClaimed": {
         const spec = CHAOS_ORBS[event.orb];
+        this.chatter.sayChaosClaimed(
+          event.net === SELF,
+          Boolean(session.fare),
+          this.time,
+          this.frame,
+        );
         if (event.net === SELF) {
           hud.tip({
             key: "chaosOrb",
@@ -1119,6 +1118,7 @@ export class SoloRun {
           tone: isClaimer ? "item-rare" : "bonus",
           durationMs: 2200,
         });
+        this.chatter.sayChaosStarted(event.orb, Boolean(session.fare), this.time, this.frame);
         if (event.orb === "rushHour") this.audio.sound.cue("horn");
         else if (event.orb === "earthquake") this.audio.sound.cue("slam");
         else this.audio.sound.cue("whoosh");

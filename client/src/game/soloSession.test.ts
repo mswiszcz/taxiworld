@@ -586,12 +586,28 @@ describe("SoloSession", () => {
     expect(session.fare).toBeNull();
   });
 
-  it("picks a forward-facing and last-minute finishable destination in solo mode", () => {
+  it("picks a forward-facing and last-minute finishable destination >= 200 m in solo mode", () => {
     const session = createSession("solo", {
+      bounds: { minX: -400, minY: -260, maxX: 900, maxY: 260 },
+      roads: [
+        {
+          kind: "major",
+          width: 10,
+          bridge: false,
+          points: [
+            [-360, 0],
+            [0, 0],
+            [40, 0],
+            [300, 0],
+            [800, 0],
+          ],
+        },
+      ],
       landmarks: [
-        { id: "behind", name: "Behind", position: [-200, 0] },
-        { id: "farAhead", name: "Far Ahead", position: [240, 0] },
-        { id: "nearAhead", name: "Near Ahead", position: [120, 0] },
+        { id: "behind", name: "Behind", position: [-300, 0] },
+        { id: "tooFarAhead", name: "Too Far Ahead", position: [800, 0] },
+        { id: "finishableAhead", name: "Finishable Ahead", position: [300, 0] },
+        { id: "tooShortAhead", name: "Too Short Ahead", position: [160, 0] },
       ],
       spawnPoints: [[0, 0]],
     });
@@ -605,7 +621,6 @@ describe("SoloSession", () => {
 
     session.step(IDLE_INPUT, false, TICK_DT);
     expect(session.fare).not.toBeNull();
-    expect(session.fare!.destinationIndex).not.toBe(0);
     expect(session.fare!.destinationIndex).toBe(2);
   });
 });

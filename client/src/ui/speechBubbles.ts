@@ -10,7 +10,7 @@ export interface BubbleState {
   x: number;
   y: number;
   scale: number;
-  tone: "hail" | "rider" | "emote";
+  tone: "hail" | "rider" | "driver" | "emote";
 }
 
 export class SpeechBubbles {

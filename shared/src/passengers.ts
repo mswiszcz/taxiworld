@@ -85,7 +85,7 @@ export const TOURIST = { sightRadius: 45, sightTip: 4, maxSights: 4 } as const;
 export const GROUP = {
   minStops: 2,
   maxStops: 3,
-  legMinDistance: 150,
+  legMinDistance: 200,
   legMaxDistance: 700,
   bonusPerStop: 4,
   timeBonusFactor: 0.5,

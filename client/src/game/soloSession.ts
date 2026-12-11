@@ -291,11 +291,18 @@ function pickDestinationIndex(
   let bestIdealGap = Infinity;
   let bestReachable = -1;
   let bestReachableGap = Infinity;
+  let farthest = 0;
+  let farthestDist = -1;
   for (let i = 0; i < dropoffs.length; i++) {
     const target = dropoffs[i]!;
+    const straight = Math.hypot(target[0] - origin[0], target[1] - origin[1]);
     const route = roadPathDistance(graph, origin, target);
-    const dist = route ?? Math.hypot(target[0] - origin[0], target[1] - origin[1]) * 1.35;
-    if (dist >= minDist && dist <= maxDist) {
+    const dist = route ?? straight * 1.35;
+    if (straight > farthestDist) {
+      farthestDist = straight;
+      farthest = i;
+    }
+    if (straight >= minDist && dist >= minDist && dist <= maxDist) {
       const mid = (minDist + maxDist) / 2;
       const diff = Math.abs(dist - mid);
       if (diff < bestIdealGap) {
@@ -303,7 +310,7 @@ function pickDestinationIndex(
         bestIdeal = i;
       }
     }
-    if (dist >= Math.min(80, minDist)) {
+    if (straight >= minDist) {
       const diff = Math.abs(dist - minDist);
       if (diff < bestReachableGap) {
         bestReachableGap = diff;
@@ -313,7 +320,7 @@ function pickDestinationIndex(
   }
   if (bestIdeal >= 0) return bestIdeal;
   if (bestReachable >= 0) return bestReachable;
-  return 0;
+  return farthest;
 }
 
 export function findRookieStart(
@@ -343,7 +350,13 @@ export function findRookieStart(
       }
       if (!clearAhead) continue;
       const customerPos: Vec2 = [spawn[0] + cos * 36, spawn[1] + sin * 36];
-      const destinationIndex = pickDestinationIndex(graph, dropoffs, customerPos, 150, 310);
+      const destinationIndex = pickDestinationIndex(
+        graph,
+        dropoffs,
+        customerPos,
+        CUSTOMERS.minFareDistance,
+        380,
+      );
       return { spawn, heading, customerPos, destinationIndex };
     }
   }
@@ -359,7 +372,13 @@ export function findRookieStart(
     customerPos: isDriveableClear(city, world, fallbackCustomer[0], fallbackCustomer[1], 1)
       ? fallbackCustomer
       : fallbackSpawn,
-    destinationIndex: pickDestinationIndex(graph, dropoffs, fallbackSpawn, 140, 320),
+    destinationIndex: pickDestinationIndex(
+      graph,
+      dropoffs,
+      fallbackSpawn,
+      CUSTOMERS.minFareDistance,
+      380,
+    ),
   };
 }
 
@@ -1034,6 +1053,7 @@ export class SoloSession {
         graph: this.graph,
         preferredIndex: destinationIndex,
         timeLeft: this.timeLeft,
+        carMaxSpeed: this.spec.maxSpeed,
         random: this.random,
       });
       if (choice) {
@@ -1376,7 +1396,13 @@ export class SoloSession {
             ? "regular"
             : "thrill"
           : SOLO_PASSENGER_POOL[Math.floor(this.random() * SOLO_PASSENGER_POOL.length)]!;
-      const destinationIndex = pickDestinationIndex(this.graph, this.dropoffs, point, 140, 340);
+      const destinationIndex = pickDestinationIndex(
+        this.graph,
+        this.dropoffs,
+        point,
+        CUSTOMERS.minFareDistance,
+        400,
+      );
       this.customers.push({
         id: this.nextCustomerId++,
         x: point[0],

@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { CHAOS_ORB_KINDS, ITEM_IDS } from "@taxiworld/shared";
 import london from "../../../shared/data/london.json";
 import {
   allSpeechLines,
+  CHAOS_ORB_SPEECH,
   hailShown,
   LANDMARK_SPEECH,
+  POWER_SPEECH,
+  REACTION_SPEECH,
   SPEECH_LINES,
   SpeechPicker,
 } from "./speech.ts";
@@ -66,6 +70,25 @@ describe("speech catalog", () => {
       expect(lines, `missing speech lines for ${landmark.id}`).toBeDefined();
       expect(lines!.length, `too few lines for ${landmark.id}`).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it("covers every power-up and chaos orb with both driver and passenger lines", () => {
+    const picker = new SpeechPicker();
+    for (const item of ITEM_IDS) {
+      expect(POWER_SPEECH[item].driver.length).toBeGreaterThanOrEqual(2);
+      expect(POWER_SPEECH[item].rider.length).toBeGreaterThanOrEqual(2);
+      expect(POWER_SPEECH[item].driver).toContain(picker.powerLine(item, "driver", 1));
+      expect(POWER_SPEECH[item].rider).toContain(picker.powerLine(item, "rider", 1));
+    }
+    for (const orb of CHAOS_ORB_KINDS) {
+      expect(CHAOS_ORB_SPEECH[orb].driver.length).toBeGreaterThanOrEqual(2);
+      expect(CHAOS_ORB_SPEECH[orb].rider.length).toBeGreaterThanOrEqual(2);
+      expect(CHAOS_ORB_SPEECH[orb].driver).toContain(picker.chaosOrbLine(orb, "driver", 2));
+      expect(CHAOS_ORB_SPEECH[orb].rider).toContain(picker.chaosOrbLine(orb, "rider", 2));
+    }
+    expect(REACTION_SPEECH.air.rider).toContain(picker.reactionLine("air", "rider", 3));
+    expect(picker.reactionLine("air", "driver", 3)).toBeUndefined();
+    expect(REACTION_SPEECH.splash.driver).toContain(picker.reactionLine("splash", "driver", 3));
   });
 });
 

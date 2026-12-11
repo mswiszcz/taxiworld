@@ -969,6 +969,12 @@ export class Match {
         tone: isClaimer ? "item-rare" : "bonus",
         durationMs: 2200,
       });
+      this.show?.chaosStarted(
+        this.time,
+        event.orb,
+        Boolean(this.snapshot?.self.fare),
+        this.snapshot?.tick,
+      );
       if (event.orb === "rushHour") this.audio.sound.cue("horn");
       else if (event.orb === "earthquake") this.audio.sound.cue("slam");
       else this.audio.sound.cue("whoosh");
@@ -993,6 +999,9 @@ export class Match {
       case "poach":
         this.onPoach(event);
         this.wordAtCab(event.victim, "poach", event.net);
+        if (event.victim === this.selfNet) {
+          this.show?.react(this.time, "poach", false, this.snapshot?.tick);
+        }
         if (mine || event.victim === this.selfNet) {
           this.feel?.triggerHitstop(0.042, this.time);
           const poachCar = this.predictor?.state;
@@ -1120,6 +1129,12 @@ export class Match {
           hud.impulseSpeedo(-65);
           this.audio.sound.impact("spin", 1);
           music.spin();
+          this.show?.react(
+            this.time,
+            "spun",
+            Boolean(this.snapshot?.self.fare),
+            this.snapshot?.tick,
+          );
         }
         return;
       case "coin":
@@ -1146,6 +1161,12 @@ export class Match {
         return;
       case "chaosOrbClaimed": {
         const spec = CHAOS_ORBS[event.orb];
+        this.show?.chaosClaimed(
+          this.time,
+          mine,
+          Boolean(this.snapshot?.self.fare),
+          this.snapshot?.tick,
+        );
         if (mine) {
           hud.tip({
             key: "chaosOrb",
@@ -1197,6 +1218,12 @@ export class Match {
           tone: `item-${tier}`,
           durationMs: 1800,
         });
+        this.show?.power(
+          this.time,
+          event.item,
+          Boolean(this.snapshot?.self.fare),
+          this.snapshot?.tick,
+        );
         if (event.item === "vault") {
           this.predictor?.applyVault();
           this.scene?.camera.kick(0.35, 0.5);
@@ -1307,6 +1334,7 @@ export class Match {
       }
       case "scare":
         hud.toast(scareToast(event.bonus, formatMoney), "bad");
+        this.show?.react(this.time, "scare", true, this.snapshot?.tick);
         return;
       case "sight":
         hud.tip({
@@ -1315,6 +1343,7 @@ export class Match {
           value: `+${formatMoney(event.amount)}`,
           combo: 0,
         });
+        this.show?.react(this.time, "sight", true, this.snapshot?.tick);
         return;
       case "fareFailed":
         hud.toast("Too slow! Your customer bailed.", "bad");
@@ -1347,11 +1376,31 @@ export class Match {
         );
         this.audio.sound.blip(1 + Math.min(event.combo, 5) * 0.1);
         buzz(BUZZ_SHORT);
+        if (
+          event.tip === "air" ||
+          event.tip === "nearMiss" ||
+          event.tip === "drift" ||
+          event.tip === "shortcut" ||
+          event.tip === "pinball"
+        ) {
+          this.show?.react(
+            this.time,
+            event.tip,
+            Boolean(this.snapshot?.self.fare),
+            this.snapshot?.tick,
+          );
+        }
         return;
       case "splash":
         hud.toast("SPLASH! Taxis don't swim.", "bad");
         hud.resetCombo(true);
         hud.impulseSpeedo(-65);
+        this.show?.react(
+          this.time,
+          "splash",
+          Boolean(this.snapshot?.self.fare),
+          this.snapshot?.tick,
+        );
         return;
       case "missionDone": {
         hud.celebrateMission();

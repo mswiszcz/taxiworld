@@ -1,6 +1,13 @@
 import { PerspectiveCamera } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hailShown, LANDMARK_SPEECH } from "../game/speech.ts";
+import {
+  CHAOS_CLAIM_SPEECH,
+  CHAOS_ORB_SPEECH,
+  hailShown,
+  LANDMARK_SPEECH,
+  POWER_SPEECH,
+  REACTION_SPEECH,
+} from "../game/speech.ts";
 import { toScene } from "../render/coords.ts";
 import { FIGURE_SCALE } from "../render/crowd.ts";
 import { Chatter, hailTarget, type ChatterCab, type HailTarget, type Viewport } from "./chatter.ts";
@@ -172,17 +179,115 @@ describe("Chatter rider bubble", () => {
     });
   });
 
-  it("uses destination-dependent lines when landmarkId is provided", () => {
+  it("uses destination-dependent lines without a passenger name prefix", () => {
     const chatter = new Chatter();
     const view = viewAt();
-    chatter.say("board", 3, 0, "Arthur", "big-ben");
+    chatter.say("board", 3, 0, "big-ben");
     chatter.update(0.5, view, CAB, undefined);
     const root = chatter.root as unknown as FakeElement;
     const bubble = root.children.find((node) => node.className === RIDER_CLASS);
     expect(bubble).toBeDefined();
     const text = bubble!.firstElementChild!.textContent;
-    expect(text.startsWith("Arthur: ")).toBe(true);
-    expect(LANDMARK_SPEECH["big-ben"]).toContain(text.slice("Arthur: ".length));
+    expect(LANDMARK_SPEECH["big-ben"]).toContain(text);
+  });
+});
+
+describe("Chatter reaction bubbles", () => {
+  const RIDER_CLASS = "speech-bubble tone-rider";
+  const DRIVER_CLASS = "speech-bubble tone-driver";
+
+  beforeEach(() => {
+    vi.stubGlobal("document", { createElement: () => new FakeElement() });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function cabBubble(chatter: Chatter): FakeElement | undefined {
+    const root = chatter.root as unknown as FakeElement;
+    return root.children.find(
+      (node) => node.className === RIDER_CLASS || node.className === DRIVER_CLASS,
+    );
+  }
+
+  it("lets the driver speak when activating a power with no passenger, and alternates rider/driver when carrying", () => {
+    const chatter = new Chatter();
+    const view = viewAt();
+
+    chatter.sayPower("vault", false, 1, 7);
+    chatter.update(1.2, view, CAB, undefined);
+    const emptyBubble = cabBubble(chatter);
+    expect(emptyBubble?.className).toBe(DRIVER_CLASS);
+    expect(POWER_SPEECH.vault.driver).toContain(emptyBubble!.firstElementChild!.textContent);
+
+    chatter.sayPower("juggernaut", true, 5, 8);
+    chatter.update(5.2, view, CAB, undefined);
+    const firstWithFare = cabBubble(chatter);
+    expect(firstWithFare?.className).toBe(RIDER_CLASS);
+    expect(POWER_SPEECH.juggernaut.rider).toContain(firstWithFare!.firstElementChild!.textContent);
+
+    chatter.sayPower("overdrive", true, 9, 9);
+    chatter.update(9.2, view, CAB, undefined);
+    const secondWithFare = cabBubble(chatter);
+    expect(secondWithFare?.className).toBe(DRIVER_CLASS);
+    expect(POWER_SPEECH.overdrive.driver).toContain(secondWithFare!.firstElementChild!.textContent);
+  });
+
+  it("triggers driver and passenger bubbles when a Chaos Orb is claimed and activated", () => {
+    const chatter = new Chatter();
+    const view = viewAt();
+
+    chatter.sayChaosClaimed(true, true, 10, 4);
+    chatter.update(10.2, view, CAB, undefined);
+    const claimBubble = cabBubble(chatter);
+    expect(claimBubble?.className).toBe(DRIVER_CLASS);
+    expect(CHAOS_CLAIM_SPEECH.claimedBySelf).toContain(claimBubble!.firstElementChild!.textContent);
+
+    chatter.sayChaosStarted("hyperLondon", true, 13, 5);
+    chatter.update(13.2, view, CAB, undefined);
+    const riderOrbBubble = cabBubble(chatter);
+    expect(riderOrbBubble?.className).toBe(RIDER_CLASS);
+    expect(CHAOS_ORB_SPEECH.hyperLondon.rider).toContain(
+      riderOrbBubble!.firstElementChild!.textContent,
+    );
+
+    chatter.sayChaosStarted("hyperLondon", false, 20, 6);
+    chatter.update(20.2, view, CAB, undefined);
+    const driverOrbBubble = cabBubble(chatter);
+    expect(driverOrbBubble?.className).toBe(DRIVER_CLASS);
+    expect(CHAOS_ORB_SPEECH.hyperLondon.driver).toContain(
+      driverOrbBubble!.firstElementChild!.textContent,
+    );
+  });
+
+  it("emits passenger driving reactions with cooldown and never interrupts an active bubble", () => {
+    const chatter = new Chatter();
+    const view = viewAt();
+
+    chatter.say("board", 3, 1, "big-ben");
+    chatter.react("air", true, 2, 11);
+    chatter.update(2.2, view, CAB, undefined);
+    expect(LANDMARK_SPEECH["big-ben"]).toContain(
+      cabBubble(chatter)!.firstElementChild!.textContent,
+    );
+
+    chatter.react("air", true, 6, 12);
+    chatter.update(6.2, view, CAB, undefined);
+    const airText = cabBubble(chatter)!.firstElementChild!.textContent;
+    expect(REACTION_SPEECH.air.rider).toContain(airText);
+
+    // Cooldown prevents immediate spam after the bubble expires
+    chatter.react("drift", true, 9.5, 13);
+    chatter.update(9.6, view, CAB, undefined);
+    expect(cabBubble(chatter)).toBeUndefined();
+
+    // After cooldown expires, a new reaction shows cleanly
+    chatter.react("drift", true, 12.5, 14);
+    chatter.update(12.6, view, CAB, undefined);
+    expect(REACTION_SPEECH.drift.rider).toContain(
+      cabBubble(chatter)!.firstElementChild!.textContent,
+    );
   });
 });
 

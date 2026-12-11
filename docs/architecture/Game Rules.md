@@ -59,14 +59,14 @@ A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). W
 
 - Live count target = clamp(round(12 + 0.6 × cabs), 12, 120) (`CUSTOMERS`, `customerTarget()` in `server/src/game/customers.ts`). Refilled at the end of every tick. The people added around empty cabs (below) may lift the pool above the target, never above `CUSTOMERS.max` = **120**.
 - When the world shrinks, surplus waiting customers are retired oldest first, but only those no cab can see (farther than 250 m from every cab) and never poached or ones still held for a cab; a hold that has expired no longer protects a customer.
-- Each new customer picks a stop (a city spawn point with at least one destination ≥ **150 m** away):
+- Each new customer picks a stop (a city spawn point with at least one destination ≥ **200 m** away):
   - **50 %** at a hotspot: a stop within **80 m** of a hotspot landmark (`CITY_HOTSPOTS`; London: `trafalgar-square`, `charing-cross`, `london-waterloo`, `leicester-square`, `covent-garden-market`);
   - **50 %** anywhere.
   - A category with no candidate falls back to anywhere; stops without a waiting customer are preferred.
 - A new customer from the pool never appears **in sight** of a cab when avoidable (the view top-up below is the exception). A point is in sight of a cab when it is within `CUSTOMERS.aroundMin` = **40 m** of it, or within 250 m and at most `viewHalfAngle` = **60°** off the cab's heading (the chase camera's view; `inSight()`). Stops in sight of any cab are dropped from each category; if none is left, any stop at least `CAB_CLEARANCE` = **30 m** from every cab is used, and only when none is that clear may a closer one be used.
 
 - **Viewpoint approaches.** A new customer's roll below `CUSTOMERS.approachShare` = **15 %** takes an open approach stop when one exists. A stop is open when no cab can see it and no waiting customer is on it. Only the approach spawn gets a forced destination, the viewpoint's landmark. Other spawns pick a destination at random. When no approach is open, the same roll falls through to the hotspot rule, so the 15 % comes out of the 50 % hotspot share only while an approach is open (`chooseStop` in `server/src/game/customers.ts`).
-- **Approach stops** (`viewpointApproaches` in `shared/src/viewpoints.ts`, built for each city runtime in `server/src/game/simulation.ts`). Each London viewpoint in `LANDMARK_VIEWPOINTS` snaps to a road within 15 m. Candidate stops are spawn points at most 250 m away in a straight line and at least **150 m** (`CUSTOMERS.minFareDistance`) from the landmark's drop-off, nearest first. A stop qualifies when the road path from it to the viewpoint is 120 to 250 m long (`VIEWPOINT_ROUTE` `minLead`, `maxLead`), and the path to the drop-off passes within 15 m of the viewpoint with its travel direction within 30° of the viewpoint's heading (`turn`). The first qualifying stop is the approach. London has three viewpoints: two on `big-ben` (headings 276° and 177°) and one on `london-eye` (241°).
+- **Approach stops** (`viewpointApproaches` in `shared/src/viewpoints.ts`, built for each city runtime in `server/src/game/simulation.ts`). Each London viewpoint in `LANDMARK_VIEWPOINTS` snaps to a road within 15 m. Candidate stops are spawn points at most 250 m away in a straight line and at least **200 m** (`CUSTOMERS.minFareDistance`) from the landmark's drop-off, nearest first. A stop qualifies when the road path from it to the viewpoint is 120 to 250 m long (`VIEWPOINT_ROUTE` `minLead`, `maxLead`), and the path to the drop-off passes within 15 m of the viewpoint with its travel direction within 30° of the viewpoint's heading (`turn`). The first qualifying stop is the approach. London has three viewpoints: two on `big-ben` (headings 276° and 177°) and one on `london-eye` (241°).
 
 ### Interested people around empty cabs
 
@@ -78,7 +78,7 @@ Once a second (`CustomerPool.refresh`), in this order:
 
 Nobody is reserved for a cab. Ignored people disappear behind or beside the cab and new ones appear elsewhere along the roads around it, so the set keeps changing while the cab drives empty.
 
-- Destination: a random landmark that has a drop-off point (see [[#Drop-off point]]) whose drop-off point is ≥ 150 m (`CUSTOMERS.minFareDistance`) from the stop in a straight line. That straight-line `distance`, stop to drop-off point, sets the pay. Landmarks without a drop-off point are never destinations.
+- Destination: a random landmark that has a drop-off point (see [[#Drop-off point]]) whose drop-off point is ≥ 200 m (`CUSTOMERS.minFareDistance`) from the stop in a straight line. That straight-line `distance`, stop to drop-off point, sets the pay. Landmarks without a drop-off point are never destinations.
 
 ## Passenger types
 
@@ -106,7 +106,7 @@ Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The ro
 ### Group legs
 
 - A group wants `GROUP.minStops` = **2** or `GROUP.maxStops` = **3** stops in total, the first drop-off included, picked at random.
-- Each later leg is a random landmark with a drop-off point that is not already in the group. Its drop-off point must be `GROUP.legMinDistance` = **150 m** to `GROUP.legMaxDistance` = **700 m** away in a straight line from the previous leg's drop-off. When no landmark fits, the group keeps the legs it has.
+- Each later leg is a random landmark with a drop-off point that is not already in the group. Its drop-off point must be `GROUP.legMinDistance` = **200 m** to `GROUP.legMaxDistance` = **700 m** away in a straight line from the previous leg's drop-off. When no landmark fits, the group keeps the legs it has.
 - A group with no later leg becomes `regular`.
 - `stops` sent to clients = 1 + the number of later legs.
 - A group is that many people: `stops` riders wait at the kerb and get in, and one gets out at each drop-off ([[Vehicles and Characters#Passenger]]). Purely visual: the fare is still one customer.
@@ -190,7 +190,7 @@ A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS`
 
 Cabs are checked slowest first, so when two qualify on the same tick the slower one wins (exact ties go to the earlier joiner). A customer reserved for another cab (poach priority, see [[#Poaching]]) is not available until the reservation ends.
 
-On a fresh street pickup for a human cab (`!customer.carried && !cab.profile.bot`; never for bots or a poached/released customer), `pickFareDestination` (`shared/src/fareDestination.ts`) chooses a **forward-facing** destination based on the cab's heading and initial road departure direction (`departureDot >= 0 && straightDot >= 0`) so players continue forward rather than turning around; if the customer's rolled destination already satisfies this (and any last-minute budget), it is kept (preserving viewpoint approaches). When `cab.timeLeft <= 60 s` (`CUSTOMERS.lastMinuteThresholdSeconds`), the destination is chosen to be finishable within `timeLeft + 2 s` (`lastMinuteCruiseSpeed = 22 m/s`, `lastMinuteOverheadSeconds = 2 s`, `lastMinuteBufferSeconds = 2 s`), relaxing `minFareDistance` down to **40 m** (`lastMinuteMinDistance`) when needed, falling back to the closest landmark if all exceed the budget, and trimming Group `later` legs that will not fit. When `cab.timeLeft <= 30 s` (`CUSTOMERS.finalRideThresholdSeconds`), `pickFareDestination` ignores `preferredIndex` and picks the longest finishable ride so players cannot squeeze in two rides, preferring forward destinations when they reach at least 85% of the longest fitting route or leave `<= pickupCutoffSeconds` remaining. The chosen landmark index is sent in `pickup.destination`.
+On a fresh street pickup for a human cab (`!customer.carried && !cab.profile.bot`; never for bots or a poached/released customer), `pickFareDestination` (`shared/src/fareDestination.ts`) chooses a **forward-facing** destination at least **200 m** away (`CUSTOMERS.minFareDistance = CUSTOMERS.lastMinuteMinDistance = 200`) based on the cab's heading and initial road departure direction (`departureDot >= 0 && straightDot >= 0`) so players continue forward rather than turning around; if the customer's rolled destination already satisfies this (and any last-minute budget), it is kept (preserving viewpoint approaches). When `cab.timeLeft <= 60 s` (`CUSTOMERS.lastMinuteThresholdSeconds`), the destination is chosen to be finishable within `realSecondsRemaining(timeLeft)` (accounting for the stretched 7.0 s final 5-to-0 countdown, `lastMinuteOverheadSeconds = 2 s`, `lastMinuteBufferSeconds = 0 s`, effective cruise speed `carMaxSpeed × 0.66` or default `lastMinuteCruiseSpeed = 30 m/s`), never dropping below the **200 m** minimum distance, falling back to the closest landmark ≥ 200 m if all exceed the budget, and trimming Group `later` legs that will not fit. When `cab.timeLeft <= 30 s` (`CUSTOMERS.finalRideThresholdSeconds`), `pickFareDestination` ignores `preferredIndex` and picks the longest finishable ride ≥ 200 m so it barely fits in the remaining time, preferring forward destinations when they reach at least 90 % of the longest fitting route or leave `<= pickupCutoffSeconds` real seconds remaining. The chosen landmark index is sent in `pickup.destination`.
 
 ## Fare timer
 
@@ -365,7 +365,7 @@ Weights interpolate linearly; the item is uniform within its tier.
 | `rc`          | `radius × 0.6`, turn rate ×1.35, accel ×1.3, max speed ×1.08 (0.5× visual scale) |
 | `soapy`       | `grip × 0.08`, `driftGrip × 0.1`, turn rate ×1.35, braking ×0.45, coasting glide |
 | `sirenPlow`   | `mass × 2.5`, max speed ×1.15, accel ×1.25, traffic yields & flings aside        |
-| `hyper`       | max speed ×1.4, acceleration ×1.6, nitro regen ×3                                |
+| `hyper`       | max speed ×2.0, acceleration ×1.6, nitro regen ×3                                |
 | `hyperGrip`   | `hyper` modifiers + `grip × 1.45`, `driftGrip × 1.45`, phases through traffic    |
 | `lowGrav`     | `gravityFactor = 0.42` (big air off ramps/crests)                                |
 | `tubeExpress` | autopilot hyper-dash along road path (`tubeExpress = true`)                      |
@@ -381,7 +381,7 @@ Fixed London Chaos Orb pedestals (`ChaosOrbDirector` and `resolveChaosPedestal` 
 | -------------- | -------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | Pinball Bomb   | 10 s     | Rivals get `pinball` bounce physics                                                               | `kaiju` Giant Cab                                                      |
 | Rush Hour      | 12 s     | `2×` traffic density near players AND `2×` runaway traffic speed (ignores cab stop)               | `sirenPlow` (yields/flings traffic)                                    |
-| Hyper London   | 12 s     | Rivals get `hyper` (`1.4×` speed, `1.6×` accel, `3×` nitro regen)                                 | `hyperGrip` (`1.4×` speed, `1.75×` accel, `1.45×` grip, traffic phase) |
+| Hyper London   | 12 s     | Rivals get `hyper` (`2.0×` speed, `1.6×` accel, `3×` nitro regen)                                 | `hyperGrip` (`2.0×` speed, `1.75×` accel, `1.45×` grip, traffic phase) |
 | Soap Storm     | 12 s     | Rivals get extra-slippery `soapy` sliding physics + foamy road shader & bubbles                   | Crisp grip + `2×` fare payout                                          |
 | Low-Grav Quake | 12 s     | Swaying buildings + `2 s` traffic tremors + rivals get `lowGrav` (`0.42×` gravity, `2×` air tips) | Heavy Shocks (normal gravity + nitro & speed boost on tremors)         |
 
@@ -627,7 +627,7 @@ All unlockable cabs sit on a gentle `+4.2% → +7.0%` performance-index curve ab
 
 | Cab                            | Unlock (`Cab Coins`)         | Signature perk                                                                     |
 | ------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------- |
-| `roadster`                     | `Thames Roadster` (`Free`)   | Fastest free starter (`maxSpeed: 44`), loose handling                              |
+| `roadster`                     | `Thames Roadster` (`Free`)   | Fastest free starter (`maxSpeed: 52.8`), loose handling                            |
 | `cabbie` / `cruiser` / `hatch` | Free starters (`Free`)       | Balanced all-rounders                                                              |
 | `float`                        | `Dawn Float` (`240`)         | **Silent Sneak** — Nervous riders never scare + `1.4×` pickup radius               |
 | `tuktuk`                       | `Brick Lane Tuk-Tuk` (`400`) | **Alley Rat** — `2×` Shortcut tips + quickest reverse/turn                         |
@@ -795,7 +795,7 @@ Lesson rules are in `shared/src/school.ts`. Lesson layouts, limits and threshold
 | Lesson                        | Time limit | Score                                      | Maximum | 1 star | 2 stars | 3 stars |
 | ----------------------------- | ---------- | ------------------------------------------ | ------- | ------ | ------- | ------- |
 | Drift Slalom (`drift-slalom`) | 40 s       | Gates hit while drifting                   | 10      | 4      | 7       | 10      |
-| Bridge Jump (`bridge-jump`)   | 30 s       | Landing distance past the lip, to 0.1 m    | 200 m   | 22 m   | 24 m    | 34.85 m |
+| Bridge Jump (`bridge-jump`)   | 30 s       | Landing distance past the lip, to 0.1 m    | 200 m   | 25 m   | 27 m    | 42 m    |
 | Three Fares (`three-fares`)   | 60 s       | Seconds left at the last dropoff, to 0.1 s | 60 s    | 0 s    | 27 s    | 36.75 s |
 
 ### Drift Slalom

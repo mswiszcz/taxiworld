@@ -28,6 +28,10 @@ vi.mock("./chatter.ts", () => ({
   Chatter: class {
     root = {};
     say() {}
+    sayPower() {}
+    sayChaosClaimed() {}
+    sayChaosStarted() {}
+    react() {}
     hush() {}
     update() {}
   },

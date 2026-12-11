@@ -67,7 +67,7 @@ describe("viewpointApproaches", () => {
     it("takes the next one back", () => {
       const dropoff: Vec2 = [10, 0];
       const near: Vec2 = [-130, 0];
-      const far: Vec2 = [-160, 0];
+      const far: Vec2 = [-200, 0];
       expect(Math.hypot(near[0] - dropoff[0], near[1])).toBeLessThan(CUSTOMERS.minFareDistance);
       expect(approaches([near, far], [viewpoint()], dropoff)).toEqual([{ landmark: 0, stop: 1 }]);
     });

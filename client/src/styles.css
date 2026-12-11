@@ -871,6 +871,14 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
   background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 24'><path d='M6 0L22 0L6 20Z' fill='%23fff3b0'/><path d='M6 2V20L22 2' fill='none' stroke='%231b1b1f' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/></svg>");
 }
 
+.speech-bubble.tone-driver span {
+  background: #e0f4ff;
+}
+
+.speech-bubble.tone-driver span::after {
+  background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 24'><path d='M6 0L22 0L6 20Z' fill='%23e0f4ff'/><path d='M6 2V20L22 2' fill='none' stroke='%231b1b1f' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+}
+
 .speech-bubble.tone-emote span {
   align-items: center;
   animation: bubble-emote-swing-right 0.46s cubic-bezier(0.22, 1.2, 0.36, 1) both;
@@ -3758,39 +3766,43 @@ dialog:not([open]) {
   left: 50%;
   pointer-events: none;
   position: absolute;
-  top: calc(var(--top) + 4px);
-  transform: translateX(-50%);
+  top: 27%;
+  transform: translate(-50%, -50%);
   z-index: 6;
 }
 
 .hud-end-countdown.is-pop {
-  animation: end-count-pop 0.36s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+  animation: end-count-pop 0.4s cubic-bezier(0.2, 1.6, 0.4, 1) both;
 }
 
 @keyframes end-count-pop {
   0% {
-    opacity: 0.55;
-    transform: translateX(-50%) scale(1.42) rotate(-4deg);
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.1);
+  }
+  45% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.92);
   }
   100% {
     opacity: 1;
-    transform: translateX(-50%) scale(1) rotate(-3deg);
+    transform: translate(-50%, -50%) scale(1);
   }
 }
 
 .hud-end-countdown-kicker {
-  --stroke: 0.22em;
+  --stroke: 0.16em;
   color: #fff3b0;
-  font: 700 11px / 1 var(--display);
+  font: 700 clamp(16px, 2.2vw, 26px) / 1 var(--display);
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
 
 .hud-end-countdown-digit {
-  --stroke: 0.11em;
+  --stroke: 0.08em;
   color: var(--taxi);
-  font: italic 400 clamp(44px, 7.2vw, 76px) / 0.92 var(--display);
-  transform: rotate(-3deg);
+  font: italic 400 clamp(96px, 15vw, 190px) / 1 var(--display);
+  transform: rotate(-6deg);
 }
 
 .hud-end-countdown[data-step="3"] .hud-end-countdown-digit,
@@ -3804,15 +3816,12 @@ dialog:not([open]) {
 
 .hud-end-countdown[data-step="0"] .hud-end-countdown-digit {
   color: #ffffff;
+  font-size: clamp(120px, 19vw, 240px);
 }
 
 .hud-end-countdown[data-step="0"] .hud-end-countdown-kicker {
   color: var(--taxi);
-  font-size: 14px;
-}
-
-.hud:has(.hud-end-countdown:not([hidden])) .hud-banners {
-  top: calc(var(--top) + 88px);
+  font-size: clamp(22px, 3vw, 34px);
 }
 
 .hud-flight-pill {
@@ -3838,10 +3847,13 @@ dialog:not([open]) {
 
 @media (max-height: 500px), (pointer: coarse) {
   .hud-end-countdown-digit {
-    font-size: clamp(34px, 8vh, 52px);
+    font-size: clamp(80px, 19vh, 96px);
   }
-  .hud:has(.hud-end-countdown:not([hidden])) .hud-banners {
-    top: calc(var(--top) + 66px);
+  .hud-end-countdown[data-step="0"] .hud-end-countdown-digit {
+    font-size: clamp(92px, 22vh, 116px);
+  }
+  .hud-end-countdown-kicker {
+    font-size: clamp(12px, 2.6vh, 16px);
   }
 }
 
@@ -4916,6 +4928,10 @@ html.touch .callout-row-label {
 }
 
 html.touch .countdown-beat {
+  font-size: 96px;
+}
+
+html.touch .hud-end-countdown-digit {
   font-size: 96px;
 }
 

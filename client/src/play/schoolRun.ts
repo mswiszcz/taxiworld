@@ -5,7 +5,6 @@ import {
   forwardSpeedOf,
   lateralSpeedOf,
   lessonReadout,
-  nameFromSeed,
   speedOf,
   starsFor,
   type CarSpec,
@@ -422,7 +421,7 @@ export class SchoolRun {
     if (after.riding) {
       const rider = after.riding;
       ready.boarding.board(SELF, rider.id, rider.stops, rider, time);
-      this.chatter.say("board", rider.id, time, nameFromSeed(rider.id));
+      this.chatter.say("board", rider.id, time);
       this.moments.punch(time);
     }
   }

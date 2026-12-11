@@ -1,4 +1,5 @@
 import { CUSTOMERS } from "./constants.ts";
+import { realSecondsRemaining } from "./countdown.ts";
 import type { Landmark, Vec2 } from "./city.ts";
 import type { RoadGraph } from "./roadGraph.ts";
 
@@ -10,6 +11,7 @@ export interface FareDestinationOptions {
   graph: Pick<RoadGraph, "path">;
   preferredIndex?: number;
   timeLeft?: number;
+  carMaxSpeed?: number;
   random: () => number;
   minDistance?: number;
 }
@@ -39,7 +41,7 @@ const DEPARTURE_LOOKAHEAD_M = 10;
 const FALLBACK_DETOUR_FACTOR = 1.35;
 const SAMPLE_CAP = 8;
 const PREFERRED_TIE_TOLERANCE = 0.15;
-const FINAL_RIDE_FORWARD_SHARE = 0.85;
+const FINAL_RIDE_FORWARD_SHARE = 0.9;
 
 function gap(a: Vec2, b: Vec2): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -112,21 +114,37 @@ function toChoice(candidate: Candidate): FareDestinationChoice {
   };
 }
 
-export function estimatedFinishSeconds(routeLength: number): number {
-  return routeLength / CUSTOMERS.lastMinuteCruiseSpeed + CUSTOMERS.lastMinuteOverheadSeconds;
+export function lastMinuteCruiseSpeed(carMaxSpeed?: number): number {
+  return carMaxSpeed !== undefined && carMaxSpeed > 0
+    ? carMaxSpeed * CUSTOMERS.lastMinuteSpeedShare
+    : CUSTOMERS.lastMinuteCruiseSpeed;
 }
 
-export function lastMinuteMaxRoute(timeLeft: number): number {
+export function estimatedFinishSeconds(routeLength: number, carMaxSpeed?: number): number {
+  return routeLength / lastMinuteCruiseSpeed(carMaxSpeed) + CUSTOMERS.lastMinuteOverheadSeconds;
+}
+
+export function lastMinuteMaxRoute(timeLeft: number, carMaxSpeed?: number): number {
+  const realTimeLeft = realSecondsRemaining(timeLeft);
   return Math.max(
     0,
-    (timeLeft + CUSTOMERS.lastMinuteBufferSeconds - CUSTOMERS.lastMinuteOverheadSeconds) *
-      CUSTOMERS.lastMinuteCruiseSpeed,
+    (realTimeLeft + CUSTOMERS.lastMinuteBufferSeconds - CUSTOMERS.lastMinuteOverheadSeconds) *
+      lastMinuteCruiseSpeed(carMaxSpeed),
   );
 }
 
 export function pickFareDestination(options: FareDestinationOptions): FareDestinationChoice | null {
-  const { position, heading, landmarks, dropoffs, graph, preferredIndex, timeLeft, random } =
-    options;
+  const {
+    position,
+    heading,
+    landmarks,
+    dropoffs,
+    graph,
+    preferredIndex,
+    timeLeft,
+    carMaxSpeed,
+    random,
+  } = options;
   const candidates: Candidate[] = [];
   for (let index = 0; index < landmarks.length; index++) {
     const dropoff = dropoffs[index];
@@ -157,16 +175,16 @@ export function pickFareDestination(options: FareDestinationOptions): FareDestin
 
   const lastMinute = timeLeft !== undefined && timeLeft <= CUSTOMERS.lastMinuteThresholdSeconds;
   const finalRide = timeLeft !== undefined && timeLeft <= CUSTOMERS.finalRideThresholdSeconds;
-  const maxRoute = lastMinute ? lastMinuteMaxRoute(timeLeft) : Infinity;
+  const maxRoute = lastMinute ? lastMinuteMaxRoute(timeLeft, carMaxSpeed) : Infinity;
   const normalMin = options.minDistance ?? CUSTOMERS.minFareDistance;
+  const lastMinuteMin = options.minDistance ?? CUSTOMERS.lastMinuteMinDistance;
 
   const preferred =
     preferredIndex !== undefined
       ? candidates.find((candidate) => candidate.index === preferredIndex)
       : undefined;
   if (preferred && !finalRide) {
-    const preferredMin =
-      lastMinute && maxRoute < normalMin ? CUSTOMERS.lastMinuteMinDistance : normalMin;
+    const preferredMin = lastMinute && maxRoute < normalMin ? lastMinuteMin : normalMin;
     if (
       preferred.distance >= preferredMin &&
       preferred.straightDot >= 0 &&
@@ -185,7 +203,16 @@ export function pickFareDestination(options: FareDestinationOptions): FareDestin
   if (!lastMinute) {
     return pickNormalDestination(candidates, normalMin, preferred, random);
   }
-  return pickLastMinuteDestination(candidates, normalMin, maxRoute, random, timeLeft, finalRide);
+  return pickLastMinuteDestination(
+    candidates,
+    normalMin,
+    lastMinuteMin,
+    maxRoute,
+    random,
+    timeLeft,
+    finalRide,
+    carMaxSpeed,
+  );
 }
 
 function pickNormalDestination(
@@ -270,27 +297,31 @@ function fillsRemainingTime(
   candidate: Candidate,
   longestAny: Candidate,
   timeLeft: number,
+  carMaxSpeed?: number,
 ): boolean {
   const route = candidate.evaluate().routeLength;
   const maxLen = longestAny.evaluate().routeLength;
   return (
     route >= maxLen * FINAL_RIDE_FORWARD_SHARE ||
-    timeLeft - estimatedFinishSeconds(route) <= CUSTOMERS.pickupCutoffSeconds
+    realSecondsRemaining(timeLeft) - estimatedFinishSeconds(route, carMaxSpeed) <=
+      CUSTOMERS.pickupCutoffSeconds
   );
 }
 
 function pickLastMinuteDestination(
   candidates: readonly Candidate[],
   normalMin: number,
+  lastMinuteMin: number,
   maxRoute: number,
   random: () => number,
   timeLeft: number,
   finalRide: boolean,
+  carMaxSpeed?: number,
 ): FareDestinationChoice {
   if (finalRide) {
     const fitting = candidates.filter(
       (candidate) =>
-        candidate.distance >= CUSTOMERS.lastMinuteMinDistance &&
+        candidate.distance >= lastMinuteMin &&
         candidate.distance <= maxRoute &&
         candidate.evaluate().routeLength <= maxRoute,
     );
@@ -301,12 +332,12 @@ function pickLastMinuteDestination(
       );
       if (tierA.length > 0) {
         const bestA = pickLongest(tierA);
-        if (fillsRemainingTime(bestA, longestAny, timeLeft)) return toChoice(bestA);
+        if (fillsRemainingTime(bestA, longestAny, timeLeft, carMaxSpeed)) return toChoice(bestA);
       }
       const tierB = fitting.filter((candidate) => candidate.evaluate().departureDot >= 0);
       if (tierB.length > 0) {
         const bestB = pickLongest(tierB);
-        if (fillsRemainingTime(bestB, longestAny, timeLeft)) return toChoice(bestB);
+        if (fillsRemainingTime(bestB, longestAny, timeLeft, carMaxSpeed)) return toChoice(bestB);
       }
       return toChoice(longestAny);
     }
@@ -318,7 +349,7 @@ function pickLastMinuteDestination(
     ),
     candidates.filter(
       (candidate) =>
-        candidate.distance >= CUSTOMERS.lastMinuteMinDistance &&
+        candidate.distance >= lastMinuteMin &&
         candidate.distance < normalMin &&
         candidate.distance <= maxRoute,
     ),
@@ -341,9 +372,7 @@ function pickLastMinuteDestination(
     return toChoice(best);
   }
 
-  const eligible = candidates.filter(
-    (candidate) => candidate.distance >= CUSTOMERS.lastMinuteMinDistance,
-  );
+  const eligible = candidates.filter((candidate) => candidate.distance >= lastMinuteMin);
   const pool = [...(eligible.length > 0 ? eligible : candidates)]
     .sort((a, b) => a.distance - b.distance)
     .slice(0, SAMPLE_CAP);

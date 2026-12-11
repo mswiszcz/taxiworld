@@ -47,7 +47,7 @@ export const LESSONS = {
     instruction: "Clear the channel",
     start: { position: [-175, JUMP_LIP[1]], heading: 0 },
     timeLimit: 30,
-    thresholds: [JUMP_COURSE.channel.far + JUMP_COURSE.carLength, 24, 34.85],
+    thresholds: [25, 27, 42],
     lip: JUMP_LIP,
     direction: 0,
   },

@@ -1663,9 +1663,9 @@ describe("createCityRuntime", () => {
             width: 10,
             bridge: false,
             points: [
-              [-450, 0],
+              [-900, 0],
               [0, 0],
-              [450, 0],
+              [900, 0],
             ],
           },
         ],
@@ -1705,13 +1705,13 @@ describe("createCityRuntime", () => {
       ]);
     });
 
-    it("picks a last-minute finishable destination and relaxes min distance when time is short", () => {
+    it("picks a last-minute finishable destination and enforces the 200 m floor even when time is short", () => {
       const city = createCityRuntime(
         "london",
         linearCity([
-          { id: "far", name: "Far", position: [380, 0] },
-          { id: "medium", name: "Medium", position: [170, 0] },
-          { id: "short", name: "Short", position: [80, 0] },
+          { id: "far", name: "Far", position: [520, 0] },
+          { id: "medium", name: "Medium", position: [260, 0] },
+          { id: "tooShort", name: "Too Short", position: [120, 0] },
         ]),
       );
       const { sim } = setup({ city });
@@ -1720,7 +1720,7 @@ describe("createCityRuntime", () => {
       customer.passenger = "regular";
       customer.destination = city.data.landmarks[0]!;
       customer.destinationIndex = 0;
-      customer.distance = 380;
+      customer.distance = 520;
       cab.timeLeft = 10;
       park(cab, [customer.position[0] - 2, customer.position[1]], 0);
 
@@ -1733,21 +1733,21 @@ describe("createCityRuntime", () => {
       shortCustomer.passenger = "regular";
       shortCustomer.destination = city.data.landmarks[0]!;
       shortCustomer.destinationIndex = 0;
-      shortCustomer.distance = 380;
+      shortCustomer.distance = 520;
       shortCab.timeLeft = 5;
       park(shortCab, [shortCustomer.position[0] - 2, shortCustomer.position[1]], 0);
 
       shortSim.step();
-      expect(shortCab.fare?.destinationIndex).toBe(2);
+      expect(shortCab.fare?.destinationIndex).toBe(1);
     });
 
     it("picks the longest finishable landmark in the final 30 seconds instead of a short pre-rolled one", () => {
       const city = createCityRuntime(
         "london",
         linearCity([
-          { id: "short", name: "Short", position: [160, 0] },
-          { id: "longest", name: "Longest", position: [500, 0] },
-          { id: "tooFar", name: "Too Far", position: [650, 0] },
+          { id: "short", name: "Short", position: [220, 0] },
+          { id: "longest", name: "Longest", position: [700, 0] },
+          { id: "tooFar", name: "Too Far", position: [860, 0] },
         ]),
       );
       const { sim } = setup({ city });
@@ -1756,7 +1756,7 @@ describe("createCityRuntime", () => {
       customer.passenger = "regular";
       customer.destination = city.data.landmarks[0]!;
       customer.destinationIndex = 0;
-      customer.distance = 160;
+      customer.distance = 220;
       cab.timeLeft = 25;
       park(cab, [customer.position[0] - 2, customer.position[1]], 0);
 
@@ -1768,8 +1768,8 @@ describe("createCityRuntime", () => {
       const city = createCityRuntime(
         "london",
         linearCity([
-          { id: "first", name: "First", position: [160, 0] },
-          { id: "second", name: "Second", position: [420, 0] },
+          { id: "first", name: "First", position: [220, 0] },
+          { id: "second", name: "Second", position: [520, 0] },
         ]),
       );
       const { sim } = setup({ city });
@@ -1779,12 +1779,12 @@ describe("createCityRuntime", () => {
       customer.passenger = "group";
       customer.destination = city.data.landmarks[0]!;
       customer.destinationIndex = 0;
-      customer.distance = 160;
+      customer.distance = 220;
       customer.later = [
         {
           destination: city.data.landmarks[1]!,
           destinationIndex: 1,
-          distance: 260,
+          distance: 300,
         },
       ];
       cab.timeLeft = 10;
