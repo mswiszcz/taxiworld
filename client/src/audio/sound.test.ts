@@ -627,12 +627,22 @@ describe("Sound", () => {
       sound.drive({ speedRatio: 0.3, throttle: 0, drifting: false, airborne: true, wetness: 1 });
       expect(outputGain(wind)).toBeGreaterThan(0);
       expect(outputGain(spray)).toBe(0);
+
+      // Landing cuts airtime wind immediately even at high speed so the landing thud reads clearly
+      context.currentTime = 2;
+      sound.drive({ speedRatio: 0.95, throttle: 1, drifting: false, airborne: false, wetness: 0 });
+      expect(outputGain(wind)).toBe(0);
+      context.currentTime = 2.6;
+      sound.drive({ speedRatio: 0.95, throttle: 1, drifting: false, airborne: false, wetness: 0 });
+      expect(outputGain(wind)).toBeGreaterThan(0);
+      sound.thud(0.8);
+      expect(outputGain(wind)).toBe(0);
     });
   });
 
   describe("quick-chat emotes and gameplay foley cues", () => {
-    it("maps every QuickChatId to a decoded clip and spatializes remote emotes", async () => {
-      const { context, sound } = setup();
+    it("maps every QuickChatId to a decoded clip, ducks music for self, and spatializes remotes", async () => {
+      const { context, engine, sound } = setup();
       await flush();
 
       for (const id of QUICK_CHAT_IDS) {
@@ -640,12 +650,14 @@ describe("Sound", () => {
         expect(SFX_URLS).toContain(EMOTE_SFX[id][0]!.url);
       }
 
-      sound.emote("gg");
-      expect(playedUrls(context).at(-1)).toBe(EMOTE_SFX.gg[0]!.url);
+      sound.emote("laugh");
+      expect(playedUrls(context).at(-1)).toBe(EMOTE_SFX.laugh[0]!.url);
+      expect(engine.duckMusic).toHaveBeenCalledTimes(1);
 
       sound.emote("goat", { gain: 0.5, pan: 0.6, cutoff: 4200 });
       const source = context.sources.at(-1)!;
       expect(source.buffer?.url).toBe(EMOTE_SFX.goat[0]!.url);
+      expect(engine.duckMusic).toHaveBeenCalledTimes(1);
       const filter = source.outputs[0] as FakeFilter;
       const panner = filter.outputs[0] as FakePanner;
       expect(panner.pan.value).toBe(0.6);

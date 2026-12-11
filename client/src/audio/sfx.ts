@@ -85,6 +85,17 @@ export interface PickedClip {
 
 type Loader = (url: string) => Promise<Blob | undefined>;
 
+async function fetchUncached(url: string): Promise<Blob | undefined> {
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    return response.ok ? await response.blob() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const DEFAULT_SFX_LOADER: Loader = import.meta.env.DEV ? fetchUncached : cachedMusic;
+
 function clipUrl(name: string): string | undefined {
   return FILES[`./sfx/${name}.mp3`];
 }
@@ -225,7 +236,7 @@ export class SfxBank {
   constructor(
     private readonly engine: AudioEngine = audioEngine,
     private readonly urls: readonly string[] = SFX_URLS,
-    private readonly load: Loader = cachedMusic,
+    private readonly load: Loader = DEFAULT_SFX_LOADER,
     private readonly random: () => number = Math.random,
   ) {}
 

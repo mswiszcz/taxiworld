@@ -42,6 +42,7 @@ const COUNTDOWN_PIP_WINDOW_S = 1.8;
 const COUNTDOWN_PIP_FREQS = [523.25, 587.33, 659.25] as const;
 const TIP_PENTATONIC = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5] as const;
 const WIND_START_RATIO = 0.55;
+const LANDING_WIND_MUTE_S = 0.45;
 
 interface CarEngineProfile {
   pitch: number;
@@ -313,6 +314,8 @@ export class Sound {
   private lastThrottle = 0;
   private lastBurbleAt = 0;
   private wasBoosting = false;
+  private wasAirborne = false;
+  private windMuteUntil = -Infinity;
   private lastBovAt = -Infinity;
   private lastNitroEmptyAt = -Infinity;
   private lastTrafficHonkAt = -Infinity;
@@ -348,6 +351,8 @@ export class Sound {
     this.gearbox.reset();
     this.lastThrottle = 0;
     this.wasBoosting = false;
+    this.wasAirborne = false;
+    this.windMuteUntil = -Infinity;
   }
 
   drive(state: EngineState): void {
@@ -509,8 +514,16 @@ export class Sound {
   }
 
   private driveWind(state: EngineState, ratio: number, now: number): void {
+    const landed = this.wasAirborne && !state.airborne;
+    this.wasAirborne = state.airborne;
+    if (landed) this.muteWind(now, LANDING_WIND_MUTE_S);
+
     const loop = this.windRushLoop ?? this.startWindRushLoop();
     if (!loop || !WIND_RUSH_LOOP) return;
+    if (!state.airborne && now < this.windMuteUntil) {
+      loop.gain.gain.setTargetAtTime(0, now, 0.025);
+      return;
+    }
     const speedWind =
       ratio > WIND_START_RATIO ? ((ratio - WIND_START_RATIO) / (1.2 - WIND_START_RATIO)) ** 1.4 : 0;
     const raw = state.airborne
@@ -524,6 +537,14 @@ export class Sound {
       now,
       0.1,
     );
+  }
+
+  private muteWind(now: number, seconds: number): void {
+    this.windMuteUntil = Math.max(this.windMuteUntil, now + seconds);
+    const loop = this.windRushLoop;
+    if (!loop) return;
+    loop.gain.gain.cancelScheduledValues(now);
+    loop.gain.gain.setTargetAtTime(0, now, 0.025);
   }
 
   private driveWetSpray(state: EngineState, ratio: number, screech: number, now: number): void {
@@ -540,6 +561,7 @@ export class Sound {
   thud(strength: number): void {
     const context = this.buses?.context;
     if (!context) return;
+    this.muteWind(context.currentTime, LANDING_WIND_MUTE_S);
     const level = Math.min(1, 0.35 + Math.max(0, strength) * 0.65);
     const pitch = 1 + (Math.random() - 0.5) * 0.12;
     if (this.clip("thud", level, pitch)) return;
@@ -897,6 +919,7 @@ export class Sound {
   emote(id: QuickChatId, spatial?: SpatialCue): void {
     const context = this.buses?.context;
     if (!context) return;
+    if (!spatial) this.engine.duckMusic(0.6);
     if (this.clipPool(EMOTE_SFX[id], "emote", 1, 1, spatial)) return;
     this.blip(spatial ? 1.1 : 1.25);
   }
@@ -950,6 +973,8 @@ export class Sound {
     this.lastThrottle = 0;
     this.lastBurbleAt = 0;
     this.wasBoosting = false;
+    this.wasAirborne = false;
+    this.windMuteUntil = -Infinity;
     this.lastBovAt = -Infinity;
     this.lastNitroEmptyAt = -Infinity;
     this.lastTrafficHonkAt = -Infinity;
