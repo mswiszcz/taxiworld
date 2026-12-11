@@ -271,6 +271,34 @@ body {
   width: 100%;
 }
 
+.ce-range-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ce-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--ce-cyan);
+  cursor: pointer;
+}
+
+.ce-range-num {
+  width: 66px !important;
+  flex-shrink: 0;
+}
+
+.ce-grade {
+  font-family: var(--ce-mono);
+  font-size: 10px;
+  color: var(--ce-accent);
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
 .ce-check {
   display: inline-flex;
   align-items: center;

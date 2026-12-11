@@ -71,7 +71,7 @@ export type PlacementPreset =
 export type EditorTool = { mode: "select" } | { mode: "place"; preset: PlacementPreset };
 
 export type CameraMode = "fly" | "topdown" | "podium";
-export type GizmoMode = "translate" | "rotate";
+export type GizmoMode = "translate" | "rotate" | "scale";
 
 export interface EditorSnapSettings {
   ground: boolean;

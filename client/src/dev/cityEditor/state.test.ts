@@ -47,6 +47,15 @@ function fixtureCity(): CityData {
         width: 6,
         height: 2.5,
       },
+      {
+        kind: "ramp",
+        style: "bump",
+        position: [-20, 0],
+        heading: 0,
+        length: 8,
+        width: 7,
+        height: 1.25,
+      },
     ],
     perimeter: [],
     adSlots: [],
@@ -96,5 +105,53 @@ describe("EditorState", () => {
 
     state.addSmashableProp([-78, 0], 0, "cone");
     expect(state.placementWarnings(city, world)).toContain("Within 10m of landmark");
+  });
+
+  it("updates and clamps ramp length/height and speed bump height for custom and auto props", () => {
+    const state = new EditorState(fixtureCity(), emptyCityEdits());
+    const ramp = state.addRamp([10, 10], 0, "plaza");
+    const updatedRamp = state.updateRampDimensions(
+      { kind: "addProp", editorId: ramp.editorId },
+      { length: 18.4, height: 5.5 },
+    );
+    expect(updatedRamp).toMatchObject({ length: 18.4, height: 5.5 });
+
+    const clampedRamp = state.updateRampDimensions(
+      { kind: "addProp", editorId: ramp.editorId },
+      { length: 100, height: 99 },
+    );
+    expect(clampedRamp).toMatchObject({ length: 40, height: 12 });
+
+    const bump = state.addSpeedBump([0, 0], 0, 8);
+    const updatedBump = state.updateRampDimensions(
+      { kind: "addProp", editorId: bump.editorId },
+      { height: 2.15 },
+    );
+    expect(updatedBump).toMatchObject({ style: "bump", height: 2.15 });
+    const clampedBump = state.updateRampDimensions(
+      { kind: "addProp", editorId: bump.editorId },
+      { height: 9 },
+    );
+    expect(clampedBump?.height).toBe(4);
+
+    // Live edit on an auto speed bump promotes and commits a single undo entry on endEdit()
+    const autoUpdated = state.updateRampDimensions(
+      { kind: "autoProp", index: 1 },
+      { height: 1.85 },
+      true,
+    );
+    expect(autoUpdated).toMatchObject({ style: "bump", height: 1.85 });
+    expect(state.edits.excludeProps).toHaveLength(1);
+    const promotedId = autoUpdated!.editorId;
+    state.updateRampDimensions({ kind: "addProp", editorId: promotedId }, { height: 2.05 }, true);
+    state.endEdit();
+
+    const afterBump = state.edits.addProps.find((p) => p.editorId === promotedId);
+    expect(afterBump).toMatchObject({ height: 2.05 });
+
+    // Single undo reverts both the auto-prop promotion and the live resize
+    expect(state.undo()).toBe(true);
+    expect(state.edits.excludeProps).toHaveLength(0);
+    expect(state.edits.addProps.some((p) => p.editorId === promotedId)).toBe(false);
   });
 });

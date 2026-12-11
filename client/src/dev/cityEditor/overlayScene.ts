@@ -78,6 +78,7 @@ import {
 import type { EditorLayer, EditorSelection, GizmoMode } from "./types.ts";
 
 const round1 = (n: number): number => Math.round(n * 10) / 10;
+const round2 = (n: number): number => Math.round(n * 100) / 100;
 const round3 = (n: number): number => Math.round(n * 1000) / 1000;
 
 export interface OverlayCallbacks {
@@ -107,6 +108,7 @@ export class EditorOverlayScene {
   private podiumSetModel: Object3D | undefined;
   private previewAutoEvents = false;
   private gizmoMode: GizmoMode = "translate";
+  private scaleStart: { length: number; width: number; height: number } | null = null;
   private pointerDownPos: { x: number; y: number } | null = null;
   private autoCoinSites: CoinSite[] = [];
   private pickables: Object3D[] = [];
@@ -208,6 +210,12 @@ export class EditorOverlayScene {
 
   groundAt = (x: number, y: number): number => {
     return this.world.groundHeight(x, y);
+  };
+
+  rampBaseGroundAt = (x: number, y: number): number => {
+    const sample = this.world.groundAt(x, y);
+    if (sample.onDeck) return this.cityView.surface.deckHeight(x, y) - 0.15;
+    return this.cityView.surface.surfaceHeight(x, y) - this.cityView.sink.depth(x, y);
   };
 
   setMood(mood: CityMood): void {
@@ -318,6 +326,7 @@ export class EditorOverlayScene {
     }
     this.gizmoTarget.position.set(pose.x, pose.z, -pose.y);
     this.gizmoTarget.rotation.set(0, pose.rotY, 0);
+    this.gizmoTarget.scale.set(1, 1, 1);
     this.transform.attach(this.gizmoTarget);
     this.transform.setMode(this.gizmoMode);
     this.syncGizmoAxes();
@@ -350,7 +359,7 @@ export class EditorOverlayScene {
 
   private createCityView(city: CityData): CityView {
     return new CityView(
-      city,
+      { ...city, props: city.props.filter((prop) => prop.kind !== "ramp") },
       this.world,
       this.assets,
       this.quality,
@@ -368,6 +377,24 @@ export class EditorOverlayScene {
       this.transform.showX = false;
       this.transform.showZ = false;
       this.transform.showY = true;
+      return;
+    }
+    if (this.gizmoMode === "scale") {
+      const prop =
+        sel.kind === "addProp"
+          ? this.state.edits.addProps.find((p) => p.editorId === sel.editorId)
+          : sel.kind === "autoProp"
+            ? this.state.baseCity.props[sel.index]
+            : undefined;
+      if (prop?.kind === "ramp") {
+        this.transform.showX = prop.style !== "bump";
+        this.transform.showY = true;
+        this.transform.showZ = true;
+      } else {
+        this.transform.showX = false;
+        this.transform.showY = false;
+        this.transform.showZ = false;
+      }
       return;
     }
     this.transform.showX = true;
@@ -390,7 +417,23 @@ export class EditorOverlayScene {
         return {
           x: prop.position[0],
           y: prop.position[1],
-          z: this.groundAt(prop.position[0], prop.position[1]),
+          z:
+            prop.kind === "ramp"
+              ? this.rampBaseGroundAt(prop.position[0], prop.position[1])
+              : this.groundAt(prop.position[0], prop.position[1]),
+          rotY: prop.heading,
+        };
+      }
+      case "autoProp": {
+        const prop = this.state.baseCity.props[sel.index];
+        if (!prop || prop.editorId || isBasePropExcluded(prop, edits)) return null;
+        return {
+          x: prop.position[0],
+          y: prop.position[1],
+          z:
+            prop.kind === "ramp"
+              ? this.rampBaseGroundAt(prop.position[0], prop.position[1])
+              : this.groundAt(prop.position[0], prop.position[1]),
           rotY: prop.heading,
         };
       }
@@ -486,8 +529,22 @@ export class EditorOverlayScene {
       const dragging = Boolean((event as unknown as { value: boolean }).value);
       if (dragging) {
         this.state.beginEdit();
+        if (this.state.selection?.kind === "autoProp") {
+          this.state.promoteAutoPropToEdit(this.state.selection.index, true);
+        }
+        this.scaleStart = null;
+        if (this.gizmoMode === "scale" && this.state.selection?.kind === "addProp") {
+          const id = this.state.selection.editorId;
+          const prop = this.state.edits.addProps.find((p) => p.editorId === id);
+          if (prop?.kind === "ramp") {
+            this.scaleStart = { length: prop.length, width: prop.width, height: prop.height };
+          }
+        }
       } else {
+        this.gizmoTarget.scale.set(1, 1, 1);
+        this.scaleStart = null;
         this.state.endEdit();
+        this.syncSelectionGizmo();
         this.callbacks.onEditsChange();
       }
     });
@@ -495,6 +552,28 @@ export class EditorOverlayScene {
     this.transform.addEventListener("objectChange", () => {
       const sel = this.state.selection;
       if (!sel) return;
+      if (this.gizmoMode === "scale" && this.scaleStart && sel.kind === "addProp") {
+        const prop = this.state.edits.addProps.find((p) => p.editorId === sel.editorId);
+        if (prop?.kind === "ramp") {
+          const isBump = prop.style === "bump";
+          const updated = this.state.updateRampDimensions(
+            sel,
+            {
+              ...(isBump
+                ? {}
+                : { length: round1(this.scaleStart.length * this.gizmoTarget.scale.x) }),
+              height: round2(this.scaleStart.height * this.gizmoTarget.scale.y),
+              width: round1(this.scaleStart.width * this.gizmoTarget.scale.z),
+            },
+            true,
+          );
+          if (updated) {
+            this.rebuildLayer(updated.style === "bump" ? "bumps" : "ramps");
+            this.callbacks.onEditsChange();
+          }
+        }
+        return;
+      }
       const rawX = this.gizmoTarget.position.x;
       const rawY = -this.gizmoTarget.position.z;
       const rawZ = this.gizmoTarget.position.y;
@@ -820,8 +899,22 @@ export class EditorOverlayScene {
     const edited = this.state.edits.addProps.filter(
       (prop): prop is RampProp & { editorId: string } => isTarget(prop),
     );
-    if (edited.length > 0) {
-      const geo = buildRampsGeometry(edited, (x, y) => this.groundAt(x, y) + 0.03);
+    const baseEntries: { prop: RampProp; index: number; excluded: boolean }[] = [];
+    this.state.baseCity.props.forEach((prop, index) => {
+      if (prop.editorId || !isTarget(prop)) return;
+      baseEntries.push({
+        prop,
+        index,
+        excluded: isBasePropExcluded(prop, this.state.edits),
+      });
+    });
+
+    const activeRamps: RampProp[] = [
+      ...baseEntries.filter((entry) => !entry.excluded).map((entry) => entry.prop),
+      ...edited,
+    ];
+    if (activeRamps.length > 0) {
+      const geo = buildRampsGeometry(activeRamps, (x, y) => this.rampBaseGroundAt(x, y));
       if (geo) {
         const mesh = new Mesh(geo, this.rampMaterials);
         this.markOwnedGeo(mesh);
@@ -852,7 +945,7 @@ export class EditorOverlayScene {
     const addBoxProxy = (ramp: RampProp, mat: Material, selection: EditorSelection): void => {
       const geo = new BoxGeometry(ramp.length, Math.max(0.5, ramp.height), ramp.width);
       const mesh = new Mesh(geo, mat);
-      const z = this.groundAt(ramp.position[0], ramp.position[1]);
+      const z = this.rampBaseGroundAt(ramp.position[0], ramp.position[1]);
       mesh.position.set(ramp.position[0], z + Math.max(0.5, ramp.height) / 2, -ramp.position[1]);
       mesh.rotation.y = ramp.heading;
       mesh.userData.selection = selection;
@@ -864,47 +957,48 @@ export class EditorOverlayScene {
       addBoxProxy(ramp, proxyMat, { kind: "addProp", editorId: ramp.editorId });
       if (
         this.state.selection?.kind === "addProp" &&
-        this.state.selection.editorId === ramp.editorId &&
-        ramp.style !== "bump"
+        this.state.selection.editorId === ramp.editorId
       ) {
         this.addFlightTrajectory(group, ramp);
       }
     }
 
-    this.state.baseCity.props.forEach((prop, index) => {
-      if (prop.editorId || !isTarget(prop)) return;
-      const excluded = isBasePropExcluded(prop, this.state.edits);
+    for (const { prop, index, excluded } of baseEntries) {
       addBoxProxy(prop, excluded ? excludedMat : autoProxyMat, { kind: "autoProp", index });
       if (
+        !excluded &&
         this.state.selection?.kind === "autoProp" &&
-        this.state.selection.index === index &&
-        prop.style !== "bump"
+        this.state.selection.index === index
       ) {
         this.addFlightTrajectory(group, prop);
       }
-    });
+    }
   }
 
   private addFlightTrajectory(group: Group, ramp: RampProp): void {
     const cos = Math.cos(ramp.heading);
     const sin = Math.sin(ramp.heading);
     const half = ramp.length / 2;
-    const lipX = ramp.position[0] + cos * half;
-    const lipY = ramp.position[1] + sin * half;
+    const isBump = ramp.style === "bump";
+    const launchX = isBump ? ramp.position[0] : ramp.position[0] + cos * half;
+    const launchY = isBump ? ramp.position[1] : ramp.position[1] + sin * half;
     const tailX = ramp.position[0] - cos * half;
     const tailY = ramp.position[1] - sin * half;
-    const slope = (this.groundAt(lipX, lipY) - this.groundAt(tailX, tailY)) / ramp.length;
+    const slopeSpan = isBump ? half : ramp.length;
+    const slope =
+      (this.rampBaseGroundAt(launchX, launchY) - this.rampBaseGroundAt(tailX, tailY)) / slopeSpan;
+    const launchOffset = isBump ? 0 : half;
 
     for (const [speed, color] of [
       [36, "#38bdf8"],
       [46, "#fbbf24"],
     ] as const) {
       const pts: Vector3[] = [];
-      let d = half;
-      let z = this.groundAt(lipX, lipY) + ramp.height;
-      const vh = speed * 0.97;
-      let vz = vh * (ramp.height / ramp.length + slope);
-      pts.push(new Vector3(lipX, z, -lipY));
+      let d = launchOffset;
+      let z = this.rampBaseGroundAt(launchX, launchY) + ramp.height;
+      const vh = speed * (isBump ? 0.92 : 0.97);
+      let vz = vh * ((isBump ? 0.31 * ramp.height : ramp.height / ramp.length) + slope);
+      pts.push(new Vector3(launchX, z, -launchY));
       for (let step = 0; step < 120; step++) {
         d += vh * TICK_DT;
         vz -= AIR_GRAVITY * TICK_DT;

@@ -9,6 +9,7 @@ import {
   type CityId,
   type CityMood,
   type CoinSiteKind,
+  type RampProp,
   type RampStyle,
   type RoadKind,
   type ScatterKind,
@@ -71,6 +72,59 @@ function textField(label: string, value: string, onCommit: (next: string) => voi
   input.value = value;
   input.addEventListener("change", () => onCommit(input.value.trim()));
   return el("div", { class: "ce-field" }, el("label", {}, label), input);
+}
+
+function rangeNumField(
+  label: string,
+  value: number,
+  opts: {
+    min: number;
+    max: number;
+    step: number;
+    onLive: (next: number) => void;
+    onCommit: (next: number) => void;
+  },
+): HTMLElement {
+  const rounded = Math.round(value * 1000) / 1000;
+  const range = el("input", {
+    type: "range",
+    class: "ce-range",
+    min: String(opts.min),
+    max: String(opts.max),
+    step: String(opts.step),
+  }) as HTMLInputElement;
+  range.value = String(Math.min(opts.max, Math.max(opts.min, rounded)));
+
+  const num = el("input", {
+    type: "number",
+    class: "ce-input ce-range-num",
+    step: String(opts.step),
+  }) as HTMLInputElement;
+  num.value = String(rounded);
+
+  range.addEventListener("input", () => {
+    const parsed = Number(range.value);
+    if (!Number.isFinite(parsed)) return;
+    num.value = String(parsed);
+    opts.onLive(parsed);
+  });
+  range.addEventListener("change", () => {
+    const parsed = Number(range.value);
+    if (Number.isFinite(parsed)) opts.onCommit(parsed);
+  });
+  num.addEventListener("change", () => {
+    const parsed = Number(num.value);
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    range.value = String(Math.min(opts.max, Math.max(opts.min, parsed)));
+    opts.onCommit(parsed);
+  });
+
+  return el(
+    "div",
+    { class: "ce-field" },
+    el("label", {}, label),
+    el("div", { class: "ce-range-row" }, range, num),
+  );
 }
 
 function selectField<T extends string>(
@@ -159,13 +213,20 @@ export function mountEditorUi(
     { type: "button", class: "ce-btn" },
     "Rotate [E]",
   ) as HTMLButtonElement;
+  const scaleBtn = el(
+    "button",
+    { type: "button", class: "ce-btn" },
+    "Resize [R]",
+  ) as HTMLButtonElement;
   const setGizmo = (mode: GizmoMode): void => {
     scene.setGizmoMode(mode);
     moveBtn.setAttribute("aria-pressed", String(mode === "translate"));
     rotateBtn.setAttribute("aria-pressed", String(mode === "rotate"));
+    scaleBtn.setAttribute("aria-pressed", String(mode === "scale"));
   };
   moveBtn.addEventListener("click", () => setGizmo("translate"));
   rotateBtn.addEventListener("click", () => setGizmo("rotate"));
+  scaleBtn.addEventListener("click", () => setGizmo("scale"));
 
   const groundSnapCheck = el("input", { type: "checkbox" }) as HTMLInputElement;
   groundSnapCheck.checked = state.snap.ground;
@@ -262,7 +323,7 @@ export function mountEditorUi(
     el("div", { class: "ce-sep" }),
     el("div", { class: "ce-group" }, camButtons.fly, camButtons.topdown, camButtons.podium),
     el("div", { class: "ce-sep" }),
-    el("div", { class: "ce-group" }, moveBtn, rotateBtn),
+    el("div", { class: "ce-group" }, moveBtn, rotateBtn, scaleBtn),
     el("div", { class: "ce-sep" }),
     el(
       "div",
@@ -851,85 +912,140 @@ export function mountEditorUi(
       return layer;
     };
 
+    const appendRampControls = (
+      prop: RampProp,
+      initialTarget: { kind: "addProp"; editorId: string } | { kind: "autoProp"; index: number },
+      headerLabel: string,
+      poseRow: HTMLElement,
+    ): void => {
+      let target = initialTarget;
+      const isBump = prop.style === "bump";
+      const gradeBadge = el("span", { class: "ce-grade" });
+      const updateGrade = (length: number, height: number, bump: boolean): void => {
+        if (bump) {
+          setText(gradeBadge, `Peak ${height.toFixed(2)}m`);
+        } else {
+          const deg = Math.atan2(height, length) * RAD_TO_DEG;
+          const pct = Math.round((height / Math.max(0.1, length)) * 100);
+          setText(gradeBadge, `${deg.toFixed(1)}° · ${pct}%`);
+        }
+      };
+      updateGrade(prop.length, prop.height, isBump);
+
+      const applyLive = (patch: { length?: number; width?: number; height?: number }) => {
+        const updated = state.updateRampDimensions(target, patch, true);
+        if (!updated) return;
+        target = { kind: "addProp", editorId: updated.editorId };
+        updateGrade(updated.length, updated.height, updated.style === "bump");
+        scene.rebuildLayer(updated.style === "bump" ? "bumps" : "ramps");
+        scene.syncSelectionGizmo();
+      };
+      const applyCommit = (patch: {
+        length?: number;
+        width?: number;
+        height?: number;
+        style?: RampStyle;
+      }) => {
+        const updated = state.updateRampDimensions(target, patch, true);
+        if (updated) {
+          target = { kind: "addProp", editorId: updated.editorId };
+        }
+        state.endEdit();
+        if (!updated) {
+          state.updateRampDimensions(target, patch, false);
+        }
+        scene.rebuildLayer("ramps");
+        scene.rebuildLayer("bumps");
+        scene.syncSelectionGizmo();
+        refresh();
+      };
+
+      const lengthSlider = rangeNumField("Length (m)", prop.length, {
+        min: 3,
+        max: isBump ? 16 : 30,
+        step: 0.5,
+        onLive: (v) => applyLive({ length: v }),
+        onCommit: (v) => applyCommit({ length: v }),
+      });
+      const heightSlider = rangeNumField("Height (m)", prop.height, {
+        min: isBump ? 0.2 : 0.5,
+        max: isBump ? 3.5 : 10,
+        step: isBump ? 0.05 : 0.1,
+        onLive: (v) => applyLive({ height: v }),
+        onCommit: (v) => applyCommit({ height: v }),
+      });
+      const widthSlider = rangeNumField("Width (m)", prop.width, {
+        min: 2.5,
+        max: 16,
+        step: 0.25,
+        onLive: (v) => applyLive({ width: v }),
+        onCommit: (v) => applyCommit({ width: v }),
+      });
+
+      blocks.push(
+        el(
+          "div",
+          { class: "ce-row", style: "justify-content:space-between" },
+          el("strong", {}, headerLabel),
+          gradeBadge,
+        ),
+        poseRow,
+        el(
+          "div",
+          { class: "ce-row" },
+          selectField<RampStyle>("Style", prop.style ?? "plaza", ["park", "plaza", "bump"], (v) =>
+            applyCommit({ style: v }),
+          ),
+        ),
+        ...(isBump
+          ? [
+              el("div", { class: "ce-row" }, heightSlider),
+              el("div", { class: "ce-row" }, widthSlider),
+              el("div", { class: "ce-row" }, lengthSlider),
+            ]
+          : [
+              el("div", { class: "ce-row" }, lengthSlider),
+              el("div", { class: "ce-row" }, heightSlider),
+              el("div", { class: "ce-row" }, widthSlider),
+            ]),
+      );
+    };
+
     switch (sel.kind) {
       case "addProp": {
         const prop = state.edits.addProps.find((p) => p.editorId === sel.editorId);
         if (!prop) break;
         const layer: EditorLayer =
           prop.kind === "ramp" ? (prop.style === "bump" ? "bumps" : "ramps") : "props";
-        blocks.push(
-          el(
-            "div",
-            { class: "ce-row" },
-            el(
-              "strong",
-              {},
-              prop.kind === "ramp" ? (prop.style === "bump" ? "Speed Bump" : "Ramp") : prop.kind,
-            ),
+        const poseRow = el(
+          "div",
+          { class: "ce-row" },
+          numField("X", prop.position[0], 0.5, (v) =>
+            updateAndRebuild(layer, (d) => {
+              const p = d.addProps.find((x) => x.editorId === sel.editorId);
+              if (p) p.position[0] = v;
+            }),
           ),
-          el(
-            "div",
-            { class: "ce-row" },
-            numField("X", prop.position[0], 0.5, (v) =>
-              updateAndRebuild(layer, (d) => {
-                const p = d.addProps.find((x) => x.editorId === sel.editorId);
-                if (p) p.position[0] = v;
-              }),
-            ),
-            numField("Y", prop.position[1], 0.5, (v) =>
-              updateAndRebuild(layer, (d) => {
-                const p = d.addProps.find((x) => x.editorId === sel.editorId);
-                if (p) p.position[1] = v;
-              }),
-            ),
-            numField("Heading°", prop.heading * RAD_TO_DEG, 5, (v) =>
-              updateAndRebuild(layer, (d) => {
-                const p = d.addProps.find((x) => x.editorId === sel.editorId);
-                if (p) p.heading = v * DEG_TO_RAD;
-              }),
-            ),
+          numField("Y", prop.position[1], 0.5, (v) =>
+            updateAndRebuild(layer, (d) => {
+              const p = d.addProps.find((x) => x.editorId === sel.editorId);
+              if (p) p.position[1] = v;
+            }),
+          ),
+          numField("Heading°", prop.heading * RAD_TO_DEG, 5, (v) =>
+            updateAndRebuild(layer, (d) => {
+              const p = d.addProps.find((x) => x.editorId === sel.editorId);
+              if (p) p.heading = v * DEG_TO_RAD;
+            }),
           ),
         );
         if (prop.kind === "ramp") {
-          blocks.push(
-            el(
-              "div",
-              { class: "ce-row" },
-              selectField<RampStyle>(
-                "Style",
-                prop.style ?? "plaza",
-                ["park", "plaza", "bump"],
-                (v) =>
-                  updateAndRebuild("ramps", (d) => {
-                    const p = d.addProps.find((x) => x.editorId === sel.editorId);
-                    if (p && p.kind === "ramp") p.style = v;
-                  }),
-              ),
-              numField("Length", prop.length, 0.5, (v) =>
-                updateAndRebuild(layer, (d) => {
-                  const p = d.addProps.find((x) => x.editorId === sel.editorId);
-                  if (p && p.kind === "ramp" && v > 0) p.length = v;
-                }),
-              ),
-            ),
-            el(
-              "div",
-              { class: "ce-row" },
-              numField("Width", prop.width, 0.25, (v) =>
-                updateAndRebuild(layer, (d) => {
-                  const p = d.addProps.find((x) => x.editorId === sel.editorId);
-                  if (p && p.kind === "ramp" && v > 0) p.width = v;
-                }),
-              ),
-              numField("Height", prop.height, 0.1, (v) =>
-                updateAndRebuild(layer, (d) => {
-                  const p = d.addProps.find((x) => x.editorId === sel.editorId);
-                  if (p && p.kind === "ramp" && v > 0) p.height = v;
-                }),
-              ),
-            ),
-          );
-        } else if (prop.kind === "blockade") {
+          appendRampControls(prop, sel, prop.style === "bump" ? "Speed Bump" : "Ramp", poseRow);
+          addCommonActions({ canSnap: true, canDup: true });
+          break;
+        }
+        blocks.push(el("div", { class: "ce-row" }, el("strong", {}, prop.kind)), poseRow);
+        if (prop.kind === "blockade") {
           blocks.push(
             el(
               "div",
@@ -950,6 +1066,20 @@ export function mountEditorUi(
       case "autoProp": {
         const prop = state.baseCity.props[sel.index];
         if (!prop) break;
+        if (prop.kind === "ramp") {
+          appendRampControls(
+            prop,
+            sel,
+            prop.style === "bump" ? "Auto Speed Bump" : "Auto Ramp",
+            el(
+              "p",
+              { class: "ce-muted" },
+              `Position: ${prop.position[0].toFixed(1)}, ${prop.position[1].toFixed(1)} · Heading: ${(prop.heading * RAD_TO_DEG).toFixed(1)}°`,
+            ),
+          );
+          addCommonActions({ deleteLabel: "Suppress" });
+          break;
+        }
         const promoteBtn = el(
           "button",
           { type: "button", class: "ce-btn ce-btn--primary" },
@@ -1562,6 +1692,8 @@ export function mountEditorUi(
       setGizmo("translate");
     } else if (event.code === "KeyE" && !event.ctrlKey && !event.metaKey && state.selection) {
       setGizmo("rotate");
+    } else if (event.code === "KeyR" && !event.ctrlKey && !event.metaKey && state.selection) {
+      setGizmo("scale");
     } else if (event.code === "KeyF") {
       scene.focusSelected();
     } else if (event.code === "KeyD" && !event.metaKey && !event.ctrlKey) {

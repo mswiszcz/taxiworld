@@ -473,23 +473,83 @@ export class EditorState {
     this.commitEdits(next);
   }
 
-  promoteAutoPropToEdit(basePropIndex: number): EditorProp | null {
+  promoteAutoPropToEdit(basePropIndex: number, live = false): EditorProp | null {
     const original = this.baseCity.props[basePropIndex];
     if (!original || original.editorId) return null;
     const editorId = nextEditorId(original.kind);
     const cloned: EditorProp = { ...structuredClone(original), editorId };
-    const next = structuredClone(this.edits);
-    next.excludeProps.push({
-      id: nextEditorId("excl-prop"),
-      position: [original.position[0], original.position[1]],
-      radius: 0.5,
-      kind: original.kind,
-      original: structuredClone(original),
-    });
-    next.addProps.push(cloned);
-    this.commitEdits(next);
+    const applyPromotion = (draft: CityEdits) => {
+      draft.excludeProps.push({
+        id: nextEditorId("excl-prop"),
+        position: [original.position[0], original.position[1]],
+        radius: 0.5,
+        kind: original.kind,
+        original: structuredClone(original),
+      });
+      draft.addProps.push(cloned);
+    };
+    if (live) {
+      this.beginEdit();
+      this.mutateInPlace(applyPromotion);
+    } else {
+      const next = structuredClone(this.edits);
+      applyPromotion(next);
+      this.commitEdits(next);
+    }
     this.selection = { kind: "addProp", editorId };
     return cloned;
+  }
+
+  updateRampDimensions(
+    target: { kind: "addProp"; editorId: string } | { kind: "autoProp"; index: number },
+    patch: { length?: number; width?: number; height?: number; style?: RampStyle },
+    live = false,
+  ): (RampProp & { editorId: string }) | null {
+    let editorId: string;
+    if (target.kind === "autoProp") {
+      const promoted = this.promoteAutoPropToEdit(target.index, live);
+      if (!promoted || promoted.kind !== "ramp") return null;
+      editorId = promoted.editorId;
+    } else {
+      editorId = target.editorId;
+    }
+
+    const applyPatch = (draft: CityEdits): (RampProp & { editorId: string }) | null => {
+      const prop = draft.addProps.find((p) => p.editorId === editorId);
+      if (!prop || prop.kind !== "ramp") return null;
+      const nextStyle = patch.style ?? prop.style ?? "plaza";
+      if (patch.style !== undefined) {
+        prop.style = patch.style;
+      }
+      if (patch.length !== undefined && Number.isFinite(patch.length)) {
+        prop.length = Math.min(40, Math.max(2, round1(patch.length)));
+      }
+      if (patch.width !== undefined && Number.isFinite(patch.width)) {
+        prop.width = Math.min(20, Math.max(2, round1(patch.width)));
+      }
+      const minH = nextStyle === "bump" ? 0.15 : 0.2;
+      const maxH = nextStyle === "bump" ? 4 : 12;
+      if (patch.height !== undefined && Number.isFinite(patch.height)) {
+        prop.height = Math.min(maxH, Math.max(minH, round2(patch.height)));
+      } else if (patch.style !== undefined) {
+        prop.height = Math.min(maxH, Math.max(minH, prop.height));
+      }
+      return prop;
+    };
+
+    if (live) {
+      this.beginEdit();
+      let updated: (RampProp & { editorId: string }) | null = null;
+      this.mutateInPlace((draft) => {
+        updated = applyPatch(draft);
+      });
+      return updated;
+    }
+    const next = structuredClone(this.edits);
+    const updated = applyPatch(next);
+    if (!updated) return null;
+    this.commitEdits(next);
+    return updated;
   }
 
   suppressAutoCoinSite(anchor: Vec2): void {
