@@ -97,6 +97,7 @@ const FALLBACK_LEVEL: Partial<Record<SoundId, number>> = {
   tick: -28,
   bark: -24,
   lastFare: -21,
+  slipstream: -20,
 };
 
 interface HornVoice {
@@ -226,6 +227,8 @@ export interface EngineState {
   boosting?: boolean;
   slip?: number;
   wetness?: number;
+  draftCharge?: number;
+  slingshot?: boolean;
 }
 
 /** Computes continuous tyre-screech intensity [0, 1] from braking, handbrake, and sideways slip. */
@@ -308,6 +311,11 @@ export class Sound {
   private windRushLoop: EngineLoopVoice | undefined;
   private wetSprayLoop: EngineLoopVoice | undefined;
   private engineLoops: EngineLoopVoice[] | undefined;
+  private slipstreamOsc1: OscillatorNode | undefined;
+  private slipstreamOsc2: OscillatorNode | undefined;
+  private slipstreamOsc2Gain: GainNode | undefined;
+  private slipstreamFilter: BiquadFilterNode | undefined;
+  private slipstreamGain: GainNode | undefined;
   private readonly gearbox = new Gearbox();
   private carId: CarId = "cabbie";
   private lastThrottle = 0;
@@ -364,6 +372,7 @@ export class Sound {
     this.driveNitroBurn(state, ratio, now);
     this.driveWind(state, ratio, now);
     this.driveWetSpray(state, ratio, screech, now);
+    this.driveSlipstream(state, now);
   }
 
   private driveEngine(state: EngineState, ratio: number, now: number): void {
@@ -525,9 +534,11 @@ export class Sound {
     }
     const speedWind =
       ratio > WIND_START_RATIO ? ((ratio - WIND_START_RATIO) / (1.2 - WIND_START_RATIO)) ** 1.4 : 0;
+    const draftWind = Math.min(1, Math.max(0, state.draftCharge ?? 0)) * 0.25;
+    const slingshotWind = state.slingshot ? 0.2 : 0;
     const raw = state.airborne
       ? Math.max(speedWind, 0.65 + Math.min(1, ratio) * 0.35)
-      : speedWind * (state.boosting ? 1.25 : 1);
+      : speedWind * (state.boosting ? 1.25 : 1) + draftWind + slingshotWind;
     const wind = Math.min(1, Math.max(0, raw));
     const target = clipGain(WIND_RUSH_LOOP, this.mix.levels.sfx.wind, this.trim) * wind;
     loop.gain.gain.setTargetAtTime(target, now, wind > 0 ? 0.1 : 0.14);
@@ -555,6 +566,66 @@ export class Sound {
     const target = clipGain(WET_SPRAY_LOOP, this.mix.levels.sfx.wetSpray, this.trim) * spray;
     loop.gain.gain.setTargetAtTime(target, now, spray > 0 ? 0.09 : 0.14);
     loop.source.playbackRate.setTargetAtTime(0.88 + ratio * 0.32, now, 0.1);
+  }
+
+  private ensureSlipstreamNodes(): boolean {
+    if (this.slipstreamGain) return true;
+    const buses = this.buses;
+    if (!buses) return false;
+    const { context, sfx } = buses;
+    const filter = context.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 550;
+    filter.Q.value = 2.2;
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    const osc1 = context.createOscillator();
+    osc1.type = "sine";
+    osc1.frequency.value = 220;
+    const osc2 = context.createOscillator();
+    osc2.type = "triangle";
+    osc2.frequency.value = 440;
+    const osc2Gain = context.createGain();
+    osc2Gain.gain.value = 0.35;
+    osc1.connect(filter);
+    osc2.connect(osc2Gain).connect(filter);
+    filter.connect(gain).connect(sfx);
+    osc1.start();
+    osc2.start();
+    this.slipstreamOsc1 = osc1;
+    this.slipstreamOsc2 = osc2;
+    this.slipstreamOsc2Gain = osc2Gain;
+    this.slipstreamFilter = filter;
+    this.slipstreamGain = gain;
+    return true;
+  }
+
+  private driveSlipstream(state: EngineState, now: number): void {
+    const charge = Math.min(1, Math.max(0, state.draftCharge ?? 0));
+    if (charge <= 0.01) {
+      this.slipstreamGain?.gain.setTargetAtTime(0, now, 0.08);
+      return;
+    }
+    if (!this.ensureSlipstreamNodes()) return;
+    const f1 = 220 + charge * 440;
+    this.slipstreamOsc1!.frequency.setTargetAtTime(f1, now, 0.05);
+    this.slipstreamOsc2!.frequency.setTargetAtTime(f1 * 2, now, 0.05);
+    this.slipstreamFilter!.frequency.setTargetAtTime(550 + charge * 2250, now, 0.05);
+    const level = (0.045 + charge * 0.085) * this.synthGain("slipstream");
+    this.slipstreamGain!.gain.setTargetAtTime(level, now, 0.045);
+  }
+
+  /** Plays a crisp supersonic whoosh + rising fifth chime on Slingshot launch. */
+  slingshot(): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    const now = context.currentTime;
+    const out = this.out("slipstream");
+    this.sweep(now, 0.48, 0.28, 400, 3600, out);
+    this.tone("triangle", 523.25, now, 0.14, 0.14, out);
+    this.tone("triangle", 783.99, now + 0.06, 0.22, 0.16, out);
+    const punch = this.tone("sine", 150, now, 0.16, 0.18, out);
+    punch.frequency.exponentialRampToValueAtTime(65, now + 0.16);
   }
 
   thud(strength: number): void {
@@ -947,6 +1018,8 @@ export class Sound {
     this.engineLow?.stop();
     this.engineHigh?.stop();
     this.screech?.stop();
+    this.slipstreamOsc1?.stop();
+    this.slipstreamOsc2?.stop();
     this.stopLoopVoice(this.screechLoop);
     this.screechLoop = undefined;
     this.stopLoopVoice(this.nitroBurnLoop);
@@ -978,9 +1051,19 @@ export class Sound {
       this.screech,
       this.screechFilter,
       this.screechGain,
+      this.slipstreamOsc1,
+      this.slipstreamOsc2,
+      this.slipstreamOsc2Gain,
+      this.slipstreamFilter,
+      this.slipstreamGain,
     ]) {
       node?.disconnect();
     }
+    this.slipstreamOsc1 = undefined;
+    this.slipstreamOsc2 = undefined;
+    this.slipstreamOsc2Gain = undefined;
+    this.slipstreamFilter = undefined;
+    this.slipstreamGain = undefined;
     this.buses = undefined;
   }
 

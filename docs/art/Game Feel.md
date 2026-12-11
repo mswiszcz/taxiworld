@@ -91,6 +91,10 @@ Close, Far and Further lean with the cab's lateral acceleration (the suspension'
 
 On the frame a nitro burn ignites from a fresh press or Turbo Tea starts (`CabFx.onset`), `CabFeel` calls the chase camera's existing `kick(1, 0.35)` (`ChaseCamera.kick` clamps both inputs to `[0, 1]`). The kick is momentary: it adds up to 11° (`KICK_FOV`) and decays at 3.5/s (`KICK_DECAY`), on top of the speed FOV range, settling back within a second. A burn that resumes within 0.3 s of release does not ignite again, so it does not kick. Close passes never jump the camera or hop the body: `CabFeel.closeShave` plays only its golden spark/trail VFX (no body punch), `bashShove` applies no extra boost-onset camera kick, and nitro ignitions triggered by a mid-hold refill or within 0.6 s of a Close Shave suppress the boost-onset camera kick and punch (Turbo Tea onset still kicks). With reduced motion there is no kick at all: `ChaseCamera.kick` ignores the call, field of view and shake both. The rest of the onset ([[UI and VFX#Boost onset]]) fires on the same frame.
 
+## Slipstream drafting & Slingshot
+
+Tailgating inside a moving cab's wake (`SlipstreamCone` in `render/vfx/slipstreamCone.ts`) projects an additive cyan-to-gold wind-tunnel cone from the leader's tail to the trailing cab's nose while a dual-oscillator filtered turbine hum (`Sound.driveSlipstream`) sweeps upward in pitch with charge, paired with the `.hud-slipstream` gauge above the speedometer. Launching into Slingshot (`CabEffects.slingshotBurst` + `Sound.slingshot`) fires a cyan-gold shock ring, star/halo flash, nose Mach-sheath, supersonic noise sweep + rising fifth chime, `SLINGSHOT!` comic word, `0.85` camera FOV kick, and boost chassis punch.
+
 ## Collisions
 
 The own cab's collisions are heard and felt, not only read. `CabFeel` (`play/cabFeel.ts`) drives all of it from the predicted cab, so nothing waits for the server; the rules and numbers live in `play/impact.ts`.

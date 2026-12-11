@@ -23,6 +23,7 @@ import {
   QUICK_CHAT_COOLDOWN_SECONDS,
   RUSH_HOUR,
   RoadGraph,
+  SLIPSTREAM,
   TICK_DT,
   adsLoadedMessages,
   bashLockRange,
@@ -30,12 +31,15 @@ import {
   cabTierBonus,
   canStartBash,
   dropoffPoints,
+  findDraftLeader,
+  hasEffect,
   nameFromSeed,
   resolveChaosPedestal,
   selectBashTarget,
   forwardSpeedOf,
   lateralSpeedOf,
   speedOf,
+  stepDraftCharge,
   tierForRep,
   type BashCandidate,
   type CabTier,
@@ -48,6 +52,7 @@ import {
   type AdAssignment,
   type CityId,
   type CustomerView,
+  type DraftCandidate,
   type DriveInput,
   type GameEvent,
   type Landmark,
@@ -394,6 +399,11 @@ export class Match {
   private lockedBashTarget: BashCandidate | null = null;
   private localBashCooldownUntil = -Infinity;
   private incomingBashThreat: { net: number; until: number } | null = null;
+  private localDraftCharge = 0;
+  private localDraftLeaderNet: number | null = null;
+  private localSlingshotUntil = -Infinity;
+  private slipstreamActive = false;
+  private slipstreamRemaining = 0;
   private devBridge: import("../dev/devBridge.ts").DevBridge | undefined;
 
   constructor(
@@ -1041,6 +1051,20 @@ export class Match {
     );
     this.remotes = frame.remotes;
     this.snapshot = snapshot;
+    if (!snapshot.self.onShift) {
+      this.localDraftCharge = 0;
+      this.localDraftLeaderNet = null;
+      this.localSlingshotUntil = -Infinity;
+      this.slipstreamActive = false;
+      this.slipstreamRemaining = 0;
+      this.predictor?.setDraft(false, 0);
+    } else if (snapshot.self.draft !== undefined && snapshot.self.draft > 0) {
+      this.localDraftCharge = snapshot.self.draft;
+      this.localDraftLeaderNet = snapshot.self.draftLeader ?? null;
+    } else {
+      this.localDraftCharge = 0;
+      this.localDraftLeaderNet = null;
+    }
     const devFrozen = import.meta.env.DEV && Boolean(this.scene?.devFrozen);
     if (!devFrozen) {
       if (snapshot.self.onShift && (this.scene?.camera.framingCar || this.podium)) {
@@ -1384,11 +1408,9 @@ export class Match {
       case "bash": {
         if (!mine) {
           const z = this.drawnHeight(event.x, event.y);
-          this.scene?.effects.bashLunge(
-            { x: event.x, y: event.y, z, heading: Math.atan2(event.dy, event.dx) },
-            event.dx,
-            event.dy,
-          );
+          const bashPose = { x: event.x, y: event.y, z, heading: Math.atan2(event.dy, event.dx) };
+          this.scene?.effects.bashLunge(bashPose, event.dx, event.dy);
+          if (event.slingshot) this.scene?.effects.slingshotBurst(bashPose);
           const listener = this.predictor?.state;
           if (listener) {
             const cue = spatialCue(
@@ -1407,6 +1429,47 @@ export class Match {
           };
           this.audio.sound.blip(1.8);
           hud.toast("INCOMING BASH!", "bad");
+        }
+        return;
+      }
+      case "slingshot": {
+        const z = this.drawnHeight(event.x, event.y);
+        const heading = mine ? (this.predictor?.state.heading ?? 0) : 0;
+        this.scene?.effects.slingshotBurst({ x: event.x, y: event.y, z, heading });
+        this.scene?.words.hit(
+          {
+            kind: "slingshot",
+            seed: event.net * 17 + event.leader,
+            source: event.net,
+            own: mine,
+            x: event.x,
+            y: event.y,
+            z: z + 1.5,
+          },
+          this.time,
+        );
+        if (mine) {
+          this.localBashCooldownUntil = -Infinity;
+          this.localDraftCharge = 0;
+          this.localDraftLeaderNet = null;
+          this.localSlingshotUntil = this.time + SLIPSTREAM.slingshotSeconds;
+          this.audio.sound.slingshot();
+          this.scene?.camera.kick(0.85, 0.3);
+          this.feel?.punch("boost", 1);
+          if (!this.snapshot?.self.fare) {
+            hud.toast("SLINGSHOT! +20% SPEED", "good");
+          }
+        } else {
+          const listener = this.predictor?.state;
+          if (listener) {
+            const cue = spatialCue(
+              event.x - listener.x,
+              event.y - listener.y,
+              Math.cos(listener.heading),
+              Math.sin(listener.heading),
+            );
+            if (cue && cue.gain > 0.08) this.audio.sound.cue("whoosh");
+          }
         }
         return;
       }
@@ -1924,6 +1987,12 @@ export class Match {
         }
         return;
       case "splash":
+        this.localDraftCharge = 0;
+        this.localDraftLeaderNet = null;
+        this.localSlingshotUntil = -Infinity;
+        this.slipstreamActive = false;
+        this.slipstreamRemaining = 0;
+        this.predictor?.setDraft(false, 0);
         hud.toast("SPLASH! Taxis don't swim.", "bad");
         this.shatterCombo(hud);
         hud.impulseSpeedo(-65);
@@ -2671,6 +2740,13 @@ export class Match {
     return Math.max(0, self?.bashCooldown ?? 0, this.localBashCooldownUntil - this.time);
   }
 
+  private isSlingshotActive(): boolean {
+    return (
+      Boolean(this.predictor && hasEffect(this.predictor.activeEffects, "slingshot")) ||
+      this.time < this.localSlingshotUntil
+    );
+  }
+
   private triggerBash(hud: Hud): void {
     const self = this.snapshot?.self;
     if (
@@ -2682,23 +2758,22 @@ export class Match {
       return;
     }
     if (this.bashCooldownRemaining(self) > 0) return;
+    const slingshot = this.isSlingshotActive();
     const [dx, dy] = bashLungeDirection(
       { ...this.predictor.state, steer: this.lastInput.steer },
       this.lockedBashTarget,
     );
-    this.predictor.applyBash(dx, dy);
+    this.predictor.applyBash(dx, dy, slingshot);
     this.localBashCooldownUntil = this.time + BASH.cooldownSeconds;
     const rawViewTick = this.cabBuffer.tickAt(performance.now() - INTERPOLATION_DELAY_MS);
     const viewTick = rawViewTick !== undefined ? Math.round(rawViewTick * 100) / 100 : undefined;
     this.link?.send({ t: "bash", ...(viewTick !== undefined && { viewTick }) });
-    this.scene?.effects.bashLunge(
-      {
-        ...this.predictor.state,
-        z: this.drawnHeight(this.predictor.state.x, this.predictor.state.y, this.predictor.state.z),
-      },
-      dx,
-      dy,
-    );
+    const lungePose = {
+      ...this.predictor.state,
+      z: this.drawnHeight(this.predictor.state.x, this.predictor.state.y, this.predictor.state.z),
+    };
+    this.scene?.effects.bashLunge(lungePose, dx, dy);
+    if (slingshot) this.scene?.effects.slingshotBurst(lungePose);
     this.scene?.camera.kick(0.35, 0.2);
     this.feel?.punch("boost", 0.7);
     this.audio.sound.cue("whoosh");
@@ -3345,6 +3420,7 @@ export class Match {
       guidance && gps && this.predictor && mode.guides ? guidance.target.position : undefined;
     const drawnPose = ownCab.drawnPose(pose);
     this.showRoute(guidance?.route && gps && aim ? guidance.along : undefined, drawnPose.z, 1);
+    const slipstream = this.updateSlipstreamState(self, remotes, dt);
     const fx = feel.update(
       pose,
       {
@@ -3361,6 +3437,7 @@ export class Match {
         boosting: state?.boosting ?? false,
         boostHeld: this.lastInput.nitro,
         overdrive,
+        slingshot: slipstream.slingshotActive,
         braking,
         electric: isElectricCar(this.loadout.car),
       },
@@ -3589,6 +3666,18 @@ export class Match {
     scene.effects.watchRemotes(this.drawnRemotes(remotes.values(), scene), this.drawnHeight);
     scene.effects.doubleDecker = Boolean(morph?.busVisible);
     scene.effects.bodyScale = bodyScale;
+    scene.effects.setSlipstream(
+      slipstream.drafting ? slipstream.charge : 0,
+      slipstream.leader
+        ? {
+            x: slipstream.leader.x,
+            y: slipstream.leader.y,
+            z: this.drawnHeight(slipstream.leader.x, slipstream.leader.y, slipstream.leader.z),
+            heading: slipstream.leader.heading,
+          }
+        : undefined,
+      slipstream.slingshotRemaining,
+    );
     scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
 
@@ -3796,6 +3885,8 @@ export class Match {
       airborne: state?.airborne ?? false,
       boosting: state?.boosting ?? false,
       wetness: this.scene?.wetness ?? 0,
+      draftCharge: this.localDraftLeaderNet !== null ? this.localDraftCharge : 0,
+      slingshot: this.slipstreamActive,
       slip: state
         ? screechIntensity(
             state.vx,
@@ -3991,9 +4082,109 @@ export class Match {
     this.lockedBashTarget = selectBashTarget(
       this.predictor.state,
       candidates,
-      bashLockRange(this.spec),
+      bashLockRange(this.spec, this.isSlingshotActive()),
       (ax, ay, bx, by) => this.world!.sightBlocked(ax, ay, bx, by),
     );
+  }
+
+  private updateSlipstreamState(
+    self: SelfState | undefined,
+    remotes: ReadonlyMap<number, RemoteCab>,
+    dt: number,
+  ): {
+    drafting: boolean;
+    charge: number;
+    leader: RemoteCab | undefined;
+    slingshotActive: boolean;
+    slingshotRemaining: number;
+  } {
+    if (!self?.onShift || !this.predictor || !this.world || this.predictor.state.airborne) {
+      this.localDraftCharge = 0;
+      this.localDraftLeaderNet = null;
+      this.slipstreamActive = false;
+      this.slipstreamRemaining = 0;
+      this.predictor?.setDraft(false, 0);
+      return {
+        drafting: false,
+        charge: 0,
+        leader: undefined,
+        slingshotActive: false,
+        slingshotRemaining: 0,
+      };
+    }
+
+    const slingshotEffect = this.predictor.activeEffects.find((e) => e.kind === "slingshot");
+    const slingshotRemaining = Math.max(
+      slingshotEffect?.remaining ?? 0,
+      this.localSlingshotUntil - this.time,
+    );
+    const slingshotActive = slingshotRemaining > 0;
+    this.slipstreamActive = slingshotActive;
+    this.slipstreamRemaining = Math.max(0, slingshotRemaining);
+
+    if (slingshotActive || hasEffect(this.predictor.activeEffects, "spin")) {
+      this.localDraftCharge = 0;
+      this.localDraftLeaderNet = null;
+      this.predictor.setDraft(false, 0);
+      return {
+        drafting: false,
+        charge: 0,
+        leader: undefined,
+        slingshotActive,
+        slingshotRemaining: this.slipstreamRemaining,
+      };
+    }
+
+    const state = this.predictor.state;
+    const fwd = forwardSpeedOf(state);
+    let lock = null;
+    if (this.lastInput.throttle > 0 && fwd >= SLIPSTREAM.minSpeed) {
+      const maxDistSq = SLIPSTREAM.maxDistance * SLIPSTREAM.maxDistance;
+      const candidates: DraftCandidate[] = [];
+      for (const cab of remotes.values()) {
+        if (!cab.onShift || cab.parked || cab.airborne) continue;
+        const dx = cab.x - state.x;
+        const dy = cab.y - state.y;
+        if (dx * dx + dy * dy > maxDistSq) continue;
+        candidates.push({
+          net: cab.net,
+          x: cab.x,
+          y: cab.y,
+          z: cab.z,
+          heading: cab.heading,
+          vx: cab.vx,
+          vy: cab.vy,
+          airborne: cab.airborne,
+          parked: cab.parked,
+          onShift: cab.onShift,
+        });
+      }
+      if (candidates.length > 0) {
+        lock = findDraftLeader(state, candidates, (ax, ay, bx, by) =>
+          this.world!.sightBlocked(ax, ay, bx, by),
+        );
+      }
+    }
+
+    const leaderNet = lock?.net ?? self.draftLeader ?? null;
+    const drafting = leaderNet !== null && this.lastInput.throttle > 0;
+    const step = stepDraftCharge(
+      this.localDraftCharge,
+      drafting,
+      dt,
+      fwd < SLIPSTREAM.minSpeed * 0.7,
+    );
+    this.localDraftCharge = drafting ? Math.min(0.99, step.charge) : step.charge;
+    this.localDraftLeaderNet = leaderNet;
+    this.predictor.setDraft(drafting, this.localDraftCharge);
+    const leader = leaderNet !== null ? remotes.get(leaderNet) : undefined;
+    return {
+      drafting,
+      charge: this.localDraftCharge,
+      leader,
+      slingshotActive: false,
+      slingshotRemaining: 0,
+    };
   }
 
   private tagStates(remotes: ReadonlyMap<number, RemoteCab>, stage: Stage): TagState[] {
@@ -4029,14 +4220,23 @@ export class Match {
         continue;
       }
       const locked = bashReady && this.lockedBashTarget?.net === cab.net;
+      const slingshot = this.isSlingshotActive();
       const bashPrompt = locked
         ? touch
           ? this.lockedBashTarget!.canPoach
-            ? "YOINK!"
-            : "BASH!"
+            ? slingshot
+              ? "SLINGSHOT YOINK!"
+              : "YOINK!"
+            : slingshot
+              ? "SLINGSHOT BASH!"
+              : "BASH!"
           : this.lockedBashTarget!.canPoach
-            ? "[F] YOINK!"
-            : "[F] BASH!"
+            ? slingshot
+              ? "[F] SLINGSHOT YOINK!"
+              : "[F] YOINK!"
+            : slingshot
+              ? "[F] SLINGSHOT BASH!"
+              : "[F] BASH!"
         : undefined;
       const hotOwned = hotPotatoes.filter((hp) => hp.net === cab.net);
       const hotTotal = hotOwned.reduce((sum, hp) => sum + hp.jackpot, 0);
@@ -4227,6 +4427,11 @@ export class Match {
       poaches: self?.poaches ?? 0,
       mph: toMph(speed),
       nitro,
+      slipstream: {
+        charge: this.localDraftCharge,
+        active: this.slipstreamActive,
+        remaining: this.slipstreamRemaining,
+      },
       mission: missionCard(self?.mission),
       rank: standing?.rank ?? self?.rank ?? 0,
       ranked: standing?.ranked ?? self?.ranked ?? 0,

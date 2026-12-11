@@ -7,6 +7,7 @@ import {
   DEEP_WATER_M2,
   ITEMS,
   PINBALL_EFFECT,
+  SLIPSTREAM,
   STOP_ZONE,
   TICK_DT,
   TRAFFIC_FLING,
@@ -52,6 +53,8 @@ export interface DriveInput {
   tubeExpress?: boolean;
   inStopZone?: boolean;
   bashing?: boolean;
+  drafting?: boolean;
+  draftCharge?: number;
 }
 
 export interface StepResult {
@@ -1207,6 +1210,12 @@ export function stepCar(
   car.boosting = burnsNitro(car, input, grounded);
   if (!car.boosting) {
     car.nitro = Math.min(1, car.nitro + NITRO.regenPerSecond * (input.nitroRegenFactor ?? 1) * dt);
+    if (grounded && input.drafting) {
+      car.nitro = Math.min(
+        1,
+        car.nitro + SLIPSTREAM.nitroPerSecond * (input.driftNitroFactor ?? 1) * dt,
+      );
+    }
   }
 
   if (grounded) {
@@ -1219,7 +1228,12 @@ export function stepCar(
       !input.spinning &&
       !input.bashing &&
       !car.boosting;
-    const cap = spec.maxSpeed * clamp(1 - slope * SLOPE_SPEED_LOSS, MIN_SPEED_CAP, MAX_OVERSPEED);
+    const draftPull =
+      input.drafting && (input.draftCharge ?? 0) > 0 && input.throttle > 0
+        ? 1 + SLIPSTREAM.draftSpeedBonus * Math.min(1, input.draftCharge!)
+        : 1;
+    const cap =
+      spec.maxSpeed * clamp(1 - slope * SLOPE_SPEED_LOSS, MIN_SPEED_CAP, MAX_OVERSPEED) * draftPull;
     let brakeHold = input.throttle < 0 ? Math.max(0, (car.brakeHold ?? 0) - dt) : 0;
     const throttleResult = applyThrottle(forward, input, spec, cap, dt, brakeHold);
     forward = throttleResult.forward;

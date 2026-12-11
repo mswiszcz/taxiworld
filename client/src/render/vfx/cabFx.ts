@@ -22,6 +22,7 @@ export interface CabFxInput {
   boosting: boolean;
   boostHeld?: boolean;
   overdrive: boolean;
+  slingshot?: boolean;
   onGround?: boolean;
   braking?: boolean;
   electric?: boolean;
@@ -43,6 +44,7 @@ export interface CabFx {
   brakingGlow?: boolean;
   landedAfter: number;
   boost: boolean;
+  slingshot?: boolean;
   trailReach: number;
   airborne: boolean;
   airTime?: number;
@@ -144,7 +146,7 @@ export class CabFxTracker {
         : skidding && speed > SPARK_MIN_SPEED
           ? baseSparks
           : 0;
-    const boost = input.overdrive || input.boosting;
+    const boost = input.overdrive || input.boosting || Boolean(input.slingshot);
     const onset = ignited || (input.overdrive && !this.wasOverdrive);
     this.wasOverdrive = input.overdrive;
     const tierBoost = driftTier === 2 ? 1.7 : driftTier === 1 ? 1.3 : 1;
@@ -175,8 +177,9 @@ export class CabFxTracker {
       brakingGlow,
       landedAfter,
       boost,
+      slingshot: Boolean(input.slingshot),
       trailReach: Math.max(
-        trailReach(ratio, input.overdrive, this.airTime),
+        input.slingshot ? MAX_REACH : trailReach(ratio, input.overdrive, this.airTime),
         this.afterglow * MAX_REACH,
       ),
       airborne: input.airborne,
@@ -184,7 +187,11 @@ export class CabFxTracker {
       speed,
       speedLines: input.overdrive
         ? 1
-        : Math.max(ramp(ratio, LINES_FROM, LINES_FULL), this.afterglow * 0.7),
+        : Math.max(
+            ramp(ratio, LINES_FROM, LINES_FULL),
+            this.afterglow * 0.7,
+            input.slingshot ? 0.68 : 0,
+          ),
     };
   }
 

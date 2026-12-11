@@ -10,6 +10,7 @@ import {
   bashLockRange,
   canStartBash,
   forwardSpeedOf,
+  hasEffect,
   speedOf,
   wrapAngle,
   type DriveInput,
@@ -587,7 +588,7 @@ export class BotPilot {
   private wantsBash(cab: Cab, world: BotWorld): boolean {
     if (this.goal?.kind !== "chase" || !cab.onShift || cab.parked) return false;
     if (!canStartBash(cab.car) || world.now < cab.bashCooldownUntil) return false;
-    const range = bashLockRange(cab.spec);
+    const range = bashLockRange(cab.spec, hasEffect(cab.effects, "slingshot"));
     for (const other of world.cabs()) {
       if (other.net !== this.goal.net) continue;
       return gap([other.car.x, other.car.y], cab.car.x, cab.car.y) <= range;

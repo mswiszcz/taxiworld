@@ -1,4 +1,4 @@
-import { BASH } from "./constants.ts";
+import { BASH, SLIPSTREAM } from "./constants.ts";
 import { VERTICAL_CLEARANCE, type CarState } from "./physics.ts";
 import type { CarSpec } from "./roster.ts";
 
@@ -22,9 +22,13 @@ export function canStartBash(car: Pick<CarState, "vx" | "vy" | "airborne">): boo
   return !car.airborne && Math.hypot(car.vx, car.vy) >= BASH.minSpeed;
 }
 
-/** Max Bash lock-on distance for a cab, accounting for the Big Tex batteringRam perk. */
-export function bashLockRange(spec: Pick<CarSpec, "perk">): number {
-  return BASH.lockRange + (spec.perk?.id === "batteringRam" ? BASH.batteringRamRangeBonus : 0);
+/** Max Bash lock-on distance for a cab, accounting for Big Tex perk and Slingshot bonus. */
+export function bashLockRange(spec: Pick<CarSpec, "perk">, slingshot = false): number {
+  return (
+    BASH.lockRange +
+    (spec.perk?.id === "batteringRam" ? BASH.batteringRamRangeBonus : 0) +
+    (slingshot ? SLIPSTREAM.slingshotBashRangeBonus : 0)
+  );
 }
 
 /**
@@ -95,13 +99,20 @@ export function bashLungeDirection(
 }
 
 /** Applies an immediate planar Bash lunge impulse along `(dirX, dirY)`. */
-export function applyBashImpulse(car: CarState, spec: CarSpec, dirX: number, dirY: number): void {
+export function applyBashImpulse(
+  car: CarState,
+  spec: CarSpec,
+  dirX: number,
+  dirY: number,
+  slingshot = false,
+): void {
   const len = Math.hypot(dirX, dirY);
   const nx = len > 1e-4 ? dirX / len : Math.cos(car.heading);
   const ny = len > 1e-4 ? dirY / len : Math.sin(car.heading);
 
-  let vx = car.vx + nx * BASH.lungeImpulse;
-  let vy = car.vy + ny * BASH.lungeImpulse;
+  const impulse = BASH.lungeImpulse * (slingshot ? SLIPSTREAM.slingshotBashImpulseFactor : 1);
+  let vx = car.vx + nx * impulse;
+  let vy = car.vy + ny * impulse;
   const along = vx * nx + vy * ny;
   if (along < BASH.minLungeSpeed) {
     const boost = BASH.minLungeSpeed - along;
@@ -109,7 +120,9 @@ export function applyBashImpulse(car: CarState, spec: CarSpec, dirX: number, dir
     vy += ny * boost;
   }
 
-  const maxSpeed = spec.maxSpeed * BASH.maxLungeSpeedFactor;
+  const maxSpeed =
+    spec.maxSpeed *
+    (BASH.maxLungeSpeedFactor + (slingshot ? SLIPSTREAM.slingshotBashMaxSpeedBonus : 0));
   const speed = Math.hypot(vx, vy);
   if (speed > maxSpeed && speed > 1e-6) {
     const scale = maxSpeed / speed;

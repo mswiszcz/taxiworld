@@ -115,6 +115,9 @@ export interface Cab {
   bashTargetNet: number | null;
   bashDirX: number;
   bashDirY: number;
+  bashSlingshot: boolean;
+  draftCharge: number;
+  draftLeaderNet: number | null;
   effects: ActiveEffect[];
   vaultSlam: boolean;
   vaultLaunched: boolean;

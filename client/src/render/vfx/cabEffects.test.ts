@@ -1249,5 +1249,27 @@ describe("CabEffects reservations", () => {
       expect(effects.rings.count).toBeGreaterThanOrEqual(2);
       effects.dispose();
     });
+
+    it("activates the slipstream wind-tunnel cone and slingshot burst, then returns to zero calls on expire", () => {
+      const effects = effectsOn(DESKTOP);
+      effects.update(pose, quiet, STEP, camera, 900);
+      expect(liveCost(effects.root, { calls: 0, triangles: 0 }).calls).toBe(0);
+
+      effects.setSlipstream(0.75, { x: 18, y: 0, z: 0, heading: 0 }, 0);
+      effects.update(pose, quiet, STEP, camera, 900);
+      expect(poolOf(effects, "slipstream").state).toBe("reserved");
+      expect(liveCost(effects.root, { calls: 0, triangles: 0 }).calls).toBeGreaterThan(0);
+
+      effects.slingshotBurst(pose);
+      effects.setSlipstream(0, undefined, 2.0);
+      effects.update(pose, { ...quiet, slingshot: true }, STEP, camera, 900);
+      expect(effects.rings.count).toBeGreaterThan(0);
+      expect(poolOf(effects, "slipstream").state).toBe("reserved");
+
+      effects.expire();
+      effects.update(pose, quiet, STEP, camera, 900);
+      expect(liveCost(effects.root, { calls: 0, triangles: 0 }).calls).toBe(0);
+      effects.dispose();
+    });
   });
 });

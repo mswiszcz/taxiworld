@@ -1,5 +1,5 @@
 import type { DriveInput } from "./physics.ts";
-import { ITEMS } from "./constants.ts";
+import { ITEMS, SLIPSTREAM } from "./constants.ts";
 import type { CarSpec } from "./roster.ts";
 
 export const EFFECT_KINDS = [
@@ -23,6 +23,7 @@ export const EFFECT_KINDS = [
   "oily",
   "policeSiren",
   "tourBus",
+  "slingshot",
 ] as const;
 export type EffectKind = (typeof EFFECT_KINDS)[number];
 
@@ -73,6 +74,8 @@ export const TOUR_BUS_MASS_FACTOR = 2.5;
 export const TOUR_BUS_SPEED_FACTOR = 1.05;
 export const TOUR_BUS_ACCEL_FACTOR = 1.1;
 export const TOUR_BUS_FLING_SPEED = 24;
+export const SLINGSHOT_MAX_SPEED_FACTOR = SLIPSTREAM.slingshotSpeedFactor;
+export const SLINGSHOT_ACCEL_FACTOR = SLIPSTREAM.slingshotAccelFactor;
 
 export function hasEffect(effects: readonly ActiveEffect[], kind: EffectKind): boolean {
   return effects.some((effect) => effect.kind === kind && effect.remaining > 0);
@@ -157,6 +160,10 @@ export function applyEffects(
     modified.mass *= TOUR_BUS_MASS_FACTOR;
     modified.maxSpeed *= TOUR_BUS_SPEED_FACTOR;
     modified.acceleration *= TOUR_BUS_ACCEL_FACTOR;
+  }
+  if (hasEffect(effects, "slingshot")) {
+    modified.maxSpeed *= SLINGSHOT_MAX_SPEED_FACTOR;
+    modified.acceleration *= SLINGSHOT_ACCEL_FACTOR;
   }
   if (hasEffect(effects, "tubeExpress")) {
     driven = { ...driven, tubeExpress: true };

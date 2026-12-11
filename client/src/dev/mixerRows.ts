@@ -79,6 +79,7 @@ const SOUND_LABELS: Record<SoundId, string> = {
   bark: "Dog bark",
   cheer: "Crowd cheer",
   lastFare: "Last fare bell",
+  slipstream: "Slipstream turbine hum",
 };
 
 const MUSIC_LABELS: Record<MusicId, string> = {
@@ -151,6 +152,8 @@ function soundPreview(id: SoundId, sound: () => Sound): (() => void) | undefined
       return () => sound().nitroReady();
     case "driftTier":
       return () => sound().driftTier(2);
+    case "slipstream":
+      return () => sound().slingshot();
     case "comboBreak":
       return () => sound().comboBreak();
     case "poach":

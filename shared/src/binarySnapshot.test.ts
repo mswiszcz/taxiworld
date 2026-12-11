@@ -110,6 +110,7 @@ describe("binarySnapshot", () => {
         effects: [
           { kind: "overdrive", remaining: 5.25 },
           { kind: "magnet", remaining: 8.5 },
+          { kind: "slingshot", remaining: 2.1 },
         ],
         streak: 4,
         tier: "royal",
@@ -123,6 +124,8 @@ describe("binarySnapshot", () => {
         revengeTarget: 7,
         coinBoost: 2,
         bashCooldown: 2.35,
+        draft: 0.65,
+        draftLeader: 9,
         mission: {
           id: "earn-250",
           text: "Earn £250 in fares",

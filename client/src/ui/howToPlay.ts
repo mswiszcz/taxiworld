@@ -12,6 +12,7 @@ import {
   POACH,
   PUBLIC_ROUND,
   RUSH_HOUR,
+  SLIPSTREAM,
   SPEED_BONUS,
   SPLASH_PENALTY_SECONDS,
   TIPS,
@@ -92,6 +93,7 @@ export function howToPlay(_tier?: GarageTier): HTMLElement {
       `With a passenger aboard, stunts earn tips: ${stuntTips}. Tips close together build a combo.`,
       "Tips are paid at drop-off and lost if the fare fails or is poached.",
       `Nitro (${key("Shift", "NITRO")}): hold to burn for extra speed. Drifts, close shaves, air time and smashes refill it.`,
+      `Slipstream Drafting: tailgate behind a rival cab for ${SLIPSTREAM.chargeSeconds.toFixed(0)} s to build a wind-tunnel cone and free Nitro trickle, then launch a +${Math.round((SLIPSTREAM.slingshotSpeedFactor - 1) * 100)}% speed Slingshot that resets Bash cooldown, extends Bash lock-on range, and boosts Bash lunge & shove!`,
       `Hitting a traffic car ends your combo. Driving into the river or a lake (water over ${DEEP_WATER_M2} m²) puts you back on a road, ends your combo and costs ${SPLASH_PENALTY_SECONDS} s. Fountains and ponds only slow you down.`,
     ),
     section(

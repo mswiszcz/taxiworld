@@ -103,6 +103,7 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
   if (event.kind === "tourSpill" && withinInterest(viewer, simulation.cab(event.victim)))
     return true;
   if (event.kind === "bash" && event.target === viewer.net) return true;
+  if (event.kind === "slingshot" && event.leader === viewer.net) return true;
   if (event.kind === "bashClash" && event.other === viewer.net) return true;
   if (event.kind === "bashClash" && withinInterest(viewer, simulation.cab(event.other)))
     return true;

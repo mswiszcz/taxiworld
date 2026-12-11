@@ -2,6 +2,7 @@ import {
   FINAL_COUNTDOWN_SECONDS,
   LICENCE_GRADES,
   LIVE_EVENT_CONFIG,
+  SLIPSTREAM,
   cabTierBonus,
   type CabTier,
   type ChaosOrbPhase,
@@ -77,6 +78,7 @@ export interface HudFrame {
   poaches: number;
   mph: number;
   nitro: NitroView | undefined;
+  slipstream?: { charge: number; active: boolean; remaining: number };
   mission: MissionCard | undefined;
   rank: number;
   ranked: number;
@@ -182,6 +184,15 @@ export class Hud {
   private readonly nitroText = el("span", { class: "sr-only" });
   private nitroPercent = -1;
   private wasBoosting = false;
+  private readonly slipstream = el("div", { class: "hud-slipstream", hidden: true });
+  private readonly slipstreamLabel = el(
+    "span",
+    { class: "hud-slipstream-label ink" },
+    "SLIPSTREAM",
+  );
+  private readonly slipstreamFill = el("span", { class: "hud-slipstream-fill" });
+  private lastSlipstreamTransform = "";
+  private lastSlipstreamLabel = "SLIPSTREAM";
   private readonly mission = el("div", { class: "hud-mission", hidden: true });
   private readonly missionText = el("span", { class: "hud-mission-text ink" });
   private readonly missionCount = el("span", { class: "hud-mission-count ink" });
@@ -325,6 +336,10 @@ export class Hud {
     this.mapLegend = createMapLegend(options.colorblind ?? false);
     this.speedometer = new Speedometer();
     this.buildNitro();
+    this.slipstream.append(
+      this.slipstreamLabel,
+      el("span", { class: "hud-slipstream-track" }, this.slipstreamFill),
+    );
     this.mission.append(
       el(
         "div",
@@ -413,6 +428,7 @@ export class Hud {
       el("div", { class: "hud-right" }, this.boardWrap, this.mission),
       this.speedometer.root,
       this.nitro,
+      this.slipstream,
       this.item,
       this.prompt,
       this.flightPill,
@@ -461,6 +477,7 @@ export class Hud {
     );
     this.speedometer.update(frame.mph, frame.boost, dt);
     this.renderNitro(frame.nitro);
+    this.renderSlipstream(frame.onShift ? frame.slipstream : undefined);
     this.renderMission(frame.onShift ? frame.mission : undefined);
     this.renderFare(frame.fare);
     this.renderObjective(frame.objective, frame.passengerColor, frame.passengerName);
@@ -1064,6 +1081,29 @@ export class Hud {
     if (percent === this.nitroPercent) return;
     this.nitroPercent = percent;
     setText(this.nitroText, `Nitro: ${percent}%`);
+  }
+
+  private renderSlipstream(
+    slip: { charge: number; active: boolean; remaining: number } | undefined,
+  ): void {
+    const shown = Boolean(slip && (slip.active || slip.charge > 0.02));
+    this.slipstream.hidden = !shown;
+    if (!shown || !slip) return;
+    const pct = slip.active
+      ? Math.max(0, Math.min(1, slip.remaining / SLIPSTREAM.slingshotSeconds))
+      : Math.max(0, Math.min(1, slip.charge));
+    const label = slip.active ? "SLINGSHOT +20%" : "SLIPSTREAM";
+    if (label !== this.lastSlipstreamLabel) {
+      this.lastSlipstreamLabel = label;
+      setText(this.slipstreamLabel, label);
+    }
+    const transform = `scaleX(${pct.toFixed(3)})`;
+    if (transform !== this.lastSlipstreamTransform) {
+      this.lastSlipstreamTransform = transform;
+      this.slipstreamFill.style.setProperty("transform", transform);
+    }
+    this.slipstream.classList.toggle("is-slingshot", slip.active);
+    this.slipstream.classList.toggle("is-peaking", !slip.active && pct >= 0.72);
   }
 
   private renderMission(mission: MissionCard | undefined): void {

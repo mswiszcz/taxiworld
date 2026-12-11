@@ -58,6 +58,8 @@ const SELF_HAS_QUEUE = 512;
 const SELF_HAS_BASH_COOLDOWN = 1024;
 const SELF_HAS_TOURISTS = 2048;
 const SELF_HAS_TOUR_STOPS = 4096;
+const SELF_HAS_DRAFT = 8192;
+const SELF_HAS_DRAFT_LEADER = 16384;
 
 const FARE_ROLE_HOT_POTATO_BRIEFCASE = FARE_ROLES.length + 1;
 
@@ -416,7 +418,9 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
     (s.queued && s.queued.length > 0 ? SELF_HAS_QUEUE : 0) |
     (s.bashCooldown !== undefined && s.bashCooldown > 0 ? SELF_HAS_BASH_COOLDOWN : 0) |
     (s.tourists !== undefined && s.tourists > 0 ? SELF_HAS_TOURISTS : 0) |
-    (s.tourStops && s.tourStops.length > 0 ? SELF_HAS_TOUR_STOPS : 0);
+    (s.tourStops && s.tourStops.length > 0 ? SELF_HAS_TOUR_STOPS : 0) |
+    (s.draft !== undefined && s.draft > 0 ? SELF_HAS_DRAFT : 0) |
+    (s.draftLeader !== undefined ? SELF_HAS_DRAFT_LEADER : 0);
 
   writer.u32(s.net);
   writer.i32(s.timeLeft * 100);
@@ -447,6 +451,8 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
       writer.u8(stop.count);
     }
   }
+  if (s.draft !== undefined && s.draft > 0) writer.u8(Math.min(100, Math.round(s.draft * 100)));
+  if (s.draftLeader !== undefined) writer.u32(s.draftLeader);
 
   writer.u8(s.effects.length);
   for (const effect of s.effects) {
@@ -766,6 +772,8 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
       tourStops.push({ landmark: reader.i32(), count: reader.u8() });
     }
   }
+  const draft = (selfFlags & SELF_HAS_DRAFT) !== 0 ? reader.u8() / 100 : undefined;
+  const draftLeader = (selfFlags & SELF_HAS_DRAFT_LEADER) !== 0 ? reader.u32() : undefined;
 
   const effectCount = reader.u8();
   const effects: ActiveEffect[] = [];
@@ -859,6 +867,8 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
     ...(bashCooldown !== undefined && { bashCooldown }),
     ...(tourists !== undefined && { tourists }),
     ...(tourStops !== undefined && { tourStops }),
+    ...(draft !== undefined && { draft }),
+    ...(draftLeader !== undefined && { draftLeader }),
     mission,
   };
 

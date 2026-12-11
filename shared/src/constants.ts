@@ -90,6 +90,7 @@ export const TIPS = {
   poach: { label: "Poach", amount: 10 },
   shortcut: { label: "Shortcut", amount: 4 },
   pinball: { label: "Pinball", amount: 2 },
+  slingshot: { label: "Slingshot", amount: 2 },
 } as const;
 export type TipKind = keyof typeof TIPS;
 
@@ -179,6 +180,29 @@ export const BASH = {
   victimHopVz: 5.5,
   batteringRamRangeBonus: 2.5,
   batteringRamShoveFactor: 1.2,
+} as const;
+
+export const SLIPSTREAM = {
+  chargeSeconds: 1.0,
+  decayPerSecond: 1.6,
+  minSpeed: 14,
+  leaderMinSpeed: 12,
+  minDistance: 4.5,
+  maxDistance: 34,
+  nearHalfWidth: 2.6,
+  farHalfWidth: 4.6,
+  minHeadingCos: 0.78,
+  nitroPerSecond: 0.16,
+  draftSpeedBonus: 0.05,
+  slingshotSeconds: 2.6,
+  slingshotSpeedFactor: 1.2,
+  slingshotAccelFactor: 1.45,
+  slingshotImpulse: 6,
+  slingshotNitroBonus: 0.12,
+  slingshotBashRangeBonus: 6,
+  slingshotBashImpulseFactor: 1.25,
+  slingshotBashMaxSpeedBonus: 0.1,
+  slingshotBashShoveFactor: 1.25,
 } as const;
 
 export const PARCELS = {

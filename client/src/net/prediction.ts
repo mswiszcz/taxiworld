@@ -111,6 +111,8 @@ export class CarPredictor {
   private stopZone: ((x: number, y: number) => boolean) | undefined;
   private passenger: PassengerKind | null = null;
   private bashTicks = 0;
+  private drafting = false;
+  private draftCharge = 0;
   readonly offset: CorrectionOffset = { x: 0, y: 0, z: 0, heading: 0 };
 
   constructor(
@@ -165,6 +167,11 @@ export class CarPredictor {
     this.passenger = passenger;
   }
 
+  setDraft(drafting: boolean, charge: number): void {
+    this.drafting = drafting;
+    this.draftCharge = charge;
+  }
+
   holdBrake(): void {
     this.car.brakeHold = STOP_ZONE.antiReverseHoldSeconds;
   }
@@ -181,8 +188,8 @@ export class CarPredictor {
     this.offset.z = 0;
   }
 
-  applyBash(dirX: number, dirY: number): void {
-    applyBashImpulse(this.car, this.spec, dirX, dirY);
+  applyBash(dirX: number, dirY: number, slingshot = false): void {
+    applyBashImpulse(this.car, this.spec, dirX, dirY, slingshot);
     this.bashTicks = Math.max(1, Math.round(BASH.durationSeconds * TICK_RATE));
   }
 
@@ -231,8 +238,13 @@ export class CarPredictor {
     const bashing = this.bashTicks > 0;
     if (this.bashTicks > 0) this.bashTicks--;
     const stepInput =
-      inStopZone || bashing
-        ? { ...driven.input, ...(inStopZone && { inStopZone }), ...(bashing && { bashing }) }
+      inStopZone || bashing || this.drafting
+        ? {
+            ...driven.input,
+            ...(inStopZone && { inStopZone }),
+            ...(bashing && { bashing }),
+            ...(this.drafting && { drafting: true, draftCharge: this.draftCharge }),
+          }
         : driven.input;
     const result = stepCar(this.car, stepInput, driven.spec, this.world, TICK_DT);
     this.effects = tickEffects(this.effects, TICK_DT);

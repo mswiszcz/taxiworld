@@ -48,6 +48,7 @@ import {
   RoadGraph,
   RoadNetwork,
   SIREN_PLOW_FLING_SPEED,
+  SLIPSTREAM,
   SPEED_BONUS,
   SPLASH_PENALTY_SECONDS,
   STOP_ZONE,
@@ -74,6 +75,7 @@ import {
   applyEffects,
   applyMoodPhysics,
   applyPassengerPhysics,
+  applySlingshotImpulse,
   applyVaultImpulse,
   bashLockRange,
   bashLungeDirection,
@@ -83,6 +85,8 @@ import {
   createCarState,
   dropoffPoints,
   emptyShiftStats,
+  findDraftLeader,
+  forwardSpeedOf,
   hasEffect,
   headingAlongNearestRoad,
   inFrontArc,
@@ -111,6 +115,7 @@ import {
   shiftRep,
   speedOf,
   stepCar,
+  stepDraftCharge,
   sweptCarContact,
   tierForRep,
   tickEffects,
@@ -130,6 +135,7 @@ import {
   type CityId,
   type CityMood,
   type CoinSite,
+  type DraftCandidate,
   type DriftBoostTier,
   type EscortSource,
   type FareRating,
@@ -780,6 +786,9 @@ export class Simulation implements ItemContext {
       bashTargetNet: null,
       bashDirX: 0,
       bashDirY: 0,
+      bashSlingshot: false,
+      draftCharge: 0,
+      draftLeaderNet: null,
       effects: [],
       vaultSlam: false,
       vaultLaunched: false,
@@ -948,6 +957,9 @@ export class Simulation implements ItemContext {
         cab.bashCooldownUntil = -Infinity;
         cab.bashActiveUntil = -Infinity;
         cab.bashTargetNet = null;
+        cab.bashSlingshot = false;
+        cab.draftCharge = 0;
+        cab.draftLeaderNet = null;
         cab.vaultSlam = false;
         cab.tubeExpress = null;
         cab.tourDestinations = [];
@@ -1103,6 +1115,7 @@ export class Simulation implements ItemContext {
     for (const cab of this.byNet.values()) this.useRequestedBash(cab);
     this.cabMotion.clear();
     for (const cab of this.byNet.values()) if (this.solid(cab)) this.drive(cab);
+    this.stepSlipstream();
     this.updateDropoffShields();
     const escorts: EscortSource[] = [];
     for (const cab of this.byNet.values()) {
@@ -1445,6 +1458,8 @@ export class Simulation implements ItemContext {
         tourists: cab.tourDestinations.length,
         tourStops: tourStopLoads(cab.tourDestinations),
       }),
+      ...(cab.draftCharge > 0 && { draft: Math.round(cab.draftCharge * 100) / 100 }),
+      ...(cab.draftLeaderNet !== null && { draftLeader: cab.draftLeaderNet }),
       mission: cab.mission && {
         id: cab.mission.goal.id,
         text: cab.mission.goal.text,
@@ -1541,6 +1556,9 @@ export class Simulation implements ItemContext {
     cab.parked = true;
     cab.input = { ...IDLE_INPUT, handbrake: true };
     cab.effects = [];
+    cab.draftCharge = 0;
+    cab.draftLeaderNet = null;
+    cab.bashSlingshot = false;
     const position: Vec2 = [cab.car.x, cab.car.y];
     cab.car = createCarState(position, cab.car.heading, this.world);
   }
@@ -1577,6 +1595,9 @@ export class Simulation implements ItemContext {
       bashTargetNet: null,
       bashDirX: 0,
       bashDirY: 0,
+      bashSlingshot: false,
+      draftCharge: 0,
+      draftLeaderNet: null,
       effects: [],
       vaultSlam: false,
       vaultLaunched: false,
@@ -1790,6 +1811,7 @@ export class Simulation implements ItemContext {
       return;
     }
     if (this.now < cab.bashCooldownUntil) return;
+    const slingshot = hasEffect(cab.effects, "slingshot");
 
     const maxLagTicks = Math.round(POACH.maxLagCompSeconds * TICK_RATE);
     const targetTick =
@@ -1851,20 +1873,21 @@ export class Simulation implements ItemContext {
     const target = selectBashTarget(
       cab.car,
       candidates,
-      bashLockRange(cab.spec),
+      bashLockRange(cab.spec, slingshot),
       (ax, ay, bx, by) => this.world.sightBlocked(ax, ay, bx, by),
     );
     const [dx, dy] = bashLungeDirection(
       { x: cab.car.x, y: cab.car.y, heading: cab.car.heading, steer: cab.input.steer },
       target,
     );
-    applyBashImpulse(cab.car, cab.spec, dx, dy);
+    applyBashImpulse(cab.car, cab.spec, dx, dy, slingshot);
     cab.bashCooldownUntil = this.now + BASH.cooldownSeconds;
     cab.bashActiveUntil = this.now + BASH.durationSeconds;
     cab.boostAttackUntil = Math.max(cab.boostAttackUntil, this.now + BASH.durationSeconds);
     cab.bashTargetNet = target?.net ?? null;
     cab.bashDirX = dx;
     cab.bashDirY = dy;
+    cab.bashSlingshot = slingshot;
     this.events.push({
       kind: "bash",
       net: cab.net,
@@ -1873,7 +1896,92 @@ export class Simulation implements ItemContext {
       y: cab.car.y,
       dx,
       dy,
+      ...(slingshot && { slingshot: true }),
     });
+  }
+
+  private stepSlipstream(): void {
+    const leaders: DraftCandidate[] = [];
+    for (const cab of this.byNet.values()) {
+      if (!cab.onShift || cab.parked || !this.solid(cab) || cab.car.airborne) continue;
+      leaders.push({
+        net: cab.net,
+        x: cab.car.x,
+        y: cab.car.y,
+        z: cab.car.z,
+        heading: cab.car.heading,
+        vx: cab.car.vx,
+        vy: cab.car.vy,
+        airborne: cab.car.airborne,
+        parked: cab.parked,
+        onShift: cab.onShift,
+      });
+    }
+    const maxDistSq = SLIPSTREAM.maxDistance * SLIPSTREAM.maxDistance;
+    for (const cab of this.byNet.values()) {
+      if (
+        !cab.onShift ||
+        cab.parked ||
+        this.benched.has(cab) ||
+        cab.tubeExpress ||
+        cab.car.airborne ||
+        hasEffect(cab.effects, "slingshot") ||
+        hasEffect(cab.effects, "spin") ||
+        cab.lastStep.hitWall ||
+        cab.lastStep.splashed
+      ) {
+        cab.draftCharge = 0;
+        cab.draftLeaderNet = null;
+        continue;
+      }
+      const fwd = forwardSpeedOf(cab.car);
+      if (cab.input.throttle <= 0 || fwd < SLIPSTREAM.minSpeed) {
+        const { charge } = stepDraftCharge(
+          cab.draftCharge,
+          false,
+          TICK_DT,
+          fwd < SLIPSTREAM.minSpeed * 0.7,
+        );
+        cab.draftCharge = charge;
+        cab.draftLeaderNet = null;
+        continue;
+      }
+      const nearby: DraftCandidate[] = [];
+      for (const cand of leaders) {
+        if (cand.net === cab.net) continue;
+        const dx = cand.x - cab.car.x;
+        const dy = cand.y - cab.car.y;
+        if (dx * dx + dy * dy <= maxDistSq) nearby.push(cand);
+      }
+      const lock =
+        nearby.length > 0
+          ? findDraftLeader(cab.car, nearby, (ax, ay, bx, by) =>
+              this.world.sightBlocked(ax, ay, bx, by),
+            )
+          : null;
+      const { charge, triggered } = stepDraftCharge(cab.draftCharge, lock !== null, TICK_DT);
+      if (triggered && lock !== null) {
+        cab.draftCharge = 0;
+        cab.draftLeaderNet = null;
+        addEffect(cab.effects, "slingshot", SLIPSTREAM.slingshotSeconds);
+        applySlingshotImpulse(cab.car, cab.spec);
+        cab.boostAttackUntil = Math.max(cab.boostAttackUntil, this.now + POACH.boostGraceSeconds);
+        cab.bashCooldownUntil = -Infinity;
+        this.events.push({
+          kind: "slingshot",
+          net: cab.net,
+          leader: lock.net,
+          x: cab.car.x,
+          y: cab.car.y,
+        });
+        if (cab.fare && tipFactor(cab.fare) > 0) {
+          this.payFareTip(cab, cab.fare, cab.tips.pay("slingshot", this.now));
+        }
+      } else {
+        cab.draftCharge = charge;
+        cab.draftLeaderNet = lock?.net ?? null;
+      }
+    }
   }
 
   private stationarySegment(cab: Cab): CabMotionSegment {
@@ -1973,6 +2081,7 @@ export class Simulation implements ItemContext {
       ...input,
       ...(this.inStopZone(cab) && { inStopZone: true }),
       ...(isBashing(cab, this.now) && { bashing: true }),
+      ...(cab.draftLeaderNet !== null && { drafting: true, draftCharge: cab.draftCharge }),
     };
     const result = stepCar(cab.car, stepInput, spec, this.world, TICK_DT);
     if (result.driftBoost > 0 && cab.fare?.passenger === "drifter") {
@@ -2007,7 +2116,8 @@ export class Simulation implements ItemContext {
       result.driftBoost > 0 ||
       heavySmash ||
       (pinball && !forcedPinball) ||
-      hasEffect(cab.effects, "overdrive")
+      hasEffect(cab.effects, "overdrive") ||
+      hasEffect(cab.effects, "slingshot")
     ) {
       cab.boostAttackUntil = this.now + POACH.boostGraceSeconds;
     }
@@ -2311,6 +2421,9 @@ export class Simulation implements ItemContext {
     cab.bashViewTick = undefined;
     cab.bashActiveUntil = -Infinity;
     cab.bashTargetNet = null;
+    cab.bashSlingshot = false;
+    cab.draftCharge = 0;
+    cab.draftLeaderNet = null;
     cab.tubeExpress = null;
     cab.effects = cab.effects.filter((effect) => effect.kind !== "tubeExpress");
     if (cab.onShift) {
@@ -2811,6 +2924,8 @@ export class Simulation implements ItemContext {
   ): void {
     a.bashActiveUntil = -Infinity;
     b.bashActiveUntil = -Infinity;
+    a.bashSlingshot = false;
+    b.bashSlingshot = false;
     a.boostAttackUntil = -Infinity;
     b.boostAttackUntil = -Infinity;
     const dx = a.car.x - b.car.x;
@@ -2853,7 +2968,11 @@ export class Simulation implements ItemContext {
     victimPre: { vx: number; vy: number },
     bash = false,
   ): void {
-    if (bash) attacker.bashActiveUntil = -Infinity;
+    const slingshotBash = bash && attacker.bashSlingshot;
+    if (bash) {
+      attacker.bashActiveUntil = -Infinity;
+      attacker.bashSlingshot = false;
+    }
     const preSpeed = Math.hypot(attackerPre.vx, attackerPre.vy);
     const dirX = preSpeed > 1e-3 ? attackerPre.vx / preSpeed : Math.cos(attacker.car.heading);
     const dirY = preSpeed > 1e-3 ? attackerPre.vy / preSpeed : Math.sin(attacker.car.heading);
@@ -2870,7 +2989,7 @@ export class Simulation implements ItemContext {
       BASH.victimLateralShove *
       (attacker.spec.perk?.id === "batteringRam" ? BASH.batteringRamShoveFactor : 1);
     const shove = bash
-      ? bashShoveSpeed
+      ? bashShoveSpeed * (slingshotBash ? SLIPSTREAM.slingshotBashShoveFactor : 1)
       : carriesHotPotato(attacker)
         ? LIVE_EVENT_CONFIG.hotPotatoCarrierShove
         : POACH.victimLateralShove;

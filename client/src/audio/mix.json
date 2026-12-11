@@ -49,7 +49,8 @@
     "blip": -6,
     "bark": -31,
     "cheer": -27,
-    "lastFare": -24
+    "lastFare": -24,
+    "slipstream": -14
   },
   "music": {
     "theme-a": 0,

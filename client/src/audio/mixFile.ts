@@ -49,6 +49,7 @@ export const SOUND_IDS = [
   "bark",
   "cheer",
   "lastFare",
+  "slipstream",
 ] as const;
 export const MUSIC_IDS = [
   "theme-a",

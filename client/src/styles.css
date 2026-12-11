@@ -2414,6 +2414,74 @@ html.colorblind .hud-fare[data-rating="slow"] .hud-fare-rating {
   animation: nitro-refill 0.5s ease-out;
 }
 
+.hud-slipstream {
+  align-items: stretch;
+  background: var(--hud-surface);
+  border: 2px solid var(--outline);
+  border-radius: 10px;
+  bottom: calc(var(--bottom) + var(--nitro) + var(--dial) + 8px);
+  box-shadow: 0 3px 0 var(--outline);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 8px;
+  position: absolute;
+  right: var(--right);
+  width: var(--dial);
+}
+
+.hud-slipstream[hidden] {
+  display: none;
+}
+
+.hud-slipstream-label {
+  --stroke: 0.2em;
+  color: #7dd3fc;
+  font-size: 11px;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.hud-slipstream.is-peaking .hud-slipstream-label,
+.hud-slipstream.is-slingshot .hud-slipstream-label {
+  color: var(--taxi);
+}
+
+.hud-slipstream-track {
+  background: rgba(16, 10, 44, 0.88);
+  border: 1.5px solid var(--outline);
+  border-radius: 4px;
+  display: block;
+  height: 7px;
+  overflow: hidden;
+  transform: skewX(var(--slant));
+}
+
+.hud-slipstream-fill {
+  background: linear-gradient(90deg, #38bdf8, #e0f2fe);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
+  display: block;
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: left center;
+  width: 100%;
+  will-change: transform;
+}
+
+.hud-slipstream.is-peaking .hud-slipstream-fill {
+  background: linear-gradient(90deg, #38bdf8, #fde047);
+}
+
+.hud-slipstream.is-slingshot {
+  border-color: var(--taxi);
+}
+
+.hud-slipstream.is-slingshot .hud-slipstream-fill {
+  background: linear-gradient(90deg, var(--taxi), #38bdf8, #ffffff);
+}
+
 .hud-prompt {
   --stroke: 0.14em;
   animation: pulse 0.9s ease-in-out infinite alternate;
@@ -6176,6 +6244,14 @@ html.touch .hud-nitro {
   right: auto;
   transform: translateX(-50%);
   width: 78px;
+}
+
+html.touch .hud-slipstream {
+  bottom: calc(var(--bottom) + 28px);
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: 152px;
 }
 
 html.touch .hud-flight-layer {

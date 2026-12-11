@@ -179,7 +179,8 @@ export function isBoostAttacking(cab: Cab, now: number): boolean {
     hasEffect(cab.effects, "sirenPlow") ||
     hasEffect(cab.effects, "overdrive") ||
     hasEffect(cab.effects, "pinball") ||
-    hasEffect(cab.effects, "tubeExpress")
+    hasEffect(cab.effects, "tubeExpress") ||
+    hasEffect(cab.effects, "slingshot")
   );
 }
 

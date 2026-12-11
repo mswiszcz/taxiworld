@@ -24,6 +24,7 @@ import { SoftPoints } from "./softPoints.ts";
 import { SparkStreaks } from "./sparkStreaks.ts";
 import { RemoteTrails, REMOTE_RIBBONS, type RemoteSource } from "./remoteTrails.ts";
 import { CYAN_TRAIL_STOPS, GOLD_TRAIL_STOPS, SpeedTrails, trailGradient } from "./speedTrails.ts";
+import { SlipstreamCone } from "./slipstreamCone.ts";
 import { coinTexture, confettiTexture, starTexture } from "./sprites.ts";
 import { MAX_REACH } from "./trailReach.ts";
 
@@ -181,6 +182,7 @@ export class CabEffects {
   private readonly flame: BoostFlame;
   private readonly glow: GroundGlow;
   private readonly flashes: ActionFlashes;
+  private readonly slipstream: SlipstreamCone;
   private readonly exhausts = [new Vector3(), new Vector3()];
   private readonly sparkScale: number;
   private readonly coins: SoftPoints;
@@ -225,6 +227,7 @@ export class CabEffects {
   private readonly airPool: FxPool;
   private readonly glowPool: FxPool;
   private readonly flashPool: FxPool;
+  private readonly slipstreamPool: FxPool;
   private readonly scale: number;
   private readonly puffSize: number;
   private readonly smokeScale: number;
@@ -244,6 +247,10 @@ export class CabEffects {
   private shaveSparkDebt = 0;
   private driftBurstTrail = 0;
   private driftBurstTier: 1 | 2 = 1;
+  private slingshotTrail = 0;
+  private draftCharge = 0;
+  private draftLeader: CabPoseFx | undefined;
+  private slingshotRemaining = 0;
 
   constructor(
     quality: QualityProfile,
@@ -263,6 +270,7 @@ export class CabEffects {
     this.flame = new BoostFlame(random, reducedMotion);
     this.glow = new GroundGlow(reducedMotion);
     this.flashes = new ActionFlashes(random, reducedMotion);
+    this.slipstream = new SlipstreamCone(reducedMotion);
     this.trails = new SpeedTrails(LOCAL_RIBBONS + REMOTE_RIBBONS, reducedMotion);
     this.remoteTrails = new RemoteTrails({
       isLive: (slot) => this.trails.isLive(LOCAL_RIBBONS + slot),
@@ -316,6 +324,7 @@ export class CabEffects {
     this.particlePool = director.pool("pickup", sparks.points, "particles");
     this.flamePool = director.pool("boost", this.flame.root, "flame", { rank: 0 });
     this.trailPool = director.pool("boost", this.trails.mesh, "trails", { rank: 1 });
+    this.slipstreamPool = director.pool("boost", this.slipstream.group, "slipstream", { rank: 2 });
     this.smokePool = director.pool("drift", this.smoke.mesh, "smoke", { rank: 0 });
     this.sparkPool = director.pool("drift", this.streaks.mesh, "sparks", { rank: 1 });
     this.ringPool = director.pool("ambient", this.rings.mesh, "rings", { rank: 0 });
@@ -337,6 +346,7 @@ export class CabEffects {
       this.coins.points,
       this.confettiBits.points,
       this.trails.mesh,
+      this.slipstream.group,
       this.rings.mesh,
       this.debris.mesh,
       this.pops.points,
@@ -379,6 +389,7 @@ export class CabEffects {
     const reach = this.bodyReach();
     this.shaveTrail = Math.max(0, this.shaveTrail - dt);
     this.driftBurstTrail = Math.max(0, this.driftBurstTrail - dt);
+    this.slingshotTrail = Math.max(0, this.slingshotTrail - dt);
     for (let side = LEFT; side <= RIGHT; side++) {
       anchorPoint(pose, exhaust[side]!, scale, exhaust[side]!.y * scale, this.exhausts[side]!);
       const point = anchorPoint(
@@ -549,8 +560,13 @@ export class CabEffects {
     const shaveReach = this.shaveTrail > 0 ? MAX_REACH * Math.min(1, this.shaveTrail * 2.2) : 0;
     const burstReach =
       this.driftBurstTrail > 0 ? MAX_REACH * Math.min(1, this.driftBurstTrail * 2.6) : 0;
-    const trailReach = this.trailing(Math.max(fx.trailReach, shaveReach, burstReach));
-    const trailBoost = fx.boost || this.shaveTrail > 0 || this.driftBurstTrail > 0;
+    const slingshotReach =
+      this.slingshotTrail > 0 ? MAX_REACH * Math.min(1, this.slingshotTrail * 2.2) : 0;
+    const trailReach = this.trailing(
+      Math.max(fx.trailReach, shaveReach, burstReach, slingshotReach),
+    );
+    const trailBoost =
+      fx.boost || this.shaveTrail > 0 || this.driftBurstTrail > 0 || this.slingshotTrail > 0;
     const gradient =
       this.shaveTrail > 0
         ? GOLD_TRAIL_STOPS
@@ -558,7 +574,9 @@ export class CabEffects {
           ? this.driftBurstTier === 2
             ? GOLD_TRAIL_STOPS
             : CYAN_TRAIL_STOPS
-          : trailGradient(this.trailColor, fx.boost);
+          : this.slingshotTrail > 0 || fx.slingshot
+            ? CYAN_TRAIL_STOPS
+            : trailGradient(this.trailColor, fx.boost);
     for (let ribbon = 0; ribbon < LOCAL_RIBBONS; ribbon++) {
       this.trails.feed(
         ribbon,
@@ -607,6 +625,13 @@ export class CabEffects {
       dt,
       camera.position,
     );
+    const slipWanted =
+      (this.draftCharge > 0.01 && this.draftLeader !== undefined) || this.slingshotRemaining > 0.01;
+    if (slipWanted && this.director.ask(this.slipstreamPool)) {
+      this.slipstream.update(pose, this.draftLeader, this.draftCharge, this.slingshotRemaining, dt);
+    } else {
+      this.slipstream.expire();
+    }
     this.director.resolve(dt);
   }
 
@@ -737,6 +762,26 @@ export class CabEffects {
     }
   }
 
+  /** Emits cyan-gold shock ring, star flash, and trail flare on Slingshot launch. */
+  slingshotBurst(pose: CabPoseFx): void {
+    this.slingshotTrail = this.reducedMotion ? 0.35 : 0.65;
+    if (this.director.ask(this.flashPool)) {
+      this.flashes.emitStar(pose.x, pose.y, pose.z + 0.75, "#fde047", 2.3, 0.2);
+      this.flashes.emitHalo(pose.x, pose.y, pose.z + 0.65, "#38bdf8", 2.1, 0.18);
+    }
+    if (this.director.ask(this.ringPool)) {
+      this.groundAt(pose.x, pose.y, pose.z, this.ground);
+      this.rings.emit(pose.x, pose.y, pose.z, 4.8, "#38bdf8", this.ground.gx, this.ground.gy);
+    }
+    this.glow.flash("#38bdf8", 1.0, 0.08);
+  }
+
+  setSlipstream(charge: number, leader: CabPoseFx | undefined, slingshotRemaining: number): void {
+    this.draftCharge = charge;
+    this.draftLeader = leader;
+    this.slingshotRemaining = slingshotRemaining;
+  }
+
   closeShave(pose: CabPoseFx, grazed?: { x: number; y: number; z: number }): void {
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
@@ -818,6 +863,11 @@ export class CabEffects {
     this.shaveTrail = 0;
     this.shaveSparkDebt = 0;
     this.driftBurstTrail = 0;
+    this.slingshotTrail = 0;
+    this.draftCharge = 0;
+    this.draftLeader = undefined;
+    this.slingshotRemaining = 0;
+    this.slipstream.expire();
     this.air.teleported();
     this.skids.lift(0);
     this.skids.lift(1);
@@ -1157,6 +1207,7 @@ export class CabEffects {
     this.pops.dispose();
     this.skids.dispose();
     this.trails.dispose();
+    this.slipstream.dispose();
     for (const texture of this.textures) texture.dispose();
     this.root.clear();
   }

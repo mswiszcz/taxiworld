@@ -720,5 +720,47 @@ describe("Sound", () => {
       sound.nitroReady();
       expect(context.oscillators.length).toBeGreaterThan(beforeSynths);
     });
+
+    it("sweeps slipstream turbine hum up with draftCharge, silences at zero, and plays slingshot burst", () => {
+      const { context, sound } = setup([]);
+      const baseOscCount = context.oscillators.length;
+
+      sound.drive({
+        speedRatio: 0.7,
+        throttle: 1,
+        drifting: false,
+        airborne: false,
+        draftCharge: 0.25,
+      });
+      expect(context.oscillators.length).toBe(baseOscCount + 2);
+      const turbineOsc = context.oscillators.at(-2)!;
+      const turbineFilter = context.filters.at(-1)!;
+      const turbineGainNode = turbineFilter.outputs[0] as FakeGain;
+      const lowFreq = turbineOsc.frequency.value;
+      expect(turbineGainNode.gain.value).toBeGreaterThan(0);
+
+      sound.drive({
+        speedRatio: 0.75,
+        throttle: 1,
+        drifting: false,
+        airborne: false,
+        draftCharge: 0.9,
+      });
+      expect(turbineOsc.frequency.value).toBeGreaterThan(lowFreq);
+
+      sound.drive({
+        speedRatio: 0.85,
+        throttle: 1,
+        drifting: false,
+        airborne: false,
+        draftCharge: 0,
+        slingshot: true,
+      });
+      expect(turbineGainNode.gain.value).toBe(0);
+
+      const beforeBurst = context.oscillators.length;
+      sound.slingshot();
+      expect(context.oscillators.length).toBeGreaterThan(beforeBurst);
+    });
   });
 });

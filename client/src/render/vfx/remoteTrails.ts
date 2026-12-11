@@ -119,7 +119,7 @@ export class RemoteTrails {
     if (slot === FREE && distance > REMOTE_RANGE) return;
     const topSpeed = CARS[cab.car].maxSpeed;
     const airborne = cab.z - groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
-    const boost = cab.effects.includes("overdrive");
+    const boost = cab.effects.includes("overdrive") || cab.effects.includes("slingshot");
     const reach =
       trailReach(
         Math.sqrt(cab.vx * cab.vx + cab.vy * cab.vy) / topSpeed,
@@ -197,7 +197,11 @@ export class RemoteTrails {
     if (slot === FREE || !cab) return;
     const state = this.states[slot]!;
     state.net = cab.net;
-    this.refresh(state, cab, cab.effects.includes("overdrive"));
+    this.refresh(
+      state,
+      cab,
+      cab.effects.includes("overdrive") || cab.effects.includes("slingshot"),
+    );
     this.sink.feed(slot, state, candidate.reach, candidate.airborne);
   }
 

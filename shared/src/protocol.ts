@@ -419,6 +419,8 @@ export interface SelfState {
   bashCooldown?: number;
   tourists?: number;
   tourStops?: TourStopLoad[];
+  draft?: number;
+  draftLeader?: number;
   mission: null | {
     id: string;
     text: string;
@@ -723,6 +725,8 @@ export function encodeSelf(self: SelfState): SelfState {
     nitro: fourDecimals(self.nitro),
     ...(self.bashCooldown !== undefined &&
       self.bashCooldown > 0 && { bashCooldown: cm(self.bashCooldown) }),
+    ...(self.draft !== undefined && self.draft > 0 && { draft: cm(self.draft) }),
+    ...(self.draftLeader !== undefined && { draftLeader: self.draftLeader }),
     fare: self.fare && {
       ...self.fare,
       timeLeft: cm(self.fare.timeLeft),
@@ -1030,8 +1034,18 @@ export type GameEvent =
       tip: number;
       precinct: number;
     }
-  | { kind: "bash"; net: number; target?: number; x: number; y: number; dx: number; dy: number }
+  | {
+      kind: "bash";
+      net: number;
+      target?: number;
+      x: number;
+      y: number;
+      dx: number;
+      dy: number;
+      slingshot?: boolean;
+    }
   | { kind: "bashClash"; net: number; other: number; x: number; y: number }
+  | { kind: "slingshot"; net: number; leader: number; x: number; y: number }
   | {
       kind: "shockwave";
       net: number;

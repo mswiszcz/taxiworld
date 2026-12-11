@@ -32,6 +32,7 @@ export type HitKind =
   | "oilSlick"
   | "rocketSpring"
   | "driftStorm"
+  | "slingshot"
   | "cone"
   | "barrier"
   | "sign";
@@ -70,6 +71,7 @@ const WORDS: Record<HitKind, { texts: readonly string[]; fill: string; burst: st
   oilSlick: { texts: ["SLIP!", "WHOOPS!"], fill: WHITE, burst: "#c026d3" },
   rocketSpring: { texts: ["YEET!", "BOING!"], fill: TAXI, burst: "#f97316" },
   driftStorm: { texts: ["ZAP!", "STORM!"], fill: TAXI, burst: "#a3e635" },
+  slingshot: { texts: ["SLINGSHOT!", "WHOOSH!"], fill: WHITE, burst: "#0EA5E9" },
   cone: { texts: ["CONE!"], fill: WHITE, burst: ORANGE },
   barrier: { texts: ["BARRIER!"], fill: TAXI, burst: STOP },
   sign: { texts: ["SIGN!"], fill: WHITE, burst: STOP },
@@ -125,7 +127,7 @@ const POP_SECONDS = 0.14;
 const FADE_FROM = 0.55;
 const RISE = 1.6;
 const WOBBLE = 0.14;
-const PRIORITY: Partial<Record<HitKind, number>> = { poach: 1, clash: 1 };
+const PRIORITY: Partial<Record<HitKind, number>> = { poach: 1, clash: 1, slingshot: 1 };
 
 export interface WordFrame {
   alive: boolean;
