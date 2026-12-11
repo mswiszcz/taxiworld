@@ -1,10 +1,10 @@
 export const QUICK_CHAT_IDS = [
-  "wave",
-  "gg",
+  "yoink",
+  "rip",
   "laugh",
   "fire",
   "sorry",
-  "angry",
+  "beep",
   "crown",
   "tea",
 ] as const;
@@ -18,12 +18,12 @@ export interface QuickChatEmote {
 }
 
 export const QUICK_CHAT_EMOTES: readonly QuickChatEmote[] = [
-  { id: "wave", label: "Wave", accent: "#ffd60a" },
-  { id: "gg", label: "Nice move", accent: "#4ade80" },
+  { id: "yoink", label: "YOINK!", accent: "#ffd60a" },
+  { id: "rip", label: "RIP", accent: "#f472b6" },
   { id: "laugh", label: "Haha", accent: "#38bdf8" },
   { id: "fire", label: "On fire", accent: "#fb923c" },
   { id: "sorry", label: "Oops", accent: "#a78bfa" },
-  { id: "angry", label: "Watch it", accent: "#f87171" },
+  { id: "beep", label: "BEEP!", accent: "#f87171" },
   { id: "crown", label: "Crown", accent: "#facc15" },
   { id: "tea", label: "Cuppa", accent: "#34d399" },
 ];

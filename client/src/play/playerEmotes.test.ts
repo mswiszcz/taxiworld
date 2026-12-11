@@ -67,7 +67,7 @@ describe("PlayerEmotes", () => {
     const emotes = new PlayerEmotes();
     const view = viewAt();
 
-    emotes.show(1, "wave", 1);
+    emotes.show(1, "yoink", 1);
     emotes.show(2, "tea", 1);
     emotes.update(1.5, view, [
       { net: 1, x: 0, y: -4, z: 3 },
@@ -86,7 +86,7 @@ describe("PlayerEmotes", () => {
         emote: node.firstElementChild?.firstElementChild?.attrs.get("data-emote"),
       })),
     ).toEqual([
-      { tag: "svg", emote: "wave" },
+      { tag: "svg", emote: "yoink" },
       { tag: "svg", emote: "tea" },
     ]);
   });
@@ -95,7 +95,7 @@ describe("PlayerEmotes", () => {
     const emotes = new PlayerEmotes();
     const view = viewAt();
 
-    emotes.show(1, "wave", 1);
+    emotes.show(1, "yoink", 1);
     emotes.show(2, "laugh", 1);
     emotes.update(1.5, view, [
       { net: 1, x: 0, y: 0, z: 2, side: "left", sideOffset: 2 },
@@ -120,7 +120,7 @@ describe("PlayerEmotes", () => {
     const emotes = new PlayerEmotes();
     const view = viewAt();
 
-    emotes.show(1, "wave", 1);
+    emotes.show(1, "yoink", 1);
     emotes.update(1.2, view, [{ net: 1, x: 0, y: 0, z: 3 }]);
     const root = emotes.root as unknown as FakeElement;
     const firstNode = root.children[0];
@@ -139,9 +139,9 @@ describe("PlayerEmotes", () => {
 
   it("tracks recent emotes to prevent duplicate server echo", () => {
     const emotes = new PlayerEmotes();
-    emotes.show(1, "gg", 5);
-    expect(emotes.hasRecent(1, "gg", 5.2)).toBe(true);
+    emotes.show(1, "rip", 5);
+    expect(emotes.hasRecent(1, "rip", 5.2)).toBe(true);
     expect(emotes.hasRecent(1, "laugh", 5.2)).toBe(false);
-    expect(emotes.hasRecent(1, "gg", 6)).toBe(false);
+    expect(emotes.hasRecent(1, "rip", 6)).toBe(false);
   });
 });

@@ -1892,15 +1892,15 @@ describe("createCityRuntime", () => {
       park(near, [40, 0]);
       park(far, [600, 0]);
 
-      sim.requestEmote("sender", "wave");
+      sim.requestEmote("sender", "yoink");
       const first = ofKind(sim.step(), "emote");
-      expect(first).toEqual([{ kind: "emote", net: sender.net, emote: "wave" }]);
+      expect(first).toEqual([{ kind: "emote", net: sender.net, emote: "yoink" }]);
       expect(eventVisible(first[0]!, sender, sim)).toBe(true);
       expect(eventVisible(first[0]!, near, sim)).toBe(true);
       expect(eventVisible(first[0]!, far, sim)).toBe(false);
 
       // Cooldown blocks immediate second emote
-      sim.requestEmote("sender", "gg");
+      sim.requestEmote("sender", "rip");
       expect(ofKind(sim.step(), "emote")).toEqual([]);
 
       // After cooldown expires, next emote succeeds

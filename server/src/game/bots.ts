@@ -45,7 +45,7 @@ const TURBO_DISTANCE = 120;
 const GOAL_REFRESH_SECONDS = 1;
 const UNREACHABLE_SECONDS = 30;
 const BOT_EMOTE_RADIUS = 65;
-const AMBIENT_BOT_EMOTES: readonly QuickChatId[] = ["wave", "tea", "gg", "laugh"];
+const AMBIENT_BOT_EMOTES: readonly QuickChatId[] = ["yoink", "tea", "rip", "laugh"];
 const STOP_AT = {
   customer: PICKUP_RADIUS / 2,
   dropoff: 6,

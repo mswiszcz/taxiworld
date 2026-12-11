@@ -20,6 +20,7 @@ export class QuickChatWheel {
   private readonly slots: HTMLButtonElement[];
   private readonly hub: HTMLButtonElement;
   private readonly hubGlyph: HTMLElement;
+  private readonly hubLabel: HTMLElement;
   private hubEmote: QuickChatId | undefined;
 
   constructor(private readonly options: QuickChatWheelOptions) {
@@ -50,6 +51,7 @@ export class QuickChatWheel {
     });
 
     this.hubGlyph = el("span", { class: "quick-chat-hub-glyph" }, "T");
+    this.hubLabel = el("span", { class: "quick-chat-hub-label", "aria-hidden": "true" });
     this.hub = el(
       "button",
       {
@@ -58,6 +60,7 @@ export class QuickChatWheel {
         "aria-label": "Close quick chat",
       },
       this.hubGlyph,
+      this.hubLabel,
     ) as HTMLButtonElement;
     this.hub.addEventListener("pointerenter", () => {
       this.state.hover(undefined);
@@ -127,6 +130,8 @@ export class QuickChatWheel {
         setText(this.hubGlyph, "T");
       }
     }
+    setText(this.hubLabel, emote ? emote.label : "");
+    this.hub.style.setProperty("--hub-accent", emote ? emote.accent : "var(--taxi)");
     this.hub.classList.toggle("has-emote", Boolean(emote));
   }
 

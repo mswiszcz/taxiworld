@@ -1649,7 +1649,7 @@ export class Simulation implements ItemContext {
     }
     cab.tips.resetCombo();
     this.events.push({ kind: "splash", net: cab.net });
-    this.emitBotEmote(cab, "sorry", 0.85);
+    this.emitBotEmote(cab, (this.tick + cab.net) % 2 === 0 ? "rip" : "sorry", 0.85);
   }
 
   private collide(): Map<number, Set<string>> {
@@ -1695,7 +1695,7 @@ export class Simulation implements ItemContext {
           if (!this.interceptRoyalEscort(victim, attacker)) this.shakedown(attacker, victim);
         } else if (closing > 4) {
           const alt = (this.tick + victim.net) % 10 < 7;
-          this.emitBotEmote(victim, alt ? "angry" : "sorry", 0.45);
+          this.emitBotEmote(victim, alt ? "beep" : "sorry", 0.45);
           this.emitBotEmote(
             attacker,
             (this.tick + attacker.net) % 2 === 0 ? "sorry" : "laugh",
@@ -1818,8 +1818,8 @@ export class Simulation implements ItemContext {
       money: POACH.shakedownMoney + bonusMoney,
       coins: POACH.shakedownCoins,
     });
-    this.emitBotEmote(attacker, "laugh", 0.7);
-    this.emitBotEmote(victim, "angry", 0.8);
+    this.emitBotEmote(attacker, (this.tick + attacker.net) % 2 === 0 ? "yoink" : "laugh", 0.75);
+    this.emitBotEmote(victim, (this.tick + victim.net) % 2 === 0 ? "beep" : "rip", 0.8);
   }
 
   private poach(attacker: Cab, victim: Cab, cause: "ram" | "shockwave"): void {
@@ -1908,8 +1908,8 @@ export class Simulation implements ItemContext {
     attacker.stats.poaches++;
     this.refillNitro(attacker);
     this.rewardTip(attacker, award);
-    this.emitBotEmote(attacker, (this.tick + attacker.net) % 2 === 0 ? "laugh" : "crown", 0.85);
-    this.emitBotEmote(victim, "angry", 0.9);
+    this.emitBotEmote(attacker, (this.tick + attacker.net) % 3 === 0 ? "laugh" : "yoink", 0.85);
+    this.emitBotEmote(victim, (this.tick + victim.net) % 2 === 0 ? "rip" : "beep", 0.9);
   }
 
   private obstaclesAround(cab: Cab, trafficDistance: number): Obstacle[] {
@@ -2560,7 +2560,7 @@ export class Simulation implements ItemContext {
     if (rating === "speedy" || cab.streak >= 2) {
       this.emitBotEmote(
         cab,
-        this.standings.crown === cab ? "crown" : (this.tick + cab.net) % 2 === 0 ? "fire" : "gg",
+        this.standings.crown === cab ? "crown" : (this.tick + cab.net) % 2 === 0 ? "fire" : "tea",
         0.6,
       );
     }

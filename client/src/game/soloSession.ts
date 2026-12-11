@@ -111,7 +111,7 @@ const BOT_STUCK_SECONDS = 2.5;
 const BOT_STUCK_MIN_STEP = 1.5;
 const SOLO_BOT_EMOTE_COOLDOWN = 5.5;
 const SOLO_BOT_EMOTE_RADIUS = 55;
-const SOLO_BOT_EMOTES: readonly QuickChatId[] = ["wave", "gg", "laugh", "tea"];
+const SOLO_BOT_EMOTES: readonly QuickChatId[] = ["yoink", "rip", "laugh", "tea"];
 
 export interface SoloResult {
   mode: SoloMode;
@@ -1504,7 +1504,7 @@ export class SoloSession {
           bot.state.vy += fx * nudge;
           if (this.time - bot.lastEmoteAt >= SOLO_BOT_EMOTE_COOLDOWN) {
             bot.lastEmoteAt = this.time;
-            events.push({ kind: "emote", net: bot.net, emote: "angry" });
+            events.push({ kind: "emote", net: bot.net, emote: "beep" });
           }
         }
       }

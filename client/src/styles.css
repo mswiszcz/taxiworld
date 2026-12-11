@@ -1039,6 +1039,33 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
   width: 58px;
 }
 
+.quick-chat-hub.has-emote {
+  border-color: var(--hub-accent, var(--taxi));
+}
+
+.quick-chat-hub-label {
+  background: rgba(20, 14, 52, 0.96);
+  border: 2px solid var(--hub-accent, var(--taxi));
+  border-radius: 999px;
+  box-shadow: 0 3px 0 rgba(10, 6, 30, 0.55);
+  color: #ffffff;
+  display: none;
+  font: 700 12px / 1 var(--ui);
+  left: 50%;
+  letter-spacing: 0.04em;
+  padding: 5px 10px;
+  pointer-events: none;
+  position: absolute;
+  text-transform: uppercase;
+  top: calc(100% + 6px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.quick-chat-hub.has-emote .quick-chat-hub-label {
+  display: block;
+}
+
 @keyframes quick-wheel-in {
   from {
     opacity: 0;
